@@ -1,6 +1,6 @@
-# Pixel Forge v3.2 (`addons/pixel_forge/`) — Справочник по экосистеме
+# Pixel Forge v3.3 (`addons/pixel_forge/`) — Справочник по экосистеме
 
-`res://addons/pixel_forge/` — чистый универсальный плагин для 2D пиксельных игр в Godot 4 (16 активных боевых модулей, без `demo/` внутри аддона).
+`res://addons/pixel_forge/` — чистый универсальный плагин для 2D пиксельных игр в Godot 4 (20 активных боевых модулей, Этапы 1–4, без `demo/` внутри аддона).
 Эталонный шоукейс: `res://game/scenes/main.tscn`; интерактивный стенд сравнения и отладки анимаций: `res://game/scenes/hybrid_animation_lab.tscn`.
 
 ---
@@ -35,6 +35,24 @@
 - **`PFAfterimageEmitter2D`** — пиксельные afterimage-призраки с укрупнением пикселей (`1→3px`), 3-цветным градиентом и Bayer-растворением. Для `PFPixelSkin2D` использует zero-readback снимок силуэта, для `Sprite2D`/`AnimatedSprite2D` — пул штампов с `pf_pixel_trail.gdshader`.
 - **`PFMotionTrail2D`** — Catmull-Rom шлейф по `Node2D` или сокету `PFPixelSkeleton2D` (`item_tip`, `hand_n`), квантованный на целую сетку пикселей, с 1px ярким ядром и пиксельным распадом хвоста.
 - 5 встроенных пресетов `PFTrailPreset`: `jade_dash_ghost`, `crimson_blood_echo`, `golden_resonance_arc`, `shadow_blade_ribbon`, `comet_energy_tail`.
+
+---
+
+## Этап 4B — Живое окружение (v3.3)
+
+### 4.1 Dynamic Weather System (`addons/pixel_forge/environment/weather/`)
+- **`PFWeatherController2D`** (`PFWeatherPreset`: `clear_night`, `drizzle_mist`, `harbor_rain`, `thunderstorm`, `gentle_snow`, `blizzard`) — многослойные пиксельные осадки (дождь/снег), порывистый пространственный ветер (`get_wind_vector`), ветвящиеся пиксельные молнии с мягкой вспышкой, растущие лужи с кругами от капель (`puddle_zones`), автоматическое намокание `PFMaterialSprite2D`, связка ветра с `PFClothBanner2D`/`PFVerletChain2D` и плавные переходы `transition_to()`.
+
+### 4.2 Interactive Foliage (`addons/pixel_forge/environment/foliage/`)
+- **`PFFoliageField2D`** (`PFFoliagePreset`: `harbor_reeds`, `dark_forest_grass`, `autumn_meadow`, `courtyard_willow`) — пружинное отклонение травы, камыша и цветов от персонажей, бегущие волны ветра (синхронизированы с погодой) и осыпание лепестков при быстром проходе; корни жёстко сажаются на рельеф через `set_ground_sampler()`.
+- **`PFWindSwayTree2D`** — процедурное дерево с многослойной кроной, дифференциальным покачиванием на ветру и осыпающейся листвой (`trigger_rustle()`).
+
+### 4.3 Pixel Water Engine (`addons/pixel_forge/environment/water/`)
+- **`PFWaterBody2D`** (`PFWaterPreset`: `harbor_canal`, `clear_mountain_pool`, `underground_cistern`, `mire_bog`) — 1D-симуляция волн мелкой воды (fixed-step `1/60s`), брызги, пена, круги на воде, подводные пузырьки, квантованное преломление и каустики (`pf_pixel_water.gdshader`) или режим `surface_overlay_only = true` поверх `PFReflectionSurface2D`.
+- **`PFWaterfall2D`** — пиксельный водопад/водосток с бегущими полосами пены, кипящим туманом у подножия и подачей волн в связанный `PFWaterBody2D`.
+
+### 4.4 Dynamic World Time (`addons/pixel_forge/environment/atmosphere/`)
+- **`PFWorldClock2D`** (`PFWorldTimePreset`: `moonlit_bell_night`, `midnight_vigil`, `golden_dawn`, `clear_noon`, `crimson_dusk`) — 24-часовой цикл с градиентами неба, орбитой солнца/луны, автоматическим поворотом теней `PFDropShadow2D`, автовключением фонарей `PFLight2D` и эмиссии `PFMaterialSprite2D`, а также синхронизацией `PFLightEnvironment` и `PFVolumetricFog2D`.
 
 ### Проверка и QA
 

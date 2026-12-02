@@ -23,6 +23,10 @@ var _dev_panel: PanelContainer = null
 var _dev_visible: bool = false
 var _post_presets: Array[String] = ["industrial_night", "warm_amber", "blood_moon", "crt_clean", "gameboy_4color"]
 var _post_idx: int = 0
+var _weather_presets: Array[String] = ["drizzle_mist", "harbor_rain", "thunderstorm", "gentle_snow", "clear_night"]
+var _weather_idx: int = 0
+var _time_hours: Array[float] = [22.5, 6.25, 12.5, 18.5]
+var _time_idx: int = 0
 var _mat_debug_mode: int = 0
 var _finale_shown: bool = false
 var _finale_timer: float = 0.0
@@ -166,6 +170,8 @@ func _build_hud() -> void:
 	_add_dev_btn(hbox, "MatDbg [F5]", _cycle_material_debug)
 	_add_dev_btn(hbox, "FK/IK [F6]", _toggle_anim_debug)
 	_add_dev_btn(hbox, "Lab [F7]", _open_anim_lab)
+	_add_dev_btn(hbox, "Weather [F8]", _cycle_weather_preset)
+	_add_dev_btn(hbox, "Time [F9]", _cycle_world_time)
 	_add_dev_btn(hbox, "Room [Tab]", _toggle_room_quick)
 
 
@@ -325,6 +331,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			_toggle_anim_debug()
 		elif kc == KEY_F7:
 			_open_anim_lab()
+		elif kc == KEY_F8:
+			_cycle_weather_preset()
+		elif kc == KEY_F9:
+			_cycle_world_time()
 		elif kc == KEY_TAB:
 			_toggle_room_quick()
 
@@ -363,6 +373,27 @@ func _toggle_anim_debug() -> void:
 
 func _open_anim_lab() -> void:
 	get_tree().change_scene_to_file("res://game/scenes/hybrid_animation_lab.tscn")
+
+
+func _cycle_weather_preset() -> void:
+	_weather_idx = (_weather_idx + 1) % _weather_presets.size()
+	if _current_room is RoomPier:
+		var pier: RoomPier = _current_room as RoomPier
+		if pier.weather != null:
+			var pid: String = _weather_presets[_weather_idx]
+			pier.weather.transition_to(pid, 0.8)
+			if pid == "thunderstorm":
+				pier.weather.trigger_lightning(320.0, 0.9)
+
+
+func _cycle_world_time() -> void:
+	_time_idx = (_time_idx + 1) % _time_hours.size()
+	if _current_room is RoomPier:
+		var pier: RoomPier = _current_room as RoomPier
+		if pier.world_clock != null:
+			var h: float = _time_hours[_time_idx]
+			pier.world_clock.draw_celestial_body = (h < 20.0)
+			pier.world_clock.transition_to_hour(h, 0.9)
 
 
 func _cycle_material_debug() -> void:
@@ -423,10 +454,10 @@ func _run_qa_sequence() -> void:
 	hero.input_override_active = true
 	await _wait_frames(18)
 
-	# Проверка 1: Инициализация Pixel Forge v3.2 (16 активных модулей, включая Stage 4A VFX & Trails)
+	# Проверка 1: Инициализация Pixel Forge v3.3 (20 активных модулей, Этапы 1–4 полностью!)
 	var reg := PFRegistry.new()
 	reg.build_catalog()
-	_qa_check(reg.get_implemented_modules().size() == 16, "PFRegistry active modules count == 16 (Stage 1-4A)")
+	_qa_check(reg.get_implemented_modules().size() == 20, "PFRegistry active modules count == 20 (Stages 1-4 complete)")
 	_qa_check(pixel_viewport != null and pixel_viewport.virtual_resolution == Vector2i(480, 270), "PFPixelViewport 480x270 active")
 	_qa_check(hero != null and hero.skin != null and hero.skeleton != null and hero.anim_controller != null, "Hybrid Pixel Animation Pipeline bound on Hero")
 	_qa_check(hero.dash_afterimage != null and hero.weapon_trail != null and hero.dust_vfx != null, "3.1 Pixel VFX Studio & 3.3 Advanced Trails 2D bound on Hero")
@@ -437,15 +468,44 @@ func _run_qa_sequence() -> void:
 	var pier: RoomPier = _current_room as RoomPier
 	_qa_check(pier.reflection_surface != null and pier.reflection_surface.has_back_buffer_copy(), "1.2 PFReflectionSurface2D active on canal")
 	_qa_check(pier.banners.size() == 2 and pier.chains.size() == 1, "2.5 PFClothBanner2D & 2.3 PFVerletChain2D active in Pier")
+	_qa_check(pier.weather != null and pier.water_body != null and pier.waterfall != null and pier.world_clock != null and pier.foliage_fields.size() == 2 and pier.sway_tree != null, "Stage 4B (Weather, Foliage, Water, WorldTime) active in Pier")
 	_qa_check(absf(hero.global_position.y - RoomPier.sample_terrain_y(hero.global_position.x)) <= 1.5, "Hero feet grounded cleanly on Pier stone")
 
-	# КАДР 1: Открывающий кадр «Колокольный причал» (башня, фонари, искры, отражения, знамя, герой на камне)
+	# Проверка 4.3 Pixel Water Engine (физическая 1D-волна и брызги) + 4.4 Dynamic World Time (автофонари день/ночь)
+	pier.water_body.splash_at(268.0, 96.0, true)
+	await _wait_frames(6)
+	_qa_check(pier.water_body.get_max_wave_amplitude() > 0.20 and pier.water_body.get_active_ripple_count() >= 1, "4.3 PFWaterBody2D 1D wave propagation & ripples active")
+	var night_lantern_e: float = pier.lantern_lights[0].energy
+	pier.world_clock.set_time(12.5)
+	await _wait_frames(2)
+	var day_lantern_e: float = pier.lantern_lights[0].energy
+	_qa_check(pier.world_clock.is_daytime and day_lantern_e < night_lantern_e * 0.35, "4.4 PFWorldClock2D dims lanterns automatically at noon")
+	pier.world_clock.set_time(22.5)
+	await _wait_frames(4)
+
+	# КАДР 1: Открывающий кадр «Колокольный причал» (башня, фонари, морось, камыш, живая вода, водосток, отражения, знамя)
 	hero.global_position = Vector2(216.0, RoomPier.sample_terrain_y(216.0))
 	hero.facing_left = false
 	hero.foot_stepper.snap_feet_to_ground()
 	camera.set_target(hero, true)
 	await _wait_frames(14)
 	await _capture_shot("01_pier_opening.png")
+
+	# Проверка 4.1 Thunderstorm + молния + 4.4 Amber Dusk (визуальный кадр шторма и заката)
+	pier.weather.transition_to("thunderstorm", 0.05)
+	pier.world_clock.draw_celestial_body = true
+	pier.world_clock.set_time(18.4)
+	pier.water_body.splash_at(290.0, 110.0, true)
+	pier.weather.trigger_lightning(336.0, 0.92)
+	await _wait_frames(3)
+	_qa_check(pier.weather.is_lightning_active(), "4.1 PFWeatherController2D storm lightning bolt active")
+	await _capture_shot("01c_pier_storm_dusk.png")
+	# Возвращаем ночную атмосферу причала
+	pier.weather.transition_to("drizzle_mist", 0.05)
+	pier.weather.rain_intensity = 0.24
+	pier.world_clock.draw_celestial_body = false
+	pier.world_clock.set_time(22.5)
+	await _wait_frames(8)
 
 	# Проверка рывка с пиксельными afterimage-призраками (3.3 Advanced Trails 2D)
 	hero.trigger_dash()
@@ -454,10 +514,12 @@ func _run_qa_sequence() -> void:
 	await _capture_shot("01b_pier_dash_afterimage.png")
 	await _wait_frames(14)
 
-	# Движение к Колоколу Причала через ступени и удар камертоном!
+	# Движение к Колоколу Причала через прибрежный камыш (проверка 4.2 Interactive Foliage) и удар камертоном!
+	hero.global_position = Vector2(458.0, RoomPier.sample_terrain_y(458.0))
 	hero.override_move_x = 1.0
-	await _wait_frames(26)
+	await _wait_frames(24)
 	hero.override_move_x = 0.0
+	_qa_check(pier.foliage_fields[1].get_max_deflection_rad() > 0.08, "4.2 PFFoliageField2D bends interactively on hero traversal")
 	hero.global_position = Vector2(486.0, RoomPier.sample_terrain_y(486.0))
 	hero.facing_left = false
 	hero.foot_stepper.snap_feet_to_ground()

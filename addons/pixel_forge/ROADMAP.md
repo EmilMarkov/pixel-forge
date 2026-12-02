@@ -41,16 +41,16 @@
 
 ---
 
-## Этап 4 — Визуальные эффекты и живое окружение *(4A Реализовано, 4B Запланировано)*
+## Этап 4 — Визуальные эффекты и живое окружение *(Реализовано в v3.2–3.3)*
 
 | № | Модуль | Каталог | Ключевые ноды и шейдеры | Статус |
 |---|--------|---------|-------------------------|--------|
 | 3.1 | **Pixel VFX Studio** | `effects/particles/` | `PFVfxEmitter2D` (7 стилей + отскок + Bayer), `PFShockwave2D` (`pf_shockwave.gdshader` + преломление), `PFDissolveController` (`pf_pixel_dissolve.gdshader` + нативный `PFPixelSkin2D`), `PFVfxTimeline`, `PFVfxCue`, `PFVfxPreset` | **Активен (v3.2)** |
-| 3.3 | **Advanced Trails 2D** | `effects/trails/` | `PFAfterimageEmitter2D` (zero-readback для `PFPixelSkin2D` + пул для `Sprite2D`), `PFMotionTrail2D` (Catmull-Rom дуги по сокетам скелета), `PFTrailPreset`, `pf_pixel_trail.gdshader` | **Активен (v3.2)** |
-| 4.1 | **Dynamic Weather System** | `environment/weather/` | `PFWeatherController2D`, `PFWeatherPreset` | Запланировано (4B) |
-| 4.2 | **Interactive Foliage** | `environment/foliage/` | `PFFoliageField2D`, `PFWindSwayTree2D` | Запланировано (4B) |
-| 4.3 | **Pixel Water Engine** | `environment/water/` | `PFWaterBody2D`, `PFWaterfall2D` | Запланировано (4B) |
-| 4.4 | **Dynamic World Time** | `environment/atmosphere/` | `PFWorldClock2D` | Запланировано (4B) |
+| 3.3 | **Advanced Trails 2D** | `effects/trails/` | `PFAfterimageEmitter2D` (zero-readback для `PFPixelSkin2D` + пул для `Sprite2D`), `PFMotionTrail2D` (дуговая интерполяция по плечу + Catmull-Rom), `PFTrailPreset`, `pf_pixel_trail.gdshader` | **Активен (v3.2)** |
+| 4.1 | **Dynamic Weather System** | `environment/weather/` | `PFWeatherController2D` (дождь, снег, ветер, ветвящиеся молнии, лужи с кругами, намокание `PFMaterialSprite2D`, плавные переходы), `PFWeatherPreset` | **Активен (v3.3)** |
+| 4.2 | **Interactive Foliage** | `environment/foliage/` | `PFFoliageField2D` (пружинное отклонение травы/цветов, бегущие волны ветра, лепестки), `PFWindSwayTree2D` (качающаяся крона + осыпающиеся листья), `PFFoliagePreset` | **Активен (v3.3)** |
+| 4.3 | **Pixel Water Engine** | `environment/water/` | `PFWaterBody2D` (1D симуляция волн, брызги, пена, круги, пузырьки, `pf_pixel_water.gdshader`), `PFWaterfall2D`, `PFWaterPreset` | **Активен (v3.3)** |
+| 4.4 | **Dynamic World Time** | `environment/atmosphere/` | `PFWorldClock2D` (24ч цикл, градиенты неба, солнце/луна, поворот теней `PFDropShadow2D`, автовключение фонарей `PFLight2D`), `PFWorldTimePreset` | **Активен (v3.3)** |
 
 ---
 

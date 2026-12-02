@@ -31,6 +31,12 @@ func _can_handle(object: Object) -> bool:
 		or object is PFVfxTimeline
 		or object is PFAfterimageEmitter2D
 		or object is PFMotionTrail2D
+		or object is PFWeatherController2D
+		or object is PFFoliageField2D
+		or object is PFWindSwayTree2D
+		or object is PFWaterBody2D
+		or object is PFWaterfall2D
+		or object is PFWorldClock2D
 	)
 
 
@@ -192,6 +198,47 @@ func _parse_begin(object: Object) -> void:
 			["Clear Trail", mt.clear_trail],
 			["Apply Trail Preset", _apply_trail_preset.bind(mt)],
 		])
+	elif object is PFWeatherController2D:
+		var wc: PFWeatherController2D = object as PFWeatherController2D
+		_add_action_row([
+			["Trigger Lightning", wc.trigger_lightning.bind(INF, 1.0)],
+			["Apply Weather Preset", _apply_weather_preset.bind(wc)],
+			["Refresh Links", wc.refresh_environment_links],
+		])
+	elif object is PFFoliageField2D:
+		var ff: PFFoliageField2D = object as PFFoliageField2D
+		_add_action_row([
+			["Rebuild Field", ff.rebuild_field],
+			["Gust Impulse", ff.apply_gust_impulse.bind(48.0)],
+			["Apply Foliage Preset", _apply_foliage_preset.bind(ff)],
+		])
+	elif object is PFWindSwayTree2D:
+		var tr: PFWindSwayTree2D = object as PFWindSwayTree2D
+		_add_action_row([
+			["Rebuild Tree", tr.rebuild_tree],
+			["Trigger Rustle", tr.trigger_rustle.bind(1.0, 6)],
+			["Apply Tree Preset", _apply_tree_preset.bind(tr)],
+		])
+	elif object is PFWaterBody2D:
+		var wb: PFWaterBody2D = object as PFWaterBody2D
+		_add_action_row([
+			["Test Splash", _test_water_splash.bind(wb)],
+			["Apply Water Preset", _apply_water_preset.bind(wb)],
+			["Sync Shader", wb.sync_shader],
+		])
+	elif object is PFWaterfall2D:
+		var wf: PFWaterfall2D = object as PFWaterfall2D
+		_add_action_row([
+			["Apply Water Preset", _apply_waterfall_preset.bind(wf)],
+		])
+	elif object is PFWorldClock2D:
+		var clk: PFWorldClock2D = object as PFWorldClock2D
+		_add_action_row([
+			["Dawn 06:15", clk.set_time.bind(6.25)],
+			["Noon 12:30", clk.set_time.bind(12.5)],
+			["Dusk 18:30", clk.set_time.bind(18.5)],
+			["Night 22:30", clk.set_time.bind(22.5)],
+		])
 
 
 func _cycle_sprite_debug(sp: PFNormalSprite2D) -> void:
@@ -338,6 +385,36 @@ func _toggle_trail_preview(mt: PFMotionTrail2D) -> void:
 func _apply_trail_preset(mt: PFMotionTrail2D) -> void:
 	if is_instance_valid(mt) and mt.preset_name != "custom":
 		PFTrailPreset.builtin(mt.preset_name).apply_to(mt)
+
+
+func _apply_weather_preset(wc: PFWeatherController2D) -> void:
+	if is_instance_valid(wc) and wc.preset_name != "custom":
+		PFWeatherPreset.builtin(wc.preset_name).apply_to(wc)
+
+
+func _apply_foliage_preset(ff: PFFoliageField2D) -> void:
+	if is_instance_valid(ff) and ff.preset_name != "custom":
+		PFFoliagePreset.builtin(ff.preset_name).apply_to(ff)
+
+
+func _apply_tree_preset(tr: PFWindSwayTree2D) -> void:
+	if is_instance_valid(tr) and tr.preset_name != "custom":
+		PFFoliagePreset.builtin(tr.preset_name).apply_to(tr)
+
+
+func _test_water_splash(wb: PFWaterBody2D) -> void:
+	if is_instance_valid(wb):
+		wb.splash_at(wb.global_position.x + wb.water_size.x * 0.5, 85.0, true)
+
+
+func _apply_water_preset(wb: PFWaterBody2D) -> void:
+	if is_instance_valid(wb) and wb.preset_name != "custom":
+		PFWaterPreset.builtin(wb.preset_name).apply_to(wb)
+
+
+func _apply_waterfall_preset(wf: PFWaterfall2D) -> void:
+	if is_instance_valid(wf) and wf.preset_name != "custom":
+		PFWaterPreset.builtin(wf.preset_name).apply_to(wf)
 
 
 func _add_action_row(buttons: Array[Array]) -> void:

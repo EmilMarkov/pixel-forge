@@ -19,9 +19,17 @@ const EXIT_X := 664.0
 var gate_open: bool = false
 var pier_bell: BellMechanism = null
 var reflection_surface: PFReflectionSurface2D = null
+var water_body: PFWaterBody2D = null
+var waterfall: PFWaterfall2D = null
+var weather: PFWeatherController2D = null
+var world_clock: PFWorldClock2D = null
+var foliage_fields: Array[PFFoliageField2D] = []
+var sway_tree: PFWindSwayTree2D = null
 var banners: Array[PFClothBanner2D] = []
 var chains: Array[PFVerletChain2D] = []
 var material_sprites: Array[PFMaterialSprite2D] = []
+var lantern_lights: Array[PFLight2D] = []
+var lantern_posts: Array[PFMaterialSprite2D] = []
 
 var _gate_sprite: PFMaterialSprite2D = null
 var _gate_light: PFLight2D = null
@@ -84,6 +92,7 @@ func build_room(hero: Node2D) -> void:
 		post.z_index = 2
 		add_child(post)
 		material_sprites.append(post)
+		lantern_posts.append(post)
 
 		var lt := PFLight2D.new()
 		lt.name = "LanternLight%d" % i
@@ -100,6 +109,7 @@ func build_room(hero: Node2D) -> void:
 		lt.position = Vector2(lx, floor_y - 44.0)
 		lt.z_index = 3
 		add_child(lt)
+		lantern_lights.append(lt)
 
 		# Деликатные тёплые искры-угольки над центральным фонарём (3.1 Pixel VFX Studio — непрерывный режим)
 		if i == 1:
@@ -249,6 +259,61 @@ func build_room(hero: Node2D) -> void:
 	reflection_surface.z_index = 9
 	add_child(reflection_surface)
 
+	# 10b. 4.3 Pixel Water Engine — живые 1D-волны, пена, круги, брызги и водосток поверх отражения канала!
+	water_body = PFWaterBody2D.new()
+	water_body.name = "CanalWater"
+	water_body.preset_name = "harbor_canal"
+	water_body.water_size = Vector2(258.0, 46.0)
+	water_body.surface_overlay_only = true
+	water_body.ambient_swell_px = 0.8
+	water_body.bubble_rate = 2.4
+	water_body.position = Vector2(188.0, 224.0)
+	water_body.z_index = 9
+	add_child(water_body)
+	if _hero_ref != null and is_instance_valid(_hero_ref):
+		water_body.add_interactor(_hero_ref)
+
+	waterfall = PFWaterfall2D.new()
+	waterfall.name = "PierDrainWaterfall"
+	waterfall.preset_name = "harbor_canal"
+	waterfall.width_px = 6.0
+	waterfall.height_px = 16.0
+	waterfall.flow_speed_px = 76.0
+	waterfall.position = Vector2(189.0, 210.0)
+	waterfall.z_index = 9
+	add_child(waterfall)
+	waterfall.bind_water_body(water_body)
+
+	# 10c. 4.2 Interactive Foliage — прибрежный камыш с цветами и качающаяся ива у левой террасы
+	sway_tree = PFWindSwayTree2D.new()
+	sway_tree.name = "PierWillow"
+	sway_tree.preset_name = "courtyard_willow"
+	sway_tree.trunk_height_px = 46.0
+	sway_tree.crown_width_px = 36.0
+	sway_tree.leaf_shed_rate = 0.9
+	sway_tree.position = Vector2(22.0, 200.0)
+	sway_tree.z_index = 2
+	add_child(sway_tree)
+
+	var reed_specs: Array = [
+		["PierReedsLeft", Vector2(114.0, 200.0), 50.0, 18, 41],
+		["PierReedsRight", Vector2(468.0, 208.0), 74.0, 20, 77],
+	]
+	for rs in reed_specs:
+		var ff := PFFoliageField2D.new()
+		ff.name = String(rs[0])
+		ff.preset_name = "harbor_reeds"
+		ff.field_width_px = float(rs[2])
+		ff.blade_count = int(rs[3])
+		ff.layout_seed = int(rs[4])
+		ff.position = rs[1] as Vector2
+		ff.z_index = 6
+		add_child(ff)
+		ff.set_ground_sampler(Callable(RoomPier, "sample_terrain_y"))
+		if _hero_ref != null and is_instance_valid(_hero_ref):
+			ff.add_interactor(_hero_ref)
+		foliage_fields.append(ff)
+
 	# 11. Каменные сваи поверх отражения (чтобы вода была физически под арками моста!)
 	var pilings := _BridgePilings.new()
 	pilings.name = "BridgePilings"
@@ -271,11 +336,50 @@ func build_room(hero: Node2D) -> void:
 	atmo.name = "PierAtmosphere"
 	atmo.preset_name = "moonlit_fog"
 	atmo.bounds_size = Vector2(720.0, 240.0)
-	atmo.mote_count = 36
-	atmo.mote_color = Color(0.76, 0.88, 0.98, 0.58)
+	atmo.mote_count = 30
+	atmo.mote_color = Color(0.76, 0.88, 0.98, 0.54)
 	atmo.cloud_shadows_enabled = false
 	atmo.z_index = 12
 	add_child(atmo)
+
+	# 13. 4.1 Dynamic Weather System — деликатная прибрежная морось, лужи на камне и живой ветер
+	weather = PFWeatherController2D.new()
+	weather.name = "PierWeather"
+	weather.area_rect = Rect2(0.0, 0.0, 720.0, 270.0)
+	weather.preset_name = "drizzle_mist"
+	weather.rain_intensity = 0.24
+	weather.wind_strength = 18.0
+	weather.wind_gust_strength = 14.0
+	weather.current_wetness = 0.36
+	weather.target_wetness = 0.40
+	weather.material_wetness_boost = 0.38
+	weather.z_index = 13
+	add_child(weather)
+	weather.set_ground_sampler(Callable(RoomPier, "sample_terrain_y"))
+	weather.add_puddle_zone(198.0, 216.0, 52.0, 2.0)
+	weather.add_puddle_zone(468.0, 208.0, 38.0, 2.0)
+	weather.register_water_body(water_body)
+	weather.refresh_environment_links()
+
+	# 14. 4.4 Dynamic World Time — цикл времени суток, поворот теней и автоуправление фонарями
+	world_clock = PFWorldClock2D.new()
+	world_clock.name = "PierWorldClock"
+	# Небесная дуга строго в открытом просвете неба между левым зданием и сторожкой (никогда поверх кирпичной стены!)
+	world_clock.sky_rect = Rect2(196.0, 26.0, 310.0, 92.0)
+	world_clock.draw_sky_backdrop = false
+	world_clock.ambient_blend_weight = 0.55
+	world_clock.preset_name = "moonlit_bell_night"
+	world_clock.draw_celestial_body = false
+	world_clock.z_index = 1
+	add_child(world_clock)
+	world_clock.bind_light_environment(env)
+	for lt in lantern_lights:
+		world_clock.register_night_light(lt)
+	for lp in lantern_posts:
+		world_clock.register_night_emissive(lp)
+	if _hero_ref is HeroController and (_hero_ref as HeroController).drop_shadow != null:
+		world_clock.register_shadow((_hero_ref as HeroController).drop_shadow)
+	world_clock.refresh_scene_links()
 
 	# Подключаем героя к интерактивным знамёнам (после add_child!)
 	if _hero_ref != null and is_instance_valid(_hero_ref):

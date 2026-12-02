@@ -23,6 +23,10 @@ const IMPLEMENTED_MODULE_PATHS := [
 	"res://addons/pixel_forge/game_feel/game_juice_module.gd",
 	"res://addons/pixel_forge/effects/particles/vfx_studio_module.gd",
 	"res://addons/pixel_forge/effects/trails/trails_module.gd",
+	"res://addons/pixel_forge/environment/weather/weather_module.gd",
+	"res://addons/pixel_forge/environment/foliage/foliage_module.gd",
+	"res://addons/pixel_forge/environment/water/water_module.gd",
+	"res://addons/pixel_forge/environment/atmosphere/world_time_module.gd",
 ]
 
 var modules: Array[PFSubPlugin] = []
@@ -47,12 +51,8 @@ func build_catalog() -> void:
 			modules.append(mod)
 			_by_id[mod.module_id] = mod
 
-	# 2. Запланированные модули Этапов 4B–5 (отображаются в Studio Dock согласно ROADMAP.md)
+	# 2. Запланированные модули Этапа 5 (отображаются в Studio Dock согласно ROADMAP.md)
 	var planned_specs: Array[Array] = [
-		["weather", "4.1 Dynamic Weather System", "Environment", 4, "Дождь, снег, ветер, грозы, молнии, образование луж и намокание"],
-		["foliage", "4.2 Interactive Foliage", "Environment", 4, "Отклонение травы и цветов, качание деревьев и волны ветра"],
-		["water_engine", "4.3 Pixel Water Engine", "Environment", 4, "Симуляция волн, брызги, пена, водопады, преломление и круги на воде"],
-		["world_time", "4.4 Dynamic World Time", "Environment", 4, "Смена дня и ночи, градиенты неба, орбиты и автовключение фонарей"],
 		["cinematic_cam", "Cinematic Camera 2D", "Camera", 5, "Инерция, зум, фокусировка и кинематографические переходы"],
 		["parallax", "Advanced Parallax", "Camera", 5, "Многослойные фоны с псевдоглубиной и воздушной перспективой"],
 		["decals", "Dynamic Decals", "Effects", 5, "Следы ног, грязь, ожоги и повреждения поверхностей"],
