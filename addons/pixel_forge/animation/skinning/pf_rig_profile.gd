@@ -62,11 +62,15 @@ extends Resource
 @export var accent_color: Color = Color("#6fc7be")
 @export var smear_color: Color = Color("#f0c878")
 
-@export_group("Optional Custom Sprite Parts")
+@export_group("Optional Custom Sprite Parts & Angle Atlases")
 @export var custom_head_fwd: Texture2D = null
 @export var custom_head_up: Texture2D = null
 @export var custom_head_down: Texture2D = null
 @export var custom_weapon_tex: Texture2D = null
+## Словарь slot_name -> PFSkinPartConfig (head, torso, weapon, upper_arm_near, boot_near и др.)
+@export var part_configs: Dictionary = {}
+## Цельный спрайт-перекрытие по умолчанию для режима FULL_FRAME_OVERRIDE (если не задан в PFPixelPose)
+@export var full_frame_fallback_tex: Texture2D = null
 
 
 static func builtin(id: String) -> PFRigProfile:

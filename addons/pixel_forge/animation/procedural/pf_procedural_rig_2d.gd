@@ -35,8 +35,8 @@ extends Node2D
 
 ## Опциональная прямая привязка к PFPixelSkeleton2D (передаёт squash/lean/bob без mixel-вращения спрайта!).
 @export var skeleton_path: NodePath = NodePath("")
-
 @export var auto_read_parent_body: bool = true
+@export var manual_pipeline_mode: bool = false
 
 @export_group("Spring Physics")
 @export_range(4.0, 40.0, 0.5) var spring_freq: float = 18.0
@@ -170,6 +170,12 @@ func get_current_tilt_deg() -> float:
 
 
 func _process(delta: float) -> void:
+	if manual_pipeline_mode:
+		return
+	step_procedural(delta, null, 1.0)
+
+
+func step_procedural(delta: float, sk_override: PFPixelSkeleton2D = null, weight_mult: float = 1.0) -> void:
 	if _target == null or not is_instance_valid(_target):
 		rebind_target()
 	if _target == null:
@@ -252,11 +258,14 @@ func _process(delta: float) -> void:
 		_offset += _offset_vel * h
 
 	# 5. Прямая подача в PFPixelSkeleton2D (без mixel-поворота спрайта!) или трансформация Node2D
-	var sk: PFPixelSkeleton2D = get_node_or_null(skeleton_path) as PFPixelSkeleton2D if skeleton_path != NodePath("") else null
+	var sk: PFPixelSkeleton2D = sk_override
+	if sk == null and skeleton_path != NodePath("") and has_node(skeleton_path):
+		sk = get_node(skeleton_path) as PFPixelSkeleton2D
 	if sk != null:
-		sk.external_squash_y = clampf(1.0 + _squash, 0.65, 1.35)
-		sk.external_lean_deg = _tilt_deg * (-1.0 if sk.facing_left else 1.0)
-		sk.external_bob = _offset.y * 0.35
+		var wm: float = clampf(weight_mult, 0.0, 1.5)
+		sk.external_squash_y = clampf(1.0 + _squash * wm, 0.65, 1.35)
+		sk.external_lean_deg = _tilt_deg * wm * (-1.0 if sk.facing_left else 1.0)
+		sk.external_bob = _offset.y * 0.35 * wm
 		return
 
 	var final_scale := Vector2.ONE

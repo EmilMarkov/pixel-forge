@@ -33,6 +33,10 @@ extends Node2D
 @export_range(0.85, 0.995, 0.005) var damping: float = 0.94
 @export_range(2, 12, 1) var constraint_iterations: int = 5
 @export var pin_end_path: NodePath = NodePath("")
+## 1.0 = чистая физика Верле; 0.0 = авторская траектория (authored_dir) для выразительных экшн-состояний
+@export_range(0.0, 1.0, 0.05) var procedural_weight: float = 1.0
+@export var authored_dir: Vector2 = Vector2(-0.85, 0.45)
+@export_range(0.0, 1.5, 0.05) var acceleration_drag: float = 0.22
 
 @export_group("Pixel Appearance")
 @export_range(1.0, 10.0, 0.5) var base_width: float = 4.0:
@@ -65,6 +69,9 @@ var _prev: PackedVector2Array = PackedVector2Array()
 var _time: float = 0.0
 var _accum: float = 0.0
 var _pending_impulse: Vector2 = Vector2.ZERO
+var _prev_origin: Vector2 = Vector2.ZERO
+var _prev_origin_vel: Vector2 = Vector2.ZERO
+var _has_origin: bool = false
 var _applying_preset: bool = false
 var _preset_applied: bool = false
 
@@ -138,8 +145,22 @@ func _step_verlet(dt: float) -> void:
 	var end_node: Node2D = get_node_or_null(pin_end_path) as Node2D if pin_end_path != NodePath("") else null
 	var pin_last: bool = end_node != null
 	var origin: Vector2 = global_position
+	if not _has_origin:
+		_prev_origin = origin
+		_has_origin = true
+	if origin.distance_to(_prev_origin) > 48.0:
+		_prev_origin = origin
+		_prev_origin_vel = Vector2.ZERO
+		reset_chain()
+		return
+	var cur_vel: Vector2 = (origin - _prev_origin) / maxf(0.001, dt)
+	var root_accel: Vector2 = (cur_vel - _prev_origin_vel) / maxf(0.001, dt)
+	_prev_origin = origin
+	_prev_origin_vel = cur_vel
+	var inertia_force: Vector2 = (-root_accel * acceleration_drag).limit_length(220.0)
+	var auth_n: Vector2 = authored_dir.normalized() if authored_dir.length_squared() > 0.01 else Vector2.DOWN
 
-	# 1. Фиксированный шаг Верле с защитой от рывков и выбросов скорости
+	# 1. Фиксированный шаг Верле с защитой от рывков, инерцией ускорения и весом procedural_weight
 	_pos[0] = origin
 	_prev[0] = origin
 	for i in range(1, node_count):
@@ -148,9 +169,14 @@ func _step_verlet(dt: float) -> void:
 		if vel.length() > _MAX_STEP_PX:
 			vel = vel.normalized() * _MAX_STEP_PX
 		var gust: float = sin(_time * wind_freq - float(i) * 0.55) * wind_turbulence
-		var acc: Vector2 = gravity + wind_velocity + Vector2(gust, gust * 0.35) + _pending_impulse
+		var acc: Vector2 = gravity + wind_velocity + inertia_force + Vector2(gust, gust * 0.35) + _pending_impulse
 		_prev[i] = cur
-		_pos[i] = cur + vel + acc * (dt * dt)
+		var phys_p: Vector2 = cur + vel + acc * (dt * dt)
+		if procedural_weight < 0.99:
+			var auth_p: Vector2 = origin + auth_n * (segment_length * float(i))
+			_pos[i] = auth_p.lerp(phys_p, clampf(procedural_weight, 0.0, 1.0))
+		else:
+			_pos[i] = phys_p
 
 	_pending_impulse = Vector2.ZERO
 

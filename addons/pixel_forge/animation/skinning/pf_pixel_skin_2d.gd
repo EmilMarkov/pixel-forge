@@ -1,15 +1,23 @@
 @tool
 class_name PFPixelSkin2D
 extends Node2D
-## Боевой рендерер Pixel Skinning System (Модуль 2.0):
-## Растеризует многослойную анатомию (капсулы, сапоги, плащ, 3-ракурсные пиксельные головы,
-## оружие и дуги смаза) в 1:1 SubViewport, а затем накладывает на GPU:
-## - Единую 1px селективную обводку (selout);
-## - Динамическое переосвещение силуэта (relight: тёплый ключ + холодный контровой);
-## - Процедурную карту нормалей для цветных ламп PFLight2D;
-## - Встроенную вспышку удара (hit flash), телеграф атаки и Onion Skin!
+## Боевой гибридный рендерер Pixel Skinning System (Pixel Forge v3 — Модуль 2.0):
+## Поддерживает 4 совместимых режима отображения:
+## 1) PROCEDURAL_GEOMETRY — конические капсулы, сапоги, плащ, 3-ракурсные головы, оружие и дуга смаза;
+## 2) SPRITE_PARTS        — привязка художественных текстур (PFSkinPartConfig) к частям тела с pivot и сокетами;
+## 3) ANGLE_ATLAS         — выбор заранее нарисованных спрайтов по углу кости с гистерезисом (ноль искажения поворотом!);
+## 4) FULL_FRAME_OVERRIDE — подмена цельным художественным кадром (из PFPixelPose.override_frame_tex или профиля);
+## + Temporal Pixel Stability (гистерезис ракурсов, угловое квантование, единый SubViewport без GPU->CPU readback!),
+## + Нулевой readback Onion Skin по кешу суставов + Animation LOD.
 
 const SKIN_SHADER := "res://addons/pixel_forge/shaders/pf_pixel_skin.gdshader"
+
+enum SkinRenderMode {
+	PROCEDURAL_GEOMETRY,
+	SPRITE_PARTS,
+	ANGLE_ATLAS,
+	FULL_FRAME_OVERRIDE,
+}
 
 @export_enum("custom", "bell_tuner", "cathedral_watchman", "hollow_wanderer", "iron_sentinel") var profile_preset: String = "bell_tuner":
 	set(v):
@@ -24,6 +32,20 @@ const SKIN_SHADER := "res://addons/pixel_forge/shaders/pf_pixel_skin.gdshader"
 		_apply_profile()
 
 @export var skeleton_path: NodePath = NodePath("")
+@export var render_mode: SkinRenderMode = SkinRenderMode.PROCEDURAL_GEOMETRY:
+	set(v):
+		render_mode = v
+		_ensure_demo_parts_if_needed()
+		if _canvas != null:
+			_canvas.queue_redraw()
+
+@export_group("Temporal Pixel Stability & LOD")
+@export var temporal_stability_enabled: bool = true
+@export_range(0.0, 20.0, 1.0) var head_hysteresis_deg: float = 4.5
+@export_range(0.0, 15.0, 1.0) var part_angle_quantize_deg: float = 5.0
+@export var manual_pipeline_mode: bool = false
+## 0 = обновлять каждый кадр; 1..4 = пропуск кадров рендера SubViewport для дальних персонажей (LOD)
+@export_range(0, 4, 1) var lod_frame_skip: int = 0
 
 @export_group("Pixel Outline & Relight")
 @export_range(0.0, 1.0, 0.05) var selout_lit_mix: float = 0.46:
@@ -44,17 +66,22 @@ const SKIN_SHADER := "res://addons/pixel_forge/shaders/pf_pixel_skin.gdshader"
 @export var onion_skin_enabled: bool = false:
 	set(v):
 		onion_skin_enabled = v
-		if _ghost_prev != null:
-			_ghost_prev.visible = v
+		if _onion_canvas != null:
+			_onion_canvas.visible = v
+			_onion_canvas.queue_redraw()
 
 var _skeleton: PFPixelSkeleton2D = null
 var _viewport: SubViewport = null
 var _canvas: _PFSkinCanvas = null
 var _out_sprite: Sprite2D = null
 var _mat: ShaderMaterial = null
-var _ghost_prev: Sprite2D = null
-var _ghost_mat: ShaderMaterial = null
+var _onion_canvas: _PFOnionCanvas = null
 var _head_cache: Dictionary = {}
+var _atlas_prev_idx: Dictionary = {}  # slot_name -> int (гистерезис углового атласа!)
+var _last_head_key: String = "fwd"
+var _demo_torso_cfg: PFSkinPartConfig = null
+var _demo_weapon_atlas: PFSkinPartConfig = null
+var _demo_full_frame: ImageTexture = null
 
 var _flash_amount: float = 0.0
 var _flash_color: Color = Color("#fff5db")
@@ -62,8 +89,10 @@ var _telegraph_amount: float = 0.0
 var _telegraph_color: Color = Color("#f23c38")
 var _ghost_amount: float = 0.0
 var _ghost_color: Color = Color(0.42, 0.84, 0.78, 0.58)
-var _prev_snapshot_tex: ImageTexture = null
-var _snapshot_tick: int = 0
+
+# Кеш истории суставов для Onion Skin БЕЗ GPU->CPU get_image() readback!
+var _onion_history: Array[Dictionary] = []
+var _frame_tick: int = 0
 
 
 func _ready() -> void:
@@ -123,6 +152,15 @@ func set_ghost(amount: float, color: Color = Color(0.42, 0.84, 0.78, 0.58)) -> v
 		_mat.set_shader_parameter("ghost_color", _ghost_color)
 
 
+## Привязка пользовательской спрайтовой части или Angle Atlas в слот профиля.
+func bind_part_config(slot_name: String, cfg: PFSkinPartConfig) -> void:
+	if profile == null or slot_name == "" or cfg == null:
+		return
+	profile.part_configs[slot_name] = cfg
+	if _canvas != null:
+		_canvas.queue_redraw()
+
+
 func _ensure_pipeline() -> void:
 	if _viewport == null:
 		_viewport = SubViewport.new()
@@ -141,18 +179,16 @@ func _ensure_pipeline() -> void:
 		_canvas.owner_skin = self
 		_viewport.add_child(_canvas)
 
-	if _ghost_prev == null:
-		_ghost_prev = Sprite2D.new()
-		_ghost_prev.name = "_OnionPrev"
-		_ghost_prev.centered = false
-		_ghost_prev.visible = onion_skin_enabled
-		PFGrid.apply_nearest(_ghost_prev)
-		_ghost_mat = PFShaderUtil.make_material(SKIN_SHADER)
-		if _ghost_mat != null:
-			_ghost_mat.set_shader_parameter("ghost_amount", 1.0)
-			_ghost_mat.set_shader_parameter("ghost_color", Color(0.32, 0.88, 1.0, 0.42))
-		_ghost_prev.material = _ghost_mat
-		add_child(_ghost_prev)
+	if _onion_canvas == null:
+		_onion_canvas = _PFOnionCanvas.new()
+		_onion_canvas.name = "_OnionGhost"
+		_onion_canvas.owner_skin = self
+		_onion_canvas.visible = onion_skin_enabled
+		PFGrid.apply_nearest(_onion_canvas)
+		var unsh := CanvasItemMaterial.new()
+		unsh.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
+		_onion_canvas.material = unsh
+		add_child(_onion_canvas)
 
 	if _out_sprite == null:
 		_out_sprite = Sprite2D.new()
@@ -190,17 +226,31 @@ func _apply_profile() -> void:
 	if profile == null:
 		return
 	_head_cache.clear()
+	_atlas_prev_idx.clear()
+	_demo_torso_cfg = null
+	_demo_weapon_atlas = null
+	_demo_full_frame = null
+	_ensure_demo_parts_if_needed()
 	if _skeleton != null:
 		_skeleton.profile = profile
 	if _viewport != null:
 		_viewport.size = profile.canvas_size
 	if _out_sprite != null:
 		_out_sprite.offset = -profile.origin_px
-	if _ghost_prev != null:
-		_ghost_prev.offset = -profile.origin_px
 	_sync_shader()
 	if _canvas != null:
 		_canvas.queue_redraw()
+
+
+func _ensure_demo_parts_if_needed() -> void:
+	if profile == null:
+		return
+	if render_mode == SkinRenderMode.SPRITE_PARTS and _demo_torso_cfg == null:
+		_demo_torso_cfg = PFSkinPartConfig.build_demo_torso_part(profile)
+	if render_mode == SkinRenderMode.ANGLE_ATLAS and _demo_weapon_atlas == null:
+		_demo_weapon_atlas = PFSkinPartConfig.build_demo_weapon_atlas(profile)
+	if render_mode == SkinRenderMode.FULL_FRAME_OVERRIDE and _demo_full_frame == null and profile.full_frame_fallback_tex == null:
+		_demo_full_frame = _build_demo_full_frame(profile)
 
 
 func _sync_shader() -> void:
@@ -219,28 +269,98 @@ func _sync_shader() -> void:
 
 
 func _process(_delta: float) -> void:
+	if manual_pipeline_mode:
+		return
+	sync_and_redraw()
+
+
+## ЭТАП 14 КОНВЕЙЕРА: синхронизирует отражение, LOD, историю Onion Skin и запускает перерисовку SubViewport.
+func sync_and_redraw() -> void:
 	var sk: PFPixelSkeleton2D = get_skeleton()
 	if sk == null or _canvas == null or _out_sprite == null:
 		return
 	_out_sprite.flip_h = sk.facing_left
 	if _mat != null:
 		_mat.set_shader_parameter("facing_sign", -1.0 if sk.facing_left else 1.0)
+
+	_frame_tick += 1
+	if lod_frame_skip > 0 and (_frame_tick % (lod_frame_skip + 1)) != 0:
+		if _viewport != null:
+			_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+		return
+	if _viewport != null:
+		_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
 	_canvas.queue_redraw()
 
-	if onion_skin_enabled and _ghost_prev != null and _viewport != null:
-		_snapshot_tick += 1
-		if (_snapshot_tick % 4) == 0:
-			var vtex: Texture2D = _viewport.get_texture()
-			if vtex != null:
-				var img: Image = vtex.get_image()
-				if img != null and not img.is_empty():
-					_prev_snapshot_tex = ImageTexture.create_from_image(img)
-					_ghost_prev.texture = _prev_snapshot_tex
-					_ghost_prev.flip_h = sk.facing_left
-					_ghost_prev.position = Vector2(-5.0 if not sk.facing_left else 5.0, 0.0)
-		_ghost_prev.visible = _prev_snapshot_tex != null
-	elif _ghost_prev != null:
-		_ghost_prev.visible = false
+	# Лёгкий Onion Skin без чтения GPU->CPU текстуры!
+	if onion_skin_enabled and _onion_canvas != null:
+		if (_frame_tick % 4) == 0 and not sk.joints.is_empty():
+			var snap: Dictionary = {
+				"world": global_position,
+				"facing_left": sk.facing_left,
+				"pelvis": sk.joints["pelvis"],
+				"neck": sk.joints["neck"],
+				"sh_n": sk.joints["shoulder_n"],
+				"el_n": sk.joints["elbow_n"],
+				"ha_n": sk.joints["hand_n"],
+				"hip_n": sk.joints["hip_n"],
+				"kn_n": sk.joints["knee_n"],
+				"an_n": sk.joints["ankle_n"],
+				"hip_f": sk.joints["hip_f"],
+				"kn_f": sk.joints["knee_f"],
+				"an_f": sk.joints["ankle_f"],
+				"tip": sk.joints["item_tip"],
+				"root": sk.joints["item_root"],
+			}
+			_onion_history.push_front(snap)
+			if _onion_history.size() > 3:
+				_onion_history.pop_back()
+		_onion_canvas.visible = true
+		_onion_canvas.queue_redraw()
+	elif _onion_canvas != null:
+		_onion_canvas.visible = false
+		if not _onion_history.is_empty():
+			_onion_history.clear()
+
+
+## Выбор ракурса головы (fwd / up / down) с гистерезисом Temporal Pixel Stability!
+func resolve_head_angle_key(rel_head_deg: float) -> String:
+	var hys: float = head_hysteresis_deg if temporal_stability_enabled else 0.0
+	var down_enter: float = 14.0
+	var up_enter: float = -12.0
+	if _last_head_key == "down":
+		if rel_head_deg < down_enter - hys:
+			_last_head_key = "up" if rel_head_deg < up_enter else "fwd"
+	elif _last_head_key == "up":
+		if rel_head_deg > up_enter + hys:
+			_last_head_key = "down" if rel_head_deg > down_enter else "fwd"
+	else:
+		if rel_head_deg > down_enter:
+			_last_head_key = "down"
+		elif rel_head_deg < up_enter:
+			_last_head_key = "up"
+	return _last_head_key
+
+
+func resolve_part_config(slot_name: String) -> PFSkinPartConfig:
+	if profile != null and profile.part_configs.has(slot_name):
+		return profile.part_configs[slot_name] as PFSkinPartConfig
+	if render_mode == SkinRenderMode.SPRITE_PARTS and slot_name == "torso":
+		return _demo_torso_cfg
+	if render_mode == SkinRenderMode.ANGLE_ATLAS and slot_name == "weapon":
+		return _demo_weapon_atlas
+	return null
+
+
+func resolve_atlas_entry(slot_name: String, cfg: PFSkinPartConfig, bone_angle_deg: float) -> Dictionary:
+	if cfg == null or cfg.angle_entries.is_empty():
+		return {}
+	var prev_i: int = int(_atlas_prev_idx.get(slot_name, -1))
+	var idx: int = cfg.select_angle_index(bone_angle_deg, prev_i if temporal_stability_enabled else -1)
+	if idx < 0:
+		return {}
+	_atlas_prev_idx[slot_name] = idx
+	return cfg.angle_entries[idx] as Dictionary
 
 
 # ============================================================================== 3-РАКУРСНЫЕ ПИКСЕЛЬНЫЕ ГОЛОВЫ (без искажения поворотом!)
@@ -292,7 +412,6 @@ func get_head_texture(angle_key: String, blink: bool) -> ImageTexture:
 
 func _head_ascii_rows(style: int, angle_key: String) -> Array[String]:
 	if style == 1:
-		# Дозорный колокольни: фуражка с козырьком, латунной кокардой и тенью над глазами
 		return [
 			"..dCCCCG...",
 			".dCCCcCGc..",
@@ -306,7 +425,6 @@ func _head_ascii_rows(style: int, angle_key: String) -> Array[String]:
 			"....kss....",
 		]
 	elif style == 2:
-		# Скиталец в капюшоне
 		return [
 			"..dCCCCC...",
 			".dCCcccCC..",
@@ -319,7 +437,6 @@ func _head_ascii_rows(style: int, angle_key: String) -> Array[String]:
 			"...dTT.....",
 		]
 	elif style == 3:
-		# Железный страж (шлем с гребнем и визором)
 		return [
 			"...GGGG....",
 			"..cCCCCd...",
@@ -331,7 +448,6 @@ func _head_ascii_rows(style: int, angle_key: String) -> Array[String]:
 			"...dCCd....",
 			"....dd.....",
 		]
-	# Стиль 0: Настройщик колоколов (3 ракурса как на модельном листе Миры!)
 	if angle_key == "down":
 		return [
 			"..DHHHHH...",
@@ -372,6 +488,70 @@ func _head_ascii_rows(style: int, angle_key: String) -> Array[String]:
 	]
 
 
+static func _build_demo_full_frame(prof: PFRigProfile) -> ImageTexture:
+	# Выразительный цельный художественный силуэт-поза «Резонансная стойка» (для демонстрации FULL_FRAME_OVERRIDE)
+	var img := Image.create(36, 46, false, Image.FORMAT_RGBA8)
+	# Плащ-силуэт
+	for y in range(14, 41):
+		var t: float = float(y - 14) / 27.0
+		var x0: int = int(roundf(11.0 - t * 6.0))
+		var x1: int = int(roundf(22.0 + t * 4.0))
+		for x in range(maxi(1, x0), mini(35, x1)):
+			var c: Color = prof.coat_light if x > 18 else (prof.coat_mid if x > 12 else prof.coat_dark)
+			if x == x0 or x == x1 - 1:
+				c = prof.trim_color
+			img.set_pixel(x, y, c)
+	# Голова + волосы
+	for y in range(4, 14):
+		for x in range(13, 22):
+			img.set_pixel(x, y, prof.skin_mid if (x >= 18 and y >= 7) else prof.hair_mid)
+	# Сапоги строго на y = 41..44
+	for y in range(41, 45):
+		for x in range(11, 16):
+			img.set_pixel(x, y, prof.leather_dark)
+		for x in range(20, 26):
+			img.set_pixel(x, y, prof.leather_mid)
+	# Сияющий камертон перед собой
+	for y in range(10, 29):
+		img.set_pixel(27, y, prof.metal_light)
+		img.set_pixel(28, y, prof.metal_mid)
+	for y in range(6, 13):
+		img.set_pixel(25, y, prof.accent_color)
+		img.set_pixel(30, y, prof.accent_color)
+	return ImageTexture.create_from_image(img)
+
+
+# ============================================================================== ONION SKIN БЕЗ GPU->CPU READBACK!
+class _PFOnionCanvas extends Node2D:
+	var owner_skin: PFPixelSkin2D = null
+
+	func _draw() -> void:
+		if owner_skin == null or owner_skin.profile == null or owner_skin._onion_history.is_empty():
+			return
+		var orig: Vector2 = owner_skin.profile.origin_px
+		for idx in owner_skin._onion_history.size():
+			var snap: Dictionary = owner_skin._onion_history[idx]
+			var a: float = 0.42 - float(idx) * 0.12
+			var col := Color(0.32, 0.88, 1.0, maxf(0.12, a))
+			var w_off: Vector2 = (snap["world"] as Vector2) - owner_skin.global_position
+			var flip_x: float = -1.0 if bool(snap["facing_left"]) else 1.0
+			var to_l := func(cp: Vector2) -> Vector2:
+				var rel: Vector2 = cp - orig
+				rel.x *= flip_x
+				return PFGrid.snap_vec2(w_off + rel)
+			var pel: Vector2 = to_l.call(snap["pelvis"] as Vector2)
+			var nk: Vector2 = to_l.call(snap["neck"] as Vector2)
+			draw_line(pel, nk, col, 3.0)
+			draw_circle(nk + Vector2(0.0, -4.0), 3.5, col)
+			draw_line(to_l.call(snap["hip_n"] as Vector2), to_l.call(snap["kn_n"] as Vector2), col, 2.0)
+			draw_line(to_l.call(snap["kn_n"] as Vector2), to_l.call(snap["an_n"] as Vector2), col, 2.0)
+			draw_line(to_l.call(snap["hip_f"] as Vector2), to_l.call(snap["kn_f"] as Vector2), col, 2.0)
+			draw_line(to_l.call(snap["kn_f"] as Vector2), to_l.call(snap["an_f"] as Vector2), col, 2.0)
+			draw_line(to_l.call(snap["sh_n"] as Vector2), to_l.call(snap["el_n"] as Vector2), col, 2.0)
+			draw_line(to_l.call(snap["el_n"] as Vector2), to_l.call(snap["ha_n"] as Vector2), col, 2.0)
+			draw_line(to_l.call(snap["root"] as Vector2), to_l.call(snap["tip"] as Vector2), col, 1.5)
+
+
 # ============================================================================== ВНУТРЕННИЙ ХОЛСТ СКИННИНГА (1:1 В SUBVIEWPORT)
 class _PFSkinCanvas extends Node2D:
 	var owner_skin: PFPixelSkin2D = null
@@ -386,7 +566,16 @@ class _PFSkinCanvas extends Node2D:
 		var p: PFPixelPose = sk.current_pose if sk.current_pose != null else PFPixelPose.new()
 		var j: Dictionary = sk.joints
 
-		var pelvis: Vector2 = j["pelvis"] as Vector2
+		# РЕЖИМ 4: FULL FRAME OVERRIDE (цельный художественный кадр из позы или профиля!)
+		var full_tex: Texture2D = p.override_frame_tex
+		if full_tex == null and owner_skin.render_mode == PFPixelSkin2D.SkinRenderMode.FULL_FRAME_OVERRIDE:
+			full_tex = prof.full_frame_fallback_tex if prof.full_frame_fallback_tex != null else owner_skin._demo_full_frame
+		if full_tex != null:
+			var fsz: Vector2 = full_tex.get_size()
+			var dst_pos: Vector2 = PFGrid.snap_vec2(Vector2(prof.origin_px.x - fsz.x * 0.5, prof.origin_px.y - fsz.y - 1.0) + p.override_frame_offset)
+			draw_texture(full_tex, dst_pos)
+			return
+
 		var up_pelvis: Vector2 = j["upper_pelvis"] as Vector2
 		var neck: Vector2 = j["neck"] as Vector2
 		var fw: Vector2 = j["fw"] as Vector2
@@ -404,57 +593,100 @@ class _PFSkinCanvas extends Node2D:
 		var kn_f: Vector2 = j["knee_f"] as Vector2
 		var an_f: Vector2 = j["ankle_f"] as Vector2
 
-		# 1. Дальняя рука (за телом, на тон темнее)
-		_draw_capsule(sh_f, el_f, prof.r_upper_arm, prof.r_forearm, prof.coat_far, prof.coat_dark)
-		_draw_capsule(el_f, ha_f, prof.r_forearm, prof.r_forearm * 0.9, prof.leather_dark, prof.leather_mid)
+		# 1. Дальняя рука
+		_draw_limb_or_part("upper_arm_far", sh_f, el_f, prof.r_upper_arm, prof.r_forearm, prof.coat_far, prof.coat_dark)
+		_draw_limb_or_part("forearm_far", el_f, ha_f, prof.r_forearm, prof.r_forearm * 0.9, prof.leather_dark, prof.leather_mid)
 		if prof.has_bracelet and p.accent_glow > 0.05:
 			var glow_col: Color = prof.accent_color.lightened(clampf(p.accent_glow * 0.28, 0.0, 0.5))
 			draw_rect(Rect2(PFGrid.snap_vec2(ha_f) - Vector2(1.0, 1.0), Vector2(2.0, 2.0)), glow_col)
 
-		# 2. Предмет за телом (если item_front == false)
+		# 2. Предмет за телом
 		if p.item_hand != 3 and not p.item_front:
 			_draw_weapon(j, p, prof)
 
 		# 3. Дальняя нога + сапог
-		_draw_capsule(hip_f, kn_f, prof.r_thigh, prof.r_shin, prof.cloth_dark, prof.cloth_mid)
-		_draw_capsule(kn_f, an_f, prof.r_shin, prof.r_boot * 0.85, prof.leather_dark, prof.leather_mid)
+		_draw_limb_or_part("thigh_far", hip_f, kn_f, prof.r_thigh, prof.r_shin, prof.cloth_dark, prof.cloth_mid)
+		_draw_limb_or_part("shin_far", kn_f, an_f, prof.r_shin, prof.r_boot * 0.85, prof.leather_dark, prof.leather_mid)
 		_draw_boot(an_f, float(j["foot_deg_f"]), prof.leather_dark, prof.leather_mid)
 
-		# 4. Развевающаяся задняя пола плаща (мягкий 4-звенный скиннинг + светлый кант!)
+		# 4. Развевающаяся задняя пола плаща
 		if prof.has_coat_tail:
 			_draw_coat_tail(sk.get_coat_points_canvas(), prof)
 
-		# 5. Ближняя нога + сапог с отворотом
-		_draw_capsule(hip_n, kn_n, prof.r_thigh, prof.r_shin, prof.cloth_mid, prof.cloth_light)
-		_draw_capsule(kn_n, an_n, prof.r_shin, prof.r_boot * 0.88, prof.leather_mid, prof.leather_light)
+		# 5. Ближняя нога + сапог
+		_draw_limb_or_part("thigh_near", hip_n, kn_n, prof.r_thigh, prof.r_shin, prof.cloth_mid, prof.cloth_light)
+		_draw_limb_or_part("shin_near", kn_n, an_n, prof.r_shin, prof.r_boot * 0.88, prof.leather_mid, prof.leather_light)
 		_draw_boot(an_n, float(j["foot_deg_n"]), prof.leather_mid, prof.leather_light)
 
-		# 6. Торс / вощёный плащ / пелерина / ремень с пряжкой / сумка
-		_draw_torso(up_pelvis, fw, up, prof)
+		# 6. Торс (поддерживает Sprite Parts / Angle Atlas или процедурный вощёный плащ!)
+		var torso_cfg: PFSkinPartConfig = owner_skin.resolve_part_config("torso")
+		if torso_cfg != null and (torso_cfg.texture != null or not torso_cfg.angle_entries.is_empty()):
+			_draw_configured_part("torso", torso_cfg, up_pelvis, float(j["lean_deg"]))
+		else:
+			_draw_torso(up_pelvis, fw, up, prof)
 
-		# 7. Голова (3-ракурсная чёткая пиксельная маска) + динамический пучок волос
+		# 7. Голова (3-ракурсная с гистерезисом Temporal Stability или Sprite Part!)
 		var rel_head: float = float(j["lean_deg"]) - float(j["head_deg"])
-		var h_key: String = "down" if rel_head > 14.0 else ("up" if rel_head < -12.0 else "fwd")
-		var h_tex: ImageTexture = owner_skin.get_head_texture(h_key, p.blink)
-		var head_origin: Vector2 = PFGrid.snap_vec2(neck - Vector2(6.0, 9.5))
-		draw_texture(h_tex, head_origin)
+		var h_key: String = owner_skin.resolve_head_angle_key(rel_head)
+		var head_cfg: PFSkinPartConfig = owner_skin.resolve_part_config("head")
+		if head_cfg != null and (head_cfg.texture != null or not head_cfg.angle_entries.is_empty()):
+			_draw_configured_part("head", head_cfg, neck, rel_head)
+		else:
+			var h_tex: ImageTexture = owner_skin.get_head_texture(h_key, p.blink)
+			var head_origin: Vector2 = PFGrid.snap_vec2(neck - Vector2(6.0, 9.5))
+			draw_texture(h_tex, head_origin)
+			if prof.head_style == 0:
+				var hlag: Vector2 = j["hair_lag"] as Vector2
+				var bun_p: Vector2 = PFGrid.snap_vec2(neck + Vector2(-5.5 - hlag.x * 0.6, -7.2 + hlag.y * 0.5))
+				draw_circle(bun_p, 2.4, prof.hair_mid)
+				draw_rect(Rect2(bun_p + Vector2(-1.0, -2.0), Vector2(2.0, 1.0)), prof.hair_light)
 
-		if prof.head_style == 0:
-			var hlag: Vector2 = j["hair_lag"] as Vector2
-			var bun_p: Vector2 = PFGrid.snap_vec2(neck + Vector2(-5.5 - hlag.x * 0.6, -7.2 + hlag.y * 0.5))
-			draw_circle(bun_p, 2.4, prof.hair_mid)
-			draw_rect(Rect2(bun_p + Vector2(-1.0, -2.0), Vector2(2.0, 1.0)), prof.hair_light)
-
-		# 8. Тонкая внутренняя тень-разделитель под ближней рукой + ближняя рука и перчатка
+		# 8. Ближняя рука + разделитель
 		_draw_capsule(sh_n + Vector2(0.0, 0.8), el_n + Vector2(0.0, 0.8), prof.r_upper_arm + 0.35, prof.r_forearm + 0.35, prof.coat_far, prof.coat_far)
-		_draw_capsule(sh_n, el_n, prof.r_upper_arm, prof.r_forearm, prof.coat_mid, prof.coat_light)
-		_draw_capsule(el_n, ha_n, prof.r_forearm, prof.r_forearm * 0.92, prof.leather_mid, prof.leather_light)
+		_draw_limb_or_part("upper_arm_near", sh_n, el_n, prof.r_upper_arm, prof.r_forearm, prof.coat_mid, prof.coat_light)
+		_draw_limb_or_part("forearm_near", el_n, ha_n, prof.r_forearm, prof.r_forearm * 0.92, prof.leather_mid, prof.leather_light)
 
-		# 9. Предмет и дуга смаза на переднем плане
+		# 9. Предмет (поддерживает Angle Atlas / Sprite Parts / процедурное оружие!) и серп-смаз
 		if p.item_hand != 3 and p.item_front:
 			_draw_weapon(j, p, prof)
 			if p.smear_alpha > 0.08:
 				_draw_smear_arc(j, p, prof)
+
+	func _draw_limb_or_part(slot: String, a: Vector2, b: Vector2, r0: float, r1: float, base_col: Color, lit_col: Color) -> void:
+		var cfg: PFSkinPartConfig = owner_skin.resolve_part_config(slot)
+		if cfg != null and (cfg.texture != null or not cfg.angle_entries.is_empty()):
+			var ang: float = rad_to_deg(atan2(b.x - a.x, b.y - a.y))
+			_draw_configured_part(slot, cfg, a, ang)
+			return
+		_draw_capsule(a, b, r0, r1, base_col, lit_col)
+
+	func _draw_configured_part(slot: String, cfg: PFSkinPartConfig, anchor: Vector2, bone_deg: float) -> void:
+		var tex: Texture2D = cfg.texture
+		var piv: Vector2 = cfg.pivot
+		var off: Vector2 = cfg.local_offset
+		var use_rot: bool = cfg.rotate_with_bone
+		var clamped_deg: float = clampf(bone_deg, cfg.min_angle_deg, cfg.max_angle_deg)
+
+		# ANGLE ATLAS: выбираем спрайт по углу с гистерезисом (без искажения вращением!)
+		if not cfg.angle_entries.is_empty():
+			var ent: Dictionary = owner_skin.resolve_atlas_entry(slot, cfg, clamped_deg)
+			if not ent.is_empty():
+				tex = ent.get("texture", tex) as Texture2D
+				piv = ent.get("pivot", piv) as Vector2
+				off += ent.get("offset", Vector2.ZERO) as Vector2
+				use_rot = false
+
+		if tex == null:
+			return
+		var pos: Vector2 = PFGrid.snap_vec2(anchor + off)
+		if use_rot:
+			var q_step: float = maxf(1.0, owner_skin.part_angle_quantize_deg) if owner_skin.temporal_stability_enabled else 0.1
+			var q_deg: float = roundf(clamped_deg / q_step) * q_step
+			draw_set_transform(pos, deg_to_rad(-q_deg), Vector2.ONE)
+			draw_texture(tex, -piv)
+			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
+		else:
+			draw_texture(tex, PFGrid.snap_vec2(pos - piv))
 
 	func _draw_capsule(a: Vector2, b: Vector2, r0: float, r1: float, base_col: Color, lit_col: Color) -> void:
 		var d: Vector2 = b - a
@@ -472,7 +704,6 @@ class _PFSkinCanvas extends Node2D:
 		draw_colored_polygon(poly, base_col)
 		draw_circle(a, r0, base_col)
 		draw_circle(b, r1, base_col)
-		# Верхне-передняя полоса освещённого объёма
 		var lit_side: float = 1.0 if (n.x * 0.55 - n.y) >= 0.0 else -1.0
 		var lit_poly := PackedVector2Array([
 			a + n * (r0 * lit_side),
@@ -483,7 +714,8 @@ class _PFSkinCanvas extends Node2D:
 		draw_colored_polygon(lit_poly, lit_col)
 
 	func _draw_boot(ankle: Vector2, foot_deg: float, dark_c: Color, mid_c: Color) -> void:
-		var r: float = deg_to_rad(foot_deg)
+		var q_deg: float = roundf(foot_deg / 3.0) * 3.0 if owner_skin.temporal_stability_enabled else foot_deg
+		var r: float = deg_to_rad(q_deg)
 		var fdir := Vector2(cos(r), sin(r))
 		var down := Vector2(-sin(r), cos(r))
 		var pts := PackedVector2Array([
@@ -521,7 +753,6 @@ class _PFSkinCanvas extends Node2D:
 				draw_colored_polygon(PackedVector2Array([q[0], q[1], q[2]]), prof.coat_dark if i > 0 else prof.coat_mid)
 			if absf((q[2] - q[0]).cross(q[3] - q[0])) > 0.2:
 				draw_colored_polygon(PackedVector2Array([q[0], q[2], q[3]]), prof.coat_dark)
-			# Светлый кант вдоль заднего борта плаща
 			draw_line(a + Vector2(-w0 * 0.55, 0.0), b + Vector2(-w1 * 0.55, 0.0), prof.trim_color, 1.0)
 
 	func _draw_torso(up_pelvis: Vector2, fw: Vector2, up: Vector2, prof: PFRigProfile) -> void:
@@ -536,7 +767,6 @@ class _PFSkinCanvas extends Node2D:
 		])
 		draw_colored_polygon(coat_poly, prof.coat_mid)
 
-		# Передняя освещённая сторона куртки/шинели
 		var front_poly := PackedVector2Array([
 			up_pelvis + fw * 0.2 - up * 2.0,
 			up_pelvis + fw * (hb + 0.4) - up * 2.0,
@@ -545,7 +775,6 @@ class _PFSkinCanvas extends Node2D:
 		])
 		draw_colored_polygon(front_poly, prof.coat_light)
 
-		# Пелерина на плечах (фирменный силуэт «Ниже звона»)
 		if prof.has_capelet:
 			var cape_poly := PackedVector2Array([
 				up_pelvis - fw * (ht + 1.4) + up * (top_y - 4.2),
@@ -556,7 +785,6 @@ class _PFSkinCanvas extends Node2D:
 			draw_colored_polygon(cape_poly, prof.coat_light)
 			draw_line(cape_poly[0], cape_poly[1], prof.trim_color, 1.0)
 
-		# Светлый вертикальный кант борта
 		draw_line(
 			up_pelvis + fw * (hb + 0.1) - up * 1.8,
 			up_pelvis + fw * (ht - 0.2) + up * (top_y - 1.0),
@@ -564,7 +792,6 @@ class _PFSkinCanvas extends Node2D:
 			1.0
 		)
 
-		# Кожаный пояс + латунная пряжка + сумка с инструментами сзади
 		var belt_l: Vector2 = up_pelvis - fw * (hb + 0.6) + up * 1.2
 		var belt_r: Vector2 = up_pelvis + fw * (hb + 0.6) + up * 1.2
 		draw_line(belt_l, belt_r, prof.leather_dark, 2.2)
@@ -574,13 +801,17 @@ class _PFSkinCanvas extends Node2D:
 		draw_rect(Rect2(PFGrid.snap_vec2(pouch) - Vector2(2.0, 2.0), Vector2(4.0, 4.0)), prof.leather_mid)
 
 	func _draw_weapon(j: Dictionary, p: PFPixelPose, prof: PFRigProfile) -> void:
+		var w_cfg: PFSkinPartConfig = owner_skin.resolve_part_config("weapon")
+		if w_cfg != null and (w_cfg.texture != null or not w_cfg.angle_entries.is_empty()):
+			_draw_configured_part("weapon", w_cfg, j["item_anchor"] as Vector2, float(j["item_angle_deg"]))
+			return
+
 		var root_p: Vector2 = j["item_root"] as Vector2
 		var tip_p: Vector2 = j["item_tip"] as Vector2
 		var dir: Vector2 = (tip_p - root_p).normalized() if tip_p.distance_squared_to(root_p) > 0.1 else Vector2.DOWN
 		var perp := Vector2(-dir.y, dir.x)
 
 		if prof.weapon_style == 0:
-			# Бронзовая двузубая вилка-настройщик!
 			var fork_base: Vector2 = root_p.lerp(tip_p, 0.56)
 			draw_line(root_p, fork_base, prof.metal_mid, 2.0)
 			draw_line(root_p, fork_base, prof.metal_light, 1.0)
@@ -591,14 +822,12 @@ class _PFSkinCanvas extends Node2D:
 			if p.accent_glow > 0.7:
 				draw_circle(tip_p, 1.5, prof.accent_color.lightened(0.3))
 		elif prof.weapon_style == 1:
-			# Тяжёлая бронзовая колотушка Дозорного
 			var head_c: Vector2 = root_p.lerp(tip_p, 0.82)
 			draw_line(root_p, head_c, prof.leather_mid, 2.0)
 			draw_circle(head_c, 3.6, prof.metal_dark)
 			draw_circle(head_c - Vector2(0.5, 0.6), 2.8, prof.metal_mid)
 			draw_circle(head_c - Vector2(1.0, 1.0), 1.4, prof.metal_light)
 		elif prof.weapon_style == 2:
-			# Стальной клинок с гардой
 			var guard_p: Vector2 = root_p.lerp(tip_p, 0.24)
 			draw_line(root_p, guard_p, prof.leather_dark, 2.0)
 			draw_line(guard_p - perp * 3.0, guard_p + perp * 3.0, prof.metal_light, 1.5)
@@ -623,7 +852,6 @@ class _PFSkinCanvas extends Node2D:
 			var u: float = float(i) / float(steps)
 			var ang: float = cur_ang + sweep * (1.0 - u)
 			var d: Vector2 = PFPixelSkeleton2D.adir(ang)
-			# Изящный серп-полумесяц: острый на обоих концах, тонкий и динамичный по дуге
 			var thick_profile: float = pow(sin(u * PI), 1.35)
 			var r_out: float = outer_r * (0.94 + 0.06 * u)
 			var r_in: float = lerpf(r_out - 0.5, r_out * 0.72, thick_profile)

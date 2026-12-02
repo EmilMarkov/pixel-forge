@@ -21,6 +21,7 @@ var watchman: WatchmanEnemy = null
 var great_bell: BellMechanism = null
 var curtain: PFClothCurtain2D = null
 var spider: PFMultiLegCreature2D = null
+var centipede: PFMultiLegCreature2D = null
 var chains: Array[PFVerletChain2D] = []
 var material_sprites: Array[PFMaterialSprite2D] = []
 var great_bell_awakened: bool = false
@@ -190,14 +191,16 @@ func build_room(hero: Node2D) -> void:
 	add_child(ground)
 	material_sprites.append(ground)
 
-	# 8. Часовой колокольный паук (PFMultiLegCreature2D) — шагает IK-лапами прямо по 3 каменным ступеням!
+	# 8. Быстрое многоногое существо (Tripod Gait паук) на правых 3 ступенях + медленный волновой многоножка (Wave Gait)!
 	spider = PFMultiLegCreature2D.new()
 	spider.name = "ClockworkSpider"
 	spider.preset_name = "spider_crawler"
+	spider.gait_type = PFMultiLegCreature2D.GaitType.TRIPOD
 	spider.leg_pairs = 3
 	spider.upper_length = 9.0
 	spider.lower_length = 11.0
 	spider.leg_spread_px = 14.0
+	spider.step_duration = 0.11
 	spider.ground_y_offset = 10.0
 	spider.body_color = Color("#3a322d")
 	spider.limb_color = Color("#a8895e")
@@ -207,6 +210,26 @@ func build_room(hero: Node2D) -> void:
 	spider.z_index = 6
 	add_child(spider)
 	spider.set_ground_sampler(Callable(RoomBellHall, "sample_terrain_y"))
+
+	centipede = PFMultiLegCreature2D.new()
+	centipede.name = "FoundryCentipede"
+	centipede.preset_name = "centipede_stalker"
+	centipede.gait_type = PFMultiLegCreature2D.GaitType.WAVE
+	centipede.leg_pairs = 5
+	centipede.upper_length = 7.0
+	centipede.lower_length = 8.0
+	centipede.leg_spread_px = 16.0
+	centipede.step_duration = 0.22
+	centipede.step_trigger_dist = 6.5
+	centipede.ground_y_offset = 8.0
+	centipede.body_color = Color("#2e2736")
+	centipede.limb_color = Color("#70647a")
+	centipede.outline_color = Color("#0e0c14")
+	centipede.eye_color = Color("#ffba5c")
+	centipede.position = Vector2(184.0, sample_terrain_y(184.0) - 8.0)
+	centipede.z_index = 6
+	add_child(centipede)
+	centipede.set_ground_sampler(Callable(RoomBellHall, "sample_terrain_y"))
 
 	# 9. Дозорный колокольни (боевой противник на Pixel Skinning System!)
 	watchman = WatchmanEnemy.new()
@@ -294,11 +317,15 @@ func _process(delta: float) -> void:
 	var dt: float = minf(delta, 0.033)
 	_spider_t += dt
 
-	# Паук плавно патрулирует 3 ступени к алтарю (468..556), демонстрируя IK-лапы на неровном рельефе!
+	# Быстрый Tripod паук на ступенях + медленный Wave многоножка у печи!
 	if spider != null:
-		var sx: float = 510.0 + sin(_spider_t * 0.85) * 42.0
+		var sx: float = 510.0 + sin(_spider_t * 1.15) * 42.0
 		var sy: float = sample_terrain_y(sx) - 10.0
 		spider.global_position = Vector2(sx, sy)
+	if centipede != null:
+		var cx: float = 182.0 + sin(_spider_t * 0.42) * 34.0
+		var cy: float = sample_terrain_y(cx) - 8.0
+		centipede.global_position = Vector2(cx, cy)
 
 	# Переход назад на причал через левую дверь
 	if not _back_triggered and _hero_ref != null and is_instance_valid(_hero_ref):

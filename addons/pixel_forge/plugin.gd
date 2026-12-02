@@ -1,6 +1,9 @@
 @tool
 extends EditorPlugin
-## Pixel Forge — главный плагин модульной экосистемы для 2D пиксельных игр в Godot 4.
+## Pixel Forge — главный плагин модульной экосистемы для 2D пиксельных игр в Godot 4 (v3.0).
+## Включает:
+## - Док Pixel Forge Studio, Инспектор, расширенную панель PF Animator с Undo/Redo;
+## - Интерактивный 2D-гизмо перетаскивания суставов скелета (FK/IK) прямо во вьюпорте Godot!
 
 const REGISTRY_SCRIPT := preload("res://addons/pixel_forge/core/pf_registry.gd")
 const DOCK_SCRIPT := preload("res://addons/pixel_forge/editor/pf_studio_dock.gd")
@@ -11,6 +14,12 @@ var _registry: PFRegistry = null
 var _dock: PFStudioDock = null
 var _inspector: PFInspectorPlugin = null
 var _anim_dock: PFAnimationTimelineDock = null
+
+# Состояние интерактивного 2D-редактирования суставов скелета
+var _edit_skeleton: PFPixelSkeleton2D = null
+var _edit_controller: PFAnimationController2D = null
+var _drag_joint: String = ""
+var _drag_start_pose: PFPixelPose = null
 
 
 func _enter_tree() -> void:
@@ -26,11 +35,116 @@ func _enter_tree() -> void:
 	add_inspector_plugin(_inspector)
 
 	_anim_dock = ANIM_DOCK_SCRIPT.new()
+	_anim_dock.set_undo_redo(get_undo_redo())
 	add_control_to_bottom_panel(_anim_dock, "PF Animator")
 
 	var sel: EditorSelection = get_editor_interface().get_selection()
 	if sel != null and not sel.selection_changed.is_connected(_on_editor_selection_changed):
 		sel.selection_changed.connect(_on_editor_selection_changed)
+
+
+func _handles(object: Object) -> bool:
+	return object is PFPixelSkeleton2D or object is PFAnimationController2D
+
+
+func _edit(object: Object) -> void:
+	if object is PFAnimationController2D:
+		_edit_controller = object as PFAnimationController2D
+		_edit_skeleton = _edit_controller.skeleton
+	elif object is PFPixelSkeleton2D:
+		_edit_controller = null
+		_edit_skeleton = object as PFPixelSkeleton2D
+	else:
+		_edit_controller = null
+		_edit_skeleton = null
+	update_overlays()
+
+
+func _forward_canvas_draw_over_viewport(viewport_control: Control) -> void:
+	if _edit_skeleton == null or not is_instance_valid(_edit_skeleton) or _edit_skeleton.joints.is_empty():
+		return
+	var xf: Transform2D = _edit_skeleton.get_viewport_transform() * _edit_skeleton.get_canvas_transform()
+	var handle_joints: Array[String] = ["hand_n", "hand_f", "ankle_n", "ankle_f", "pelvis", "neck"]
+	for jn in handle_joints:
+		var wp: Vector2 = _edit_skeleton.get_joint_world(jn)
+		var sp: Vector2 = xf * wp
+		var active: bool = (_drag_joint == jn)
+		var col: Color = Color("#ffdf66") if active else (Color("#6ef5e6") if jn.begins_with("ankle") else Color("#ff8a65"))
+		viewport_control.draw_circle(sp, 5.5 if active else 4.0, col)
+		viewport_control.draw_arc(sp, 6.0, 0.0, TAU, 16, Color("#11131a"), 1.5)
+
+
+func _forward_canvas_gui_input(event: InputEvent) -> bool:
+	if _edit_skeleton == null or not is_instance_valid(_edit_skeleton) or _edit_skeleton.joints.is_empty():
+		return false
+	var xf: Transform2D = _edit_skeleton.get_viewport_transform() * _edit_skeleton.get_canvas_transform()
+	var inv_xf: Transform2D = xf.affine_inverse()
+
+	if event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event as InputEventMouseButton
+		if mb.button_index == MOUSE_BUTTON_LEFT:
+			if mb.pressed:
+				var handle_joints: Array[String] = ["hand_n", "hand_f", "ankle_n", "ankle_f", "pelvis", "neck"]
+				for jn in handle_joints:
+					var sp: Vector2 = xf * _edit_skeleton.get_joint_world(jn)
+					if sp.distance_to(mb.position) <= 9.0:
+						_drag_joint = jn
+						_drag_start_pose = _edit_skeleton.current_pose.clone_pose() if _edit_skeleton.current_pose != null else PFPixelPose.new()
+						update_overlays()
+						return true
+			elif _drag_joint != "":
+				var ur: EditorUndoRedoManager = get_undo_redo()
+				if ur != null and _drag_start_pose != null and _edit_skeleton.current_pose != null:
+					var end_pose: PFPixelPose = _edit_skeleton.current_pose.clone_pose()
+					ur.create_action("PF Drag Skeleton Joint: " + _drag_joint)
+					ur.add_do_method(_edit_skeleton, "set_target_pose", end_pose, true)
+					ur.add_undo_method(_edit_skeleton, "set_target_pose", _drag_start_pose, true)
+					ur.commit_action()
+				_drag_joint = ""
+				_drag_start_pose = null
+				update_overlays()
+				return true
+
+	elif event is InputEventMouseMotion and _drag_joint != "":
+		var mm: InputEventMouseMotion = event as InputEventMouseMotion
+		var world_p: Vector2 = inv_xf * mm.position
+		var canvas_p: Vector2 = _edit_skeleton.world_to_canvas(world_p)
+		_apply_viewport_joint_drag(_drag_joint, canvas_p)
+		update_overlays()
+		return true
+
+	return false
+
+
+func _apply_viewport_joint_drag(jn: String, canvas_p: Vector2) -> void:
+	if _edit_skeleton == null or _edit_skeleton.current_pose == null:
+		return
+	var p: PFPixelPose = _edit_skeleton.current_pose
+	var prof: PFRigProfile = _edit_skeleton.profile
+	if jn == "ankle_n" or jn == "ankle_f":
+		var hip: Vector2 = _edit_skeleton.get_joint_canvas("hip_n" if jn == "ankle_n" else "hip_f")
+		var sol: Vector4 = PFIKSolver2D.solve_vertical_ik(hip, canvas_p, prof.thigh_len, prof.shin_len, 1.0)
+		var knee_bend: float = maxf(0.0, sol.x - sol.y)
+		if jn == "ankle_n":
+			p.leg_near = Vector3(sol.x, knee_bend, p.leg_near.z)
+		else:
+			p.leg_far = Vector3(sol.x, knee_bend, p.leg_far.z)
+	elif jn == "hand_n" or jn == "hand_f":
+		var sh: Vector2 = _edit_skeleton.get_joint_canvas("shoulder_n" if jn == "hand_n" else "shoulder_f")
+		var sol_a: Vector4 = PFIKSolver2D.solve_vertical_ik(sh, canvas_p, prof.upper_arm_len, prof.forearm_len, -1.0)
+		var elb_bend: float = maxf(0.0, sol_a.y - sol_a.x)
+		if jn == "hand_n":
+			p.arm_near = Vector2(sol_a.x + p.lean_deg, elb_bend)
+		else:
+			p.arm_far = Vector2(sol_a.x + p.lean_deg, elb_bend)
+	elif jn == "pelvis":
+		p.crouch = clampf(canvas_p.y - (prof.origin_px.y - prof.pelvis_height), -6.0, 14.0)
+		p.pelvis_shift.x = clampf(canvas_p.x - prof.origin_px.x, -8.0, 8.0)
+	elif jn == "neck":
+		var pel: Vector2 = _edit_skeleton.get_joint_canvas("pelvis")
+		var d: Vector2 = canvas_p - pel
+		p.lean_deg = clampf(rad_to_deg(atan2(d.x, -d.y)), -35.0, 40.0)
+	_edit_skeleton.solve()
 
 
 func _on_editor_selection_changed() -> void:
@@ -40,12 +154,17 @@ func _on_editor_selection_changed() -> void:
 	if sel == null:
 		return
 	var nodes: Array[Node] = sel.get_selected_nodes()
-	var found: PFLayeredAnimator2D = null
+	var found_ctrl: PFAnimationController2D = null
+	var found_anim: PFLayeredAnimator2D = null
+	var found_sk: PFPixelSkeleton2D = null
 	for n in nodes:
-		if n is PFLayeredAnimator2D:
-			found = n as PFLayeredAnimator2D
-			break
-	_anim_dock.bind_animator(found)
+		if n is PFAnimationController2D and found_ctrl == null:
+			found_ctrl = n as PFAnimationController2D
+		elif n is PFLayeredAnimator2D and found_anim == null:
+			found_anim = n as PFLayeredAnimator2D
+		elif n is PFPixelSkeleton2D and found_sk == null:
+			found_sk = n as PFPixelSkeleton2D
+	_anim_dock.bind_selection(found_ctrl, found_anim, found_sk)
 
 
 func _exit_tree() -> void:

@@ -164,6 +164,8 @@ func _build_hud() -> void:
 	_add_dev_btn(hbox, "Audit [F3]", _toggle_grayscale_audit)
 	_add_dev_btn(hbox, "Onion [F4]", _toggle_onion_skin)
 	_add_dev_btn(hbox, "MatDbg [F5]", _cycle_material_debug)
+	_add_dev_btn(hbox, "FK/IK [F6]", _toggle_anim_debug)
+	_add_dev_btn(hbox, "Lab [F7]", _open_anim_lab)
 	_add_dev_btn(hbox, "Room [Tab]", _toggle_room_quick)
 
 
@@ -319,6 +321,10 @@ func _unhandled_input(event: InputEvent) -> void:
 			_toggle_onion_skin()
 		elif kc == KEY_F5:
 			_cycle_material_debug()
+		elif kc == KEY_F6:
+			_toggle_anim_debug()
+		elif kc == KEY_F7:
+			_open_anim_lab()
 		elif kc == KEY_TAB:
 			_toggle_room_quick()
 
@@ -344,6 +350,19 @@ func _toggle_grayscale_audit() -> void:
 func _toggle_onion_skin() -> void:
 	if hero != null and hero.skin != null:
 		hero.skin.onion_skin_enabled = not hero.skin.onion_skin_enabled
+
+
+func _toggle_anim_debug() -> void:
+	if hero != null and hero.anim_controller != null:
+		hero.anim_controller.debug_draw_enabled = not hero.anim_controller.debug_draw_enabled
+	if _current_room is RoomBellHall:
+		var hall: RoomBellHall = _current_room as RoomBellHall
+		if hall.watchman != null and hall.watchman.anim_controller != null:
+			hall.watchman.anim_controller.debug_draw_enabled = hero.anim_controller.debug_draw_enabled
+
+
+func _open_anim_lab() -> void:
+	get_tree().change_scene_to_file("res://game/scenes/hybrid_animation_lab.tscn")
 
 
 func _cycle_material_debug() -> void:
@@ -404,10 +423,12 @@ func _run_qa_sequence() -> void:
 	hero.input_override_active = true
 	await _wait_frames(18)
 
-	# Проверка 1: Инициализация Pixel Forge v2 и комнаты 1
+	# Проверка 1: Инициализация Pixel Forge v3 и комнаты 1
 	_qa_check(pixel_viewport != null and pixel_viewport.virtual_resolution == Vector2i(480, 270), "PFPixelViewport 480x270 active")
-	_qa_check(hero != null and hero.skin != null and hero.skeleton != null, "2.0 Pixel Skinning System bound on Hero")
+	_qa_check(hero != null and hero.skin != null and hero.skeleton != null and hero.anim_controller != null, "Hybrid Pixel Animation Pipeline bound on Hero")
 	_qa_check(hero.skin.get_output_sprite() != null and hero.skin.get_output_sprite().texture != null, "Hero SubViewport skin texture valid")
+	var hdiag: Dictionary = hero.anim_controller.get_diagnostics_snapshot()
+	_qa_check((hdiag["pipeline_order"] as Array).size() == 15, "Deterministic 15-stage pipeline executed cleanly")
 	_qa_check(_current_room is RoomPier, "Room 1 (Pier) loaded cleanly")
 	var pier: RoomPier = _current_room as RoomPier
 	_qa_check(pier.reflection_surface != null and pier.reflection_surface.has_back_buffer_copy(), "1.2 PFReflectionSurface2D active on canal")

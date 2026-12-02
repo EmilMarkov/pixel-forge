@@ -28,6 +28,10 @@ window/size/window_height_override=810
 window/stretch/mode="viewport"
 window/stretch/scale_mode="integer"
 
+[dotnet]
+
+project/assembly_name="Pixel Forge — Below the Ringing Showcase"
+
 [editor_plugins]
 
 enabled=PackedStringArray("res://addons/pixel_forge/plugin.cfg")

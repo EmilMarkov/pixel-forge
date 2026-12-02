@@ -14,6 +14,7 @@ func _can_handle(object: Object) -> bool:
 		or object is PFPostProcessLayer
 		or object is PFDropShadow2D
 		or object is PFPixelViewport
+		or object is PFAnimationController2D
 		or object is PFPixelSkin2D
 		or object is PFPixelSkeleton2D
 		or object is PFProceduralRig2D
@@ -76,6 +77,13 @@ func _parse_begin(object: Object) -> void:
 		_add_action_row([
 			["Apply Viewport Settings", pv.apply_settings],
 			["Apply Pixel Preset", _apply_pixel_preset.bind(pv)],
+		])
+	elif object is PFAnimationController2D:
+		var ac: PFAnimationController2D = object as PFAnimationController2D
+		_add_action_row([
+			["Toggle FK/IK Debug", _toggle_ctrl_debug.bind(ac)],
+			["Cycle Mode (Auth/Hyb/Proc)", _cycle_ctrl_mode.bind(ac)],
+			["Cycle Compare View", _cycle_ctrl_compare.bind(ac)],
 		])
 	elif object is PFPixelSkin2D:
 		var skin: PFPixelSkin2D = object as PFPixelSkin2D
@@ -221,6 +229,24 @@ func _toggle_skin_onion(skin: PFPixelSkin2D) -> void:
 	if is_instance_valid(skin):
 		skin.onion_skin_enabled = not skin.onion_skin_enabled
 		skin.notify_property_list_changed()
+
+
+func _toggle_ctrl_debug(ac: PFAnimationController2D) -> void:
+	if is_instance_valid(ac):
+		ac.debug_draw_enabled = not ac.debug_draw_enabled
+		ac.notify_property_list_changed()
+
+
+func _cycle_ctrl_mode(ac: PFAnimationController2D) -> void:
+	if is_instance_valid(ac):
+		ac.animation_mode = ((int(ac.animation_mode) + 1) % 3) as PFAnimationController2D.AnimationMode
+		ac.notify_property_list_changed()
+
+
+func _cycle_ctrl_compare(ac: PFAnimationController2D) -> void:
+	if is_instance_valid(ac):
+		ac.comparison_view = ((int(ac.comparison_view) + 1) % 5) as PFAnimationController2D.ComparisonView
+		ac.notify_property_list_changed()
 
 
 func _test_skin_flash(skin: PFPixelSkin2D) -> void:
