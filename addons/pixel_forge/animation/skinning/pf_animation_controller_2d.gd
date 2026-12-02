@@ -412,45 +412,37 @@ func _update_locomotion_machine(_dt: float) -> void:
 			_switch_loco("fall", 0.07, false)
 		return
 
-	# 4. Резкий разворот на ходу (Turn!)
-	if input_facing_left != _prev_facing_left and absf(_prev_vx) > 45.0 and _turn_cd <= 0.0:
-		_turn_cd = 0.24
-		trigger_additive("add_turn_lean", 0.85)
-		if spd < 35.0:
-			_switch_loco("turn", 0.04, false)
-			_state_lock_t = 0.12
-			return
+	# 4. Плавный разворот на полном бегу (без микро-рывков при слабых нажатиях!)
+	if input_facing_left != _prev_facing_left and absf(_prev_vx) > 64.0 and _turn_cd <= 0.0:
+		_turn_cd = 0.30
+		trigger_additive("add_turn_lean", 0.55)
 
 	# 5. Присед
 	if input_crouching and spd < 15.0:
-		_switch_loco("crouch", 0.08, false)
+		_switch_loco("crouch", 0.10, false)
 		return
 
-	# Удерживаем короткий переходный клип (stop / soft_landing / heavy_landing / turn), если игрок не побежал!
+	# Удерживаем короткий переходный клип (stop / soft_landing / heavy_landing), если игрок не побежал!
 	if _state_lock_t > 0.0 and spd < 18.0:
 		return
 
-	# 6. Плавный старт / ходьба / бег с СИНХРОНИЗАЦИЕЙ ФАЗЫ (walk <-> run) / торможение (stop)
-	if spd >= run_speed_threshold:
+	# 6. Чистая локомоция с гистерезисом порогов (без 4-ступенчатых дёрганных скачков за 0.1с!)
+	var run_enter: float = run_speed_threshold
+	var run_exit: float = maxf(walk_speed_threshold + 8.0, run_speed_threshold * 0.72)
+	var is_running: bool = (current_loco_state == "run" and spd >= run_exit) or (spd >= run_enter)
+
+	if is_running:
 		var sync: bool = (current_loco_state == "walk")
-		if current_loco_state == "idle" and movement_style == "agile_tuner":
-			_switch_loco("start_run", 0.04, false)
-			_state_lock_t = 0.09
-		else:
-			_switch_loco("run", 0.09 if sync else 0.07, sync)
+		_switch_loco("run", 0.12 if sync else 0.11, sync)
 	elif spd >= walk_speed_threshold:
 		var sync_w: bool = (current_loco_state == "run")
-		if current_loco_state == "idle":
-			_switch_loco("start_walk", 0.05, false)
-			_state_lock_t = 0.08
-		else:
-			_switch_loco("walk", 0.10 if sync_w else 0.08, sync_w)
+		_switch_loco("walk", 0.13 if sync_w else 0.11, sync_w)
 	else:
-		if current_loco_state == "run" and absf(_prev_vx) > 42.0:
-			_switch_loco("stop", 0.05, false)
-			_state_lock_t = 0.18
+		if current_loco_state == "run" and absf(_prev_vx) > 62.0:
+			_switch_loco("stop", 0.08, false)
+			_state_lock_t = 0.16
 		else:
-			_switch_loco("idle", 0.12, false)
+			_switch_loco("idle", 0.14, false)
 
 
 func _switch_loco(next_state: String, fade_sec: float, sync_phase: bool) -> void:

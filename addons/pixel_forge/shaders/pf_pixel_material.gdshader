@@ -60,10 +60,12 @@ void light() {
 		float rim = step(0.28, edge_facing * (max(0.0, dot(n.xy, LIGHT_DIRECTION.xy) + 0.55))) * fresnel_rim * (1.0 + wetness * 0.45) * atten;
 
 		float diff_scale = mix(1.0, 0.76, metallic * 0.50);
-		vec3 lit = (COLOR.rgb * 1.12 + vec3(0.03)) * light_rgb * (0.24 + 0.92 * q_ndotl) * diff_scale * atten;
-		lit += spec_col * light_rgb * spec_power;
-		lit += (COLOR.rgb + vec3(0.04)) * bounce;
-		lit += rim_color.rgb * rim * light_rgb * 0.55;
+		vec3 raw_lit = (COLOR.rgb * 0.96 + vec3(0.02)) * light_rgb * (0.20 + 0.74 * q_ndotl) * diff_scale * atten;
+		raw_lit += spec_col * light_rgb * spec_power * 0.68;
+		raw_lit += (COLOR.rgb + vec3(0.03)) * bounce * 0.65;
+		raw_lit += rim_color.rgb * rim * light_rgb * 0.42;
+		// Мягкое сжатие пиковых светов: бронза и камень сохраняют фактуру и не выбиваются в белый пересвет!
+		vec3 lit = raw_lit / (vec3(1.0) + raw_lit * 0.52);
 		LIGHT = vec4(lit, COLOR.a);
 	}
 }

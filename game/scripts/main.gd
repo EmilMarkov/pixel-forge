@@ -117,8 +117,8 @@ func _build_core_systems() -> void:
 	post_fx.layer = 20
 	post_fx.preset_name = "industrial_night"
 	post_fx.virtual_resolution = Vector2(480.0, 270.0)
-	post_fx.bloom_intensity = 0.24
-	post_fx.bloom_threshold = 0.70
+	post_fx.bloom_intensity = 0.14
+	post_fx.bloom_threshold = 0.80
 	post_fx.dither_strength = 0.08
 	post_fx.vignette_strength = 0.22
 	post_fx.split_tone_strength = 0.08

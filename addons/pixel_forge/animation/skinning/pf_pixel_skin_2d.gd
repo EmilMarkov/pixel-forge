@@ -41,7 +41,7 @@ enum SkinRenderMode {
 
 @export_group("Temporal Pixel Stability & LOD")
 @export var temporal_stability_enabled: bool = true
-@export_range(0.0, 20.0, 1.0) var head_hysteresis_deg: float = 4.5
+@export_range(0.0, 20.0, 1.0) var head_hysteresis_deg: float = 7.5
 @export_range(0.0, 15.0, 1.0) var part_angle_quantize_deg: float = 5.0
 @export var manual_pipeline_mode: bool = false
 ## 0 = обновлять каждый кадр; 1..4 = пропуск кадров рендера SubViewport для дальних персонажей (LOD)
@@ -79,6 +79,8 @@ var _onion_canvas: _PFOnionCanvas = null
 var _head_cache: Dictionary = {}
 var _atlas_prev_idx: Dictionary = {}  # slot_name -> int (гистерезис углового атласа!)
 var _last_head_key: String = "fwd"
+var _stable_head_origin: Vector2 = Vector2.ZERO
+var _has_stable_head: bool = false
 var _demo_torso_cfg: PFSkinPartConfig = null
 var _demo_weapon_atlas: PFSkinPartConfig = null
 var _demo_full_frame: ImageTexture = null
@@ -323,11 +325,12 @@ func sync_and_redraw() -> void:
 			_onion_history.clear()
 
 
-## Выбор ракурса головы (fwd / up / down) с гистерезисом Temporal Pixel Stability!
+## Выбор ракурса головы (fwd / up / down) с широким гистерезисом Temporal Pixel Stability!
+## Во время спокойного бега/ходьбы голова остаётся стабильно прямой ("fwd") без рывков.
 func resolve_head_angle_key(rel_head_deg: float) -> String:
 	var hys: float = head_hysteresis_deg if temporal_stability_enabled else 0.0
-	var down_enter: float = 14.0
-	var up_enter: float = -12.0
+	var down_enter: float = 22.0
+	var up_enter: float = -19.0
 	if _last_head_key == "down":
 		if rel_head_deg < down_enter - hys:
 			_last_head_key = "up" if rel_head_deg < up_enter else "fwd"
@@ -633,7 +636,18 @@ class _PFSkinCanvas extends Node2D:
 			_draw_configured_part("head", head_cfg, neck, rel_head)
 		else:
 			var h_tex: ImageTexture = owner_skin.get_head_texture(h_key, p.blink)
-			var head_origin: Vector2 = PFGrid.snap_vec2(neck - Vector2(6.0, 9.5))
+			var raw_head: Vector2 = neck - Vector2(6.0, 9.5)
+			var head_origin: Vector2 = PFGrid.snap_vec2(raw_head)
+			if owner_skin.temporal_stability_enabled:
+				if not owner_skin._has_stable_head:
+					owner_skin._stable_head_origin = head_origin
+					owner_skin._has_stable_head = true
+				else:
+					if absf(raw_head.x - owner_skin._stable_head_origin.x) > 0.68:
+						owner_skin._stable_head_origin.x = roundf(raw_head.x)
+					if absf(raw_head.y - owner_skin._stable_head_origin.y) > 0.68:
+						owner_skin._stable_head_origin.y = roundf(raw_head.y)
+				head_origin = owner_skin._stable_head_origin
 			draw_texture(h_tex, head_origin)
 			if prof.head_style == 0:
 				var hlag: Vector2 = j["hair_lag"] as Vector2

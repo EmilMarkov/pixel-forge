@@ -29,7 +29,7 @@ uniform vec4 ghost_color : source_color = vec4(0.42, 0.84, 0.78, 0.58);
 uniform float ghost_amount : hint_range(0.0, 1.0) = 0.0;
 
 uniform float cel_steps : hint_range(2.0, 8.0, 1.0) = 4.0;
-uniform float bounce_strength : hint_range(0.0, 1.0) = 0.26;
+uniform float bounce_strength : hint_range(0.0, 1.0) = 0.12;
 uniform vec4 bounce_tint : source_color = vec4(0.24, 0.34, 0.48, 1.0);
 
 varying vec3 v_bevel_n;
@@ -137,6 +137,8 @@ void light() {
 	float q_ndotl = floor(ndotl * cel_steps + 0.15) / cel_steps;
 	vec3 light_rgb = LIGHT_COLOR.rgb * LIGHT_ENERGY;
 	vec3 bounce = bounce_tint.rgb * bounce_strength * LIGHT_ENERGY * atten;
-	vec3 lit = COLOR.rgb * light_rgb * (0.42 + 0.72 * q_ndotl) * atten + COLOR.rgb * bounce;
+	vec3 raw_lit = COLOR.rgb * light_rgb * (0.26 + 0.46 * q_ndotl) * atten + COLOR.rgb * bounce;
+	// Мягкая плёночная компрессия светов (Reinhard shoulder): убирает пересвет персонажа у ярких ламп и колоколов!
+	vec3 lit = raw_lit / (vec3(1.0) + raw_lit * 0.62);
 	LIGHT = vec4(lit, COLOR.a);
 }

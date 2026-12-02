@@ -13,10 +13,10 @@ signal dash_sound_requested()
 signal swing_sound_requested()
 signal hp_changed(hp: int, max_hp: int)
 
-const WALK_SPEED := 48.0
-const RUN_SPEED := 94.0
-const RUN_ACCEL := 720.0
-const RUN_DECEL := 860.0
+const WALK_SPEED := 46.0
+const RUN_SPEED := 86.0
+const RUN_ACCEL := 580.0
+const RUN_DECEL := 740.0
 const GRAVITY := 580.0
 const JUMP_VEL := -228.0
 const DASH_SPEED := 224.0
@@ -116,25 +116,30 @@ func _build_rig() -> void:
 	add_child(foot_stepper)
 	foot_stepper.skeleton_path = foot_stepper.get_path_to(skeleton)
 
-	# 6. Поворот головы к ближайшей цели
+	# 6. Спокойный поворот головы к ближайшей цели (без дёргания при проходе под объектами!)
 	head_look = PFHeadLook2D.new()
 	head_look.name = "HeroHeadLook"
 	head_look.position = Vector2(0.0, -34.0)
 	head_look.use_target_node = false
-	head_look.skeleton_look_weight = 0.65
-	head_look.max_up_deg = 28.0
-	head_look.max_down_deg = 24.0
+	head_look.turn_speed = 4.2
+	head_look.skeleton_look_weight = 0.32
+	head_look.max_up_deg = 22.0
+	head_look.max_down_deg = 18.0
 	add_child(head_look)
 	head_look.skeleton_path = head_look.get_path_to(skeleton)
 
-	# 7. Процедурный риг (инерция корпуса, мягкий squash на приземлении — напрямую в скелет)
+	# 7. Процедурный риг (критически демпфированный: мягкая посадка без «адреналиновой» вибрации!)
 	proc_rig = PFProceduralRig2D.new()
 	proc_rig.name = "HeroProcedural"
 	proc_rig.preset_name = "samurai_poise"
 	proc_rig.auto_read_parent_body = false
-	proc_rig.tilt_max_deg = 4.5
-	proc_rig.land_squash = 0.20
-	proc_rig.jump_stretch = 0.14
+	proc_rig.spring_freq = 10.5
+	proc_rig.spring_damping = 0.86
+	proc_rig.breath_enabled = false
+	proc_rig.stop_sway_strength = 0.22
+	proc_rig.tilt_max_deg = 2.0
+	proc_rig.land_squash = 0.16
+	proc_rig.jump_stretch = 0.10
 	add_child(proc_rig)
 	proc_rig.skeleton_path = proc_rig.get_path_to(skeleton)
 
@@ -145,10 +150,10 @@ func _build_rig() -> void:
 	anim_controller.movement_style = "agile_tuner"
 	anim_controller.distance_sync_locomotion = true
 	anim_controller.ik_master_weight = 1.0
-	anim_controller.procedural_weight = 0.60
-	anim_controller.secondary_weight = 1.0
-	anim_controller.walk_speed_threshold = 6.0
-	anim_controller.run_speed_threshold = 62.0
+	anim_controller.procedural_weight = 0.26
+	anim_controller.secondary_weight = 0.85
+	anim_controller.walk_speed_threshold = 8.0
+	anim_controller.run_speed_threshold = 56.0
 	add_child(anim_controller)
 	anim_controller.rebind_components(animator, skeleton, skin, foot_stepper, head_look, proc_rig)
 	anim_controller.setup_standard_library("agile_tuner")
@@ -341,7 +346,11 @@ func _process(delta: float) -> void:
 		if not on_floor:
 			velocity.y = minf(340.0, velocity.y + GRAVITY * dt)
 
-	var next_x: float = clampf(global_position.x + velocity.x * dt, bounds_min_x, bounds_max_x)
+	var raw_next_x: float = global_position.x + velocity.x * dt
+	var next_x: float = clampf(raw_next_x, bounds_min_x, bounds_max_x)
+	# Если упёрлись в стену/закрытые ворота — останавливаемся, а не бежим на месте!
+	if absf(next_x - raw_next_x) > 0.01:
+		velocity.x = 0.0
 	var ground_y: float = _sample_ground(next_x)
 	var next_y: float = global_position.y + velocity.y * dt
 
@@ -378,8 +387,9 @@ func _process(delta: float) -> void:
 			if cand is Vector2:
 				var cv: Vector2 = cand as Vector2
 				var dx: float = cv.x - global_position.x
-				var same_side: bool = (dx <= 18.0) if facing_left else (dx >= -18.0)
-				if same_side and cv.distance_to(global_position) < 160.0:
+				# Смотрим на цель только если она спереди и на комфортной дистанции (не вертим головой под самой лампой!)
+				var same_side: bool = (dx <= -28.0) if facing_left else (dx >= 28.0)
+				if same_side and cv.distance_to(global_position) < 150.0:
 					look_tgt = cv
 		head_look.manual_target_world = look_tgt
 

@@ -122,8 +122,8 @@ func build_room(hero: Node2D) -> void:
 		post.emission_enabled = true
 		post.auto_emission_map = true
 		post.emission_luma_threshold = 0.72
-		post.emission_color = Color("#ffde92")
-		post.emission_energy = 1.15
+		post.emission_color = Color("#f5d288")
+		post.emission_energy = 0.62
 		post.position = Vector2(lx, fy - 27.0)
 		post.z_index = 2
 		add_child(post)
@@ -133,13 +133,13 @@ func build_room(hero: Node2D) -> void:
 		lt.name = "HallWarmLight%d" % i
 		lt.preset_name = "cathedral_candle"
 		lt.light_color = Color("#ffbe68")
-		lt.energy = 1.25
-		lt.radius_px = 124
+		lt.energy = 0.84
+		lt.radius_px = 118
 		lt.dither_falloff = true
 		lt.cast_shadows = false
 		lt.bounce_enabled = true
 		lt.bounce_tint = Color("#b85f30")
-		lt.bounce_strength = 0.24
+		lt.bounce_strength = 0.16
 		lt.position = Vector2(lx, fy - 44.0)
 		lt.z_index = 3
 		add_child(lt)

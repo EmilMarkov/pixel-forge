@@ -78,8 +78,8 @@ func build_room(hero: Node2D) -> void:
 		post.emission_enabled = true
 		post.auto_emission_map = true
 		post.emission_luma_threshold = 0.72
-		post.emission_color = Color("#ffe09a")
-		post.emission_energy = 1.15
+		post.emission_color = Color("#f5d288")
+		post.emission_energy = 0.65
 		post.position = Vector2(lx, floor_y - 27.0)
 		post.z_index = 2
 		add_child(post)
@@ -89,14 +89,14 @@ func build_room(hero: Node2D) -> void:
 		lt.name = "LanternLight%d" % i
 		lt.preset_name = "torch_warm"
 		lt.light_color = Color("#ffbd66")
-		lt.energy = 1.25 if i != 1 else 1.38
-		lt.radius_px = 128
+		lt.energy = 0.88 if i != 1 else 0.96
+		lt.radius_px = 122
 		lt.falloff_steps = 8
 		lt.dither_falloff = true
 		lt.cast_shadows = false
 		lt.bounce_enabled = true
 		lt.bounce_tint = Color("#cc6836")
-		lt.bounce_strength = 0.24
+		lt.bounce_strength = 0.16
 		lt.position = Vector2(lx, floor_y - 44.0)
 		lt.z_index = 3
 		add_child(lt)
@@ -292,7 +292,7 @@ func _on_pier_bell_rung(_id: String, _wpos: Vector2) -> void:
 		tw.tween_property(_gate_sprite, "position:y", _gate_y_open, 0.85).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 		if _gate_light != null:
 			var tw_l: Tween = create_tween()
-			tw_l.tween_property(_gate_light, "energy", 1.55, 0.65)
+			tw_l.tween_property(_gate_light, "energy", 0.82, 0.65)
 	pier_bell_rung.emit()
 
 

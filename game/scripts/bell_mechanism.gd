@@ -40,31 +40,31 @@ func setup(id: String, tex: Texture2D, pivot_y_offset: float, great: bool = fals
 	_sprite.name = "BellSprite"
 	_sprite.albedo_texture = tex
 	_sprite.material_preset = "glowing_rune" if great else "forged_metal"
-	_sprite.metallic = 0.82
-	_sprite.roughness = 0.28
-	_sprite.spec_intensity = 1.35
+	_sprite.metallic = 0.78
+	_sprite.roughness = 0.34
+	_sprite.spec_intensity = 0.85
 	_sprite.emission_enabled = true
 	_sprite.auto_emission_map = true
-	_sprite.emission_luma_threshold = 0.68
-	_sprite.emission_color = Color("#7ff0e6") if great else Color("#ffd882")
-	_sprite.emission_energy = 1.15 if great else 0.75
-	_sprite.emission_pulse_speed = 2.4
-	_sprite.emission_pulse_amount = 0.25
+	_sprite.emission_luma_threshold = 0.76
+	_sprite.emission_color = Color("#72e0d4") if great else Color("#f0c678")
+	_sprite.emission_energy = 0.42 if great else 0.32
+	_sprite.emission_pulse_speed = 1.8
+	_sprite.emission_pulse_amount = 0.14
 	_sprite.position = Vector2(0.0, pivot_y_offset)
 	_pivot.add_child(_sprite)
 
 	_light = PFLight2D.new()
 	_light.name = "BellLight"
 	_light.preset_name = "biolum_jade" if great else "cathedral_candle"
-	_light.light_color = Color("#6be8dc") if great else Color("#ffcb72")
-	_base_energy = 1.15 if great else 0.92
+	_light.light_color = Color("#6be0d4") if great else Color("#f5be6a")
+	_base_energy = 0.62 if great else 0.54
 	_light.energy = _base_energy
-	_light.radius_px = 136 if great else 92
+	_light.radius_px = 126 if great else 86
 	_light.falloff_steps = 9
 	_light.dither_falloff = true
 	_light.cast_shadows = false
 	_light.bounce_enabled = true
-	_light.bounce_strength = 0.28
+	_light.bounce_strength = 0.16
 	_light.position = Vector2(0.0, pivot_y_offset + (12.0 if great else 4.0))
 	add_child(_light)
 
@@ -80,7 +80,7 @@ func ring(from_dir_x: float = 1.0) -> void:
 	ring_count += 1
 	var impulse: float = (0.34 if is_great_bell else 0.52) * (1.0 if from_dir_x >= 0.0 else -1.0)
 	_ang_vel += impulse * 9.5
-	_glow_boost = 1.85 if is_great_bell else 1.25
+	_glow_boost = 0.72 if is_great_bell else 0.55
 
 	var center_local: Vector2 = _sprite.position if _sprite != null else Vector2.ZERO
 	_rings.append({
@@ -128,12 +128,12 @@ func _process(delta: float) -> void:
 	if _pivot != null:
 		_pivot.rotation = _angle
 
-	# Затухание импульса свечения
-	_glow_boost = maxf(0.0, _glow_boost - dt * 1.35)
+	# Затухание импульса свечения (без выжигания бронзы в белый пересвет!)
+	_glow_boost = maxf(0.0, _glow_boost - dt * 1.15)
 	if _light != null:
-		_light.energy = _base_energy + _glow_boost * (1.35 if is_great_bell else 0.95)
+		_light.energy = _base_energy + _glow_boost * (0.58 if is_great_bell else 0.48)
 	if _sprite != null:
-		_sprite.emission_energy = (1.15 if is_great_bell else 0.75) + _glow_boost * 1.4
+		_sprite.emission_energy = (0.42 if is_great_bell else 0.32) + _glow_boost * 0.45
 
 	# Обновление резонансных колец и искр
 	var alive_rings: Array[Dictionary] = []
