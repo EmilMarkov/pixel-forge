@@ -25,6 +25,9 @@ var weather: PFWeatherController2D = null
 var world_clock: PFWorldClock2D = null
 var foliage_fields: Array[PFFoliageField2D] = []
 var sway_tree: PFWindSwayTree2D = null
+var parallax_rig: PFParallaxRig2D = null
+var decal_manager: PFDecalManager2D = null
+var destructible_crate: PFDestructible2D = null
 var banners: Array[PFClothBanner2D] = []
 var chains: Array[PFVerletChain2D] = []
 var material_sprites: Array[PFMaterialSprite2D] = []
@@ -129,7 +132,7 @@ func build_room(hero: Node2D) -> void:
 			ember.z_index = 4
 			add_child(ember)
 
-	# 4. Деревянные ящики с материалом aged_wood (жёстко прижаты к полу!)
+	# 4. Деревянные ящики с материалом aged_wood (правый у колокола — разрушаемый PFDestructible2D!)
 	var crate_tex: Texture2D = load("res://game/assets/generated/wood_crate.png") as Texture2D
 	var crate_specs: Array = [
 		[44.0, 200.0],
@@ -139,14 +142,60 @@ func build_room(hero: Node2D) -> void:
 	for idx in crate_specs.size():
 		var cx: float = float(crate_specs[idx][0])
 		var cy: float = float(crate_specs[idx][1])
-		var crate := PFMaterialSprite2D.new()
-		crate.name = "WoodCrate%d" % idx
-		crate.albedo_texture = crate_tex
-		crate.material_preset = "aged_wood"
-		crate.position = Vector2(cx, cy - 12.0)
-		crate.z_index = 2
-		add_child(crate)
-		material_sprites.append(crate)
+		if idx == 2:
+			destructible_crate = PFDestructible2D.new()
+			destructible_crate.name = "DestructibleCrate"
+			destructible_crate.preset_name = "wooden_crate"
+			destructible_crate.prop_texture = crate_tex
+			destructible_crate.position = Vector2(cx, cy - 12.0)
+			destructible_crate.z_index = 4
+			add_child(destructible_crate)
+			destructible_crate.set_ground_sampler(Callable(RoomPier, "sample_terrain_y"))
+		else:
+			var crate := PFMaterialSprite2D.new()
+			crate.name = "WoodCrate%d" % idx
+			crate.albedo_texture = crate_tex
+			crate.material_preset = "aged_wood"
+			crate.position = Vector2(cx, cy - 12.0)
+			crate.z_index = 2
+			add_child(crate)
+			material_sprites.append(crate)
+
+	# 4b. Advanced Parallax — многослойные ночные облака и дымка глубины над гаванью
+	parallax_rig = PFParallaxRig2D.new()
+	parallax_rig.name = "PierParallaxRig"
+	parallax_rig.preset_name = "harbor_night_depth"
+	parallax_rig.anchor_camera_pos = Vector2(240.0, 135.0)
+	parallax_rig.z_index = 1
+	add_child(parallax_rig)
+	var cloud_far := PFParallaxLayer2D.new()
+	cloud_far.name = "FarHarborClouds"
+	cloud_far.depth_factor = 0.22
+	cloud_far.auto_scroll_px_s = Vector2(2.6, 0.0)
+	cloud_far.wrap_width_px = 420.0
+	var cloud_draw_far := _PixelCloudBand.new()
+	cloud_draw_far.band_y = 42.0
+	cloud_draw_far.band_color = Color(0.28, 0.38, 0.54, 0.22)
+	cloud_far.add_child(cloud_draw_far)
+	parallax_rig.add_child(cloud_far)
+	var cloud_mid := PFParallaxLayer2D.new()
+	cloud_mid.name = "MidHarborHaze"
+	cloud_mid.depth_factor = 0.48
+	cloud_mid.auto_scroll_px_s = Vector2(4.2, 0.0)
+	cloud_mid.wrap_width_px = 420.0
+	var cloud_draw_mid := _PixelCloudBand.new()
+	cloud_draw_mid.band_y = 66.0
+	cloud_draw_mid.band_color = Color(0.36, 0.48, 0.64, 0.18)
+	cloud_mid.add_child(cloud_draw_mid)
+	parallax_rig.add_child(cloud_mid)
+	parallax_rig.sync_layers()
+
+	# 4c. Dynamic Decals — следы сапог, щепки ящика и отпечатки на камне причала
+	decal_manager = PFDecalManager2D.new()
+	decal_manager.name = "PierDecals"
+	decal_manager.preset_name = "wet_harbor_stone"
+	decal_manager.z_index = 6
+	add_child(decal_manager)
 
 	# 5. Развевающиеся знамёна (PFClothBanner2D) на кирпичных фасадах (без парения в воздухе!)
 	var banner1 := PFClothBanner2D.new()
@@ -398,13 +447,17 @@ func get_point_of_interest(_from_pos: Vector2) -> Vector2:
 
 
 func check_hero_strike(hit_world: Vector2, facing_dir: float, reach_px: float) -> bool:
-	if pier_bell == null:
-		return false
-	var bc: Vector2 = pier_bell.get_hit_center_world()
-	if hit_world.distance_to(bc) <= reach_px + pier_bell.hit_radius * 0.55:
-		pier_bell.ring(facing_dir)
-		return true
-	return false
+	var hit_any := false
+	if destructible_crate != null and not destructible_crate.is_broken:
+		if hit_world.distance_to(destructible_crate.global_position) <= reach_px + destructible_crate.hit_radius_px:
+			destructible_crate.take_damage(1, Vector2(facing_dir, -0.45))
+			hit_any = true
+	if pier_bell != null:
+		var bc: Vector2 = pier_bell.get_hit_center_world()
+		if hit_world.distance_to(bc) <= reach_px + pier_bell.hit_radius * 0.55:
+			pier_bell.ring(facing_dir)
+			hit_any = true
+	return hit_any
 
 
 func _on_pier_bell_rung(_id: String, _wpos: Vector2) -> void:
@@ -433,3 +486,20 @@ class _BridgePilings extends Node2D:
 			draw_rect(Rect2(Vector2(float(px) + 12.0, 224.0), Vector2(2.0, 46.0)), Color("#0c1118"))
 			for ry in [234, 248, 262]:
 				draw_line(Vector2(float(px), float(ry)), Vector2(float(px) + 14.0, float(ry)), Color("#0e151e"), 1.0)
+
+
+class _PixelCloudBand extends Node2D:
+	var band_y: float = 44.0
+	var band_color: Color = Color(0.28, 0.38, 0.54, 0.22)
+
+	func _draw() -> void:
+		var puffs: Array = [
+			[188.0, 0.0, 56.0, 6.0],
+			[206.0, -4.0, 34.0, 4.0],
+			[318.0, 4.0, 68.0, 6.0],
+			[336.0, 0.0, 38.0, 4.0],
+			[456.0, -2.0, 52.0, 5.0],
+			[608.0, 2.0, 60.0, 6.0],
+		]
+		for pf in puffs:
+			draw_rect(Rect2(Vector2(float(pf[0]), band_y + float(pf[1])), Vector2(float(pf[2]), float(pf[3]))), band_color)

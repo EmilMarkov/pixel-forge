@@ -1,6 +1,6 @@
-# Pixel Forge v3.3 — Hybrid Animation, VFX, Trails, Living World & «Ниже звона»
+# Pixel Forge v3.4 — Полная 2D-экосистема (25/29 модулей) & «Ниже звона»
 
-Чистый самостоятельный репозиторий экосистемы **`addons/pixel_forge/`** (20 активных боевых модулей Godot 4 — полностью завершены Этапы 1–4: гибридная анимация, свет, материалы, тени, отражения, VFX Studio, Trails, Погода, Листва, Вода и Время суток), обновлённого SKILL **`.agents/skills/godot-industrial-pixel-2d/`**, 2-комнатного шоукейса **«Ниже звона: Испытание колоколов»** (`game/scenes/main.tscn`) и интерактивной лаборатории **`Hybrid Animation Lab`** (`game/scenes/hybrid_animation_lab.tscn`).
+Чистый самостоятельный репозиторий экосистемы **`addons/pixel_forge/`** (25 активных боевых модулей Godot 4: Этапы 1–4 + 5A — гибридная анимация, свет, материалы, тени, отражения, VFX Studio, Trails, Погода, Листва, Вода, Время суток, Cinematic Camera, Advanced Parallax, Dynamic Decals, Destruction 2D и Pixel Fluid Simulation), обновлённого SKILL **`.agents/skills/godot-industrial-pixel-2d/`**, 2-комнатного шоукейса **«Ниже звона: Испытание колоколов»** (`game/scenes/main.tscn`) и интерактивной лаборатории **`Hybrid Animation Lab`** (`game/scenes/hybrid_animation_lab.tscn`).
 
 > Главный принцип **Hybrid Pixel Animation System**: заготовленная художественная анимация определяет характер, тайминг и силуэт движения, а процедурные системы (Contact IK, Foot Locking, адаптация таза, взгляд и вторичные движения) бережно адаптируют её к игровому окружению.
 

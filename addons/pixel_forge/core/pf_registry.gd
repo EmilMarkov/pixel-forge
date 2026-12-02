@@ -27,6 +27,11 @@ const IMPLEMENTED_MODULE_PATHS := [
 	"res://addons/pixel_forge/environment/foliage/foliage_module.gd",
 	"res://addons/pixel_forge/environment/water/water_module.gd",
 	"res://addons/pixel_forge/environment/atmosphere/world_time_module.gd",
+	"res://addons/pixel_forge/camera/cinematic_camera_module.gd",
+	"res://addons/pixel_forge/camera/parallax_module.gd",
+	"res://addons/pixel_forge/effects/distortion/decals_module.gd",
+	"res://addons/pixel_forge/effects/particles/destruction_module.gd",
+	"res://addons/pixel_forge/effects/distortion/fluid_sim_module.gd",
 ]
 
 var modules: Array[PFSubPlugin] = []
@@ -51,14 +56,9 @@ func build_catalog() -> void:
 			modules.append(mod)
 			_by_id[mod.module_id] = mod
 
-	# 2. Запланированные модули Этапа 5 (отображаются в Studio Dock согласно ROADMAP.md)
+	# 2. Запланированные модули Этапа 5B (отображаются в Studio Dock согласно ROADMAP.md)
 	var planned_specs: Array[Array] = [
-		["cinematic_cam", "Cinematic Camera 2D", "Camera", 5, "Инерция, зум, фокусировка и кинематографические переходы"],
-		["parallax", "Advanced Parallax", "Camera", 5, "Многослойные фоны с псевдоглубиной и воздушной перспективой"],
-		["decals", "Dynamic Decals", "Effects", 5, "Следы ног, грязь, ожоги и повреждения поверхностей"],
-		["destruction", "Destruction 2D", "Effects", 5, "Разрушаемые декорации, осколки и процедурные частицы"],
 		["smart_tilemap", "Smart TileMap", "Environment", 5, "Автодетализация тайлов, вариации и декоративные элементы"],
-		["fluid_sim", "Pixel Fluid Simulation", "Effects", 5, "Стилизация жидкостей, дыма и газов в пиксельной сетке"],
 		["pixel_ui", "Pixel UI Engine", "UI", 5, "Анимированный пиксельный интерфейс, переходы и эффекты текста"],
 		["spatial_audio", "Spatial Audio 2D", "Audio", 5, "Эхо, приглушение за препятствиями и акустические зоны"],
 		["sprite_gen", "Sprite Generator", "Tools", 5, "Вспомогательные текстуры, маски и цветовые вариации"],

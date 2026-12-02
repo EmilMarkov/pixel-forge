@@ -22,6 +22,9 @@ var great_bell: BellMechanism = null
 var curtain: PFClothCurtain2D = null
 var spider: PFMultiLegCreature2D = null
 var centipede: PFMultiLegCreature2D = null
+var decal_manager: PFDecalManager2D = null
+var altar_fluid: PFGridFluid2D = null
+var altar_cam_zone: PFCameraZone2D = null
 var chains: Array[PFVerletChain2D] = []
 var material_sprites: Array[PFMaterialSprite2D] = []
 var great_bell_awakened: bool = false
@@ -280,6 +283,41 @@ func build_room(hero: Node2D) -> void:
 	atmo.z_index = 11
 	add_child(atmo)
 
+	# 12. Dynamic Decals — боевые следы и трещины на полу собора
+	decal_manager = PFDecalManager2D.new()
+	decal_manager.name = "HallDecals"
+	decal_manager.preset_name = "cathedral_battlefield"
+	decal_manager.z_index = 6
+	add_child(decal_manager)
+
+	# 13. Pixel Fluid Simulation — бирюзовый резонансный пар под Великим Восьмым Колоколом!
+	altar_fluid = PFGridFluid2D.new()
+	altar_fluid.name = "AltarResonanceFluid"
+	altar_fluid.preset_name = "arcane_jade_mist"
+	altar_fluid.grid_size = Vector2i(32, 26)
+	altar_fluid.cell_px = 2
+	altar_fluid.emitter_enabled = true
+	altar_fluid.emitter_uv = Vector2(0.5, 0.90)
+	altar_fluid.emitter_rate = 1.9
+	altar_fluid.buoyancy_y = -18.0
+	altar_fluid.use_weather_wind = false
+	altar_fluid.base_wind_x = 1.5
+	altar_fluid.position = Vector2(600.0, 146.0)
+	altar_fluid.z_index = 4
+	add_child(altar_fluid)
+	if _hero_ref != null and is_instance_valid(_hero_ref):
+		altar_fluid.add_interactor(_hero_ref)
+
+	# 14. Cinematic Camera Zone — торжественное кадрирование алтаря Восьмого колокола
+	altar_cam_zone = PFCameraZone2D.new()
+	altar_cam_zone.name = "GreatBellAltarZone"
+	altar_cam_zone.position = Vector2(616.0, 174.0)
+	altar_cam_zone.zone_rect = Rect2(-64.0, -70.0, 140.0, 140.0)
+	altar_cam_zone.zone_zoom = 1.06
+	altar_cam_zone.focus_offset = Vector2(18.0, -14.0)
+	altar_cam_zone.letterbox_px = 0.0
+	add_child(altar_cam_zone)
+
 
 func get_point_of_interest(from_pos: Vector2) -> Vector2:
 	if watchman != null and watchman.is_alive():
@@ -310,6 +348,10 @@ func _on_great_bell_rung(_id: String, _wpos: Vector2) -> void:
 	great_bell_awakened = true
 	for ch in chains:
 		ch.add_impulse(Vector2(52.0, -18.0))
+	if altar_fluid != null:
+		altar_fluid.add_density_world(Vector2(632.0, 184.0), 2.4, Vector2(0.0, -28.0), 4)
+	if decal_manager != null:
+		decal_manager.add_decal(Vector2(632.0, 198.0), PFDecalManager2D.DecalKind.RESONANCE_SIGIL, 1.0, 1.4)
 	great_bell_rung.emit()
 
 

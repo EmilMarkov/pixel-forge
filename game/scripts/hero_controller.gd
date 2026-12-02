@@ -55,6 +55,7 @@ var dust_vfx: PFVfxEmitter2D = null
 var impact_vfx: PFVfxEmitter2D = null
 var dash_afterimage: PFAfterimageEmitter2D = null
 var weapon_trail: PFMotionTrail2D = null
+var footprint_emitter: PFFootprintEmitter2D = null
 
 var _terrain_sampler: Callable = Callable()
 var _look_target_provider: Callable = Callable()
@@ -204,6 +205,13 @@ func _build_rig() -> void:
 	add_child(weapon_trail)
 	weapon_trail.bind_skeleton_joint(skeleton, "item_tip")
 
+	# 11. Dynamic Decals — отпечатки шагов и трещины приземления (по синхронизированным событиям анимации!)
+	footprint_emitter = PFFootprintEmitter2D.new()
+	footprint_emitter.name = "HeroFootprints"
+	footprint_emitter.auto_distance_mode = false
+	footprint_emitter.default_kind = PFDecalManager2D.DecalKind.FOOTPRINT_WET
+	add_child(footprint_emitter)
+
 
 func configure_room(terrain_cb: Callable, min_x: float, max_x: float, spawn_x: float, face_left: bool = false) -> void:
 	_terrain_sampler = terrain_cb
@@ -307,11 +315,15 @@ func _on_anim_event(_layer: String, _clip: String, _frame: int, ev: String) -> v
 	if ev == "footstep" and on_floor:
 		step_sound_requested.emit(false)
 		_spawn_dust(global_position + Vector2(0.0, -1.0), 3, -signf(velocity.x))
+		if footprint_emitter != null:
+			footprint_emitter.stamp_footstep(global_position, -1.0 if facing_left else 1.0, false)
 	elif ev == "skid_dust" and on_floor:
 		_spawn_dust(global_position + Vector2(0.0, -1.0), 5, signf(velocity.x))
 	elif ev == "heavy_land" and on_floor:
 		step_sound_requested.emit(true)
 		_spawn_dust(global_position, 8, 0.0)
+		if footprint_emitter != null:
+			footprint_emitter.stamp_footstep(global_position, -1.0 if facing_left else 1.0, true)
 	elif ev == "strike_hit":
 		var dir: float = -1.0 if facing_left else 1.0
 		var hit_p: Vector2 = global_position + Vector2(dir * 24.0, -22.0)

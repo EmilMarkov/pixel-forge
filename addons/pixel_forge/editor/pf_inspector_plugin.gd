@@ -37,6 +37,11 @@ func _can_handle(object: Object) -> bool:
 		or object is PFWaterBody2D
 		or object is PFWaterfall2D
 		or object is PFWorldClock2D
+		or object is PFCinematicCamera2D
+		or object is PFParallaxRig2D
+		or object is PFDecalManager2D
+		or object is PFDestructible2D
+		or object is PFGridFluid2D
 	)
 
 
@@ -239,6 +244,39 @@ func _parse_begin(object: Object) -> void:
 			["Dusk 18:30", clk.set_time.bind(18.5)],
 			["Night 22:30", clk.set_time.bind(22.5)],
 		])
+	elif object is PFCinematicCamera2D:
+		var cam: PFCinematicCamera2D = object as PFCinematicCamera2D
+		_add_action_row([
+			["Apply Camera Preset", _apply_cinematic_cam_preset.bind(cam)],
+			["Release Focus", cam.release_focus],
+		])
+	elif object is PFParallaxRig2D:
+		var pr: PFParallaxRig2D = object as PFParallaxRig2D
+		_add_action_row([
+			["Sync Layers", pr.sync_layers],
+			["Apply Parallax Preset", _apply_parallax_preset.bind(pr)],
+		])
+	elif object is PFDecalManager2D:
+		var dm: PFDecalManager2D = object as PFDecalManager2D
+		_add_action_row([
+			["Stamp Test Crack", dm.add_decal.bind(dm.global_position, PFDecalManager2D.DecalKind.CRACK_IMPACT, 1.0, 1.0, Color(0, 0, 0, 0), -1.0, null)],
+			["Clear Decals", dm.clear_decals],
+			["Apply Decal Preset", _apply_decal_preset.bind(dm)],
+		])
+	elif object is PFDestructible2D:
+		var dest: PFDestructible2D = object as PFDestructible2D
+		_add_action_row([
+			["Test Shatter", dest.shatter.bind(Vector2(1.0, -0.5))],
+			["Restore Prop", dest.restore],
+			["Apply Preset", _apply_destruct_preset.bind(dest)],
+		])
+	elif object is PFGridFluid2D:
+		var fl: PFGridFluid2D = object as PFGridFluid2D
+		_add_action_row([
+			["Swirl Impulse", _test_fluid_swirl.bind(fl)],
+			["Clear Fluid", fl.clear_fluid],
+			["Apply Fluid Preset", _apply_fluid_preset.bind(fl)],
+		])
 
 
 func _cycle_sprite_debug(sp: PFNormalSprite2D) -> void:
@@ -415,6 +453,37 @@ func _apply_water_preset(wb: PFWaterBody2D) -> void:
 func _apply_waterfall_preset(wf: PFWaterfall2D) -> void:
 	if is_instance_valid(wf) and wf.preset_name != "custom":
 		PFWaterPreset.builtin(wf.preset_name).apply_to(wf)
+
+
+func _apply_cinematic_cam_preset(cam: PFCinematicCamera2D) -> void:
+	if is_instance_valid(cam) and cam.preset_name != "custom":
+		PFCinematicCameraPreset.builtin(cam.preset_name).apply_to(cam)
+
+
+func _apply_parallax_preset(pr: PFParallaxRig2D) -> void:
+	if is_instance_valid(pr) and pr.preset_name != "custom":
+		PFParallaxPreset.builtin(pr.preset_name).apply_to(pr)
+
+
+func _apply_decal_preset(dm: PFDecalManager2D) -> void:
+	if is_instance_valid(dm) and dm.preset_name != "custom":
+		PFDecalPreset.builtin(dm.preset_name).apply_to(dm)
+
+
+func _apply_destruct_preset(dest: PFDestructible2D) -> void:
+	if is_instance_valid(dest) and dest.preset_name != "custom":
+		PFDestructionPreset.builtin(dest.preset_name).apply_to(dest)
+
+
+func _test_fluid_swirl(fl: PFGridFluid2D) -> void:
+	if is_instance_valid(fl):
+		var c: Vector2 = fl.global_position + Vector2(fl.grid_size.x * fl.cell_px * 0.5, fl.grid_size.y * fl.cell_px * 0.5)
+		fl.add_density_world(c, 2.0, Vector2(18.0, -24.0), 3)
+
+
+func _apply_fluid_preset(fl: PFGridFluid2D) -> void:
+	if is_instance_valid(fl) and fl.preset_name != "custom":
+		PFFluidPreset.builtin(fl.preset_name).apply_to(fl)
 
 
 func _add_action_row(buttons: Array[Array]) -> void:

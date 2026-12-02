@@ -1,6 +1,6 @@
-# Pixel Forge v3.3 (`addons/pixel_forge/`) — Справочник по экосистеме
+# Pixel Forge v3.4 (`addons/pixel_forge/`) — Справочник по экосистеме
 
-`res://addons/pixel_forge/` — чистый универсальный плагин для 2D пиксельных игр в Godot 4 (20 активных боевых модулей, Этапы 1–4, без `demo/` внутри аддона).
+`res://addons/pixel_forge/` — чистый универсальный плагин для 2D пиксельных игр в Godot 4 (25 активных боевых модулей, Этапы 1–5A, без `demo/` внутри аддона).
 Эталонный шоукейс: `res://game/scenes/main.tscn`; интерактивный стенд сравнения и отладки анимаций: `res://game/scenes/hybrid_animation_lab.tscn`.
 
 ---
@@ -53,6 +53,16 @@
 
 ### 4.4 Dynamic World Time (`addons/pixel_forge/environment/atmosphere/`)
 - **`PFWorldClock2D`** (`PFWorldTimePreset`: `moonlit_bell_night`, `midnight_vigil`, `golden_dawn`, `clear_noon`, `crimson_dusk`) — 24-часовой цикл с градиентами неба, орбитой солнца/луны, автоматическим поворотом теней `PFDropShadow2D`, автовключением фонарей `PFLight2D` и эмиссии `PFMaterialSprite2D`, а также синхронизацией `PFLightEnvironment` и `PFVolumetricFog2D`.
+
+---
+
+## Этап 5A — Камера, параллакс, декали, разрушения и флюиды (v3.4)
+
+- **Cinematic Camera 2D (`addons/pixel_forge/camera/`):** `PFCinematicCamera2D` (наследует `PFJuiceCamera2D`: зум, deadzone, многоцелевое кадрирование `set_framing_partner()`, кинематографический наезд `play_cinematic_pan()` с pixel letterbox) + `PFCameraZone2D` + 4 пресета `PFCinematicCameraPreset`.
+- **Advanced Parallax (`addons/pixel_forge/camera/`):** `PFParallaxRig2D` + `PFParallaxLayer2D` (глубина `depth_factor`, автоматическая воздушная перспектива `aerial_haze_color`, автодрейф облаков/дымки и `pixel_snap`).
+- **Dynamic Decals (`addons/pixel_forge/effects/distortion/`):** `PFDecalManager2D` (кольцевой пул следов ног, трещин, ожогов, щепы и рун со ступенчатым пиксельным затуханием) + `PFFootprintEmitter2D` (авто-отпечатки по шагам с учётом влажности `PFWeatherController2D`).
+- **Destruction 2D (`addons/pixel_forge/effects/particles/`):** `PFDestructible2D` (нарезка реальной текстуры пропса на физические пиксельные осколки с гравитацией, отскоком от рельефа `set_ground_sampler()`, трещинами при уроне и декалью обломков).
+- **Pixel Fluid Simulation (`addons/pixel_forge/effects/distortion/`):** `PFGridFluid2D` (2D Stable Fluids с проекцией несжимаемости, вихрями от проходящих персонажей и 3-ступенчатым Bayer-рендером; пресеты `incense_smoke`, `arcane_jade_mist`, `boiler_steam`, `crimson_miasma`).
 
 ### Проверка и QA
 

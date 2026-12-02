@@ -4,7 +4,7 @@ extends Node2D
 
 var pixel_viewport: PFPixelViewport = null
 var juice_manager: PFJuiceManager = null
-var camera: PFJuiceCamera2D = null
+var camera: PFCinematicCamera2D = null
 var post_fx: PFPostProcessLayer = null
 var audio: ShowcaseAudio = null
 var hero: HeroController = null
@@ -92,14 +92,17 @@ func _build_core_systems() -> void:
 	hero.swing_sound_requested.connect(func() -> void: audio.play("fork_swing", 0.08, -9.0))
 	hero.hp_changed.connect(func(_hp: int, _mhp: int) -> void: _refresh_hud())
 
-	# 5. Камера Pixel Forge с упреждением, дробной инерцией и pixel-snap
-	camera = PFJuiceCamera2D.new()
+	# 5. Кинематографическая камера Pixel Forge с инерцией, зумом, зонами, упреждением и pixel-snap
+	camera = PFCinematicCamera2D.new()
 	camera.name = "ShowcaseCamera"
 	camera.enabled = true
 	camera.follow_smooth = 8.0
 	camera.follow_offset = Vector2(0.0, -36.0)
 	camera.look_ahead_px = 24.0
 	camera.look_ahead_smooth = 4.5
+	camera.deadzone_px = Vector2(4.0, 3.0)
+	camera.base_zoom = 1.0
+	camera.zoom_smooth = 5.5
 	camera.pixel_snap = true
 	camera.limit_left = 0
 	camera.limit_right = 720
@@ -454,13 +457,14 @@ func _run_qa_sequence() -> void:
 	hero.input_override_active = true
 	await _wait_frames(18)
 
-	# Проверка 1: Инициализация Pixel Forge v3.3 (20 активных модулей, Этапы 1–4 полностью!)
+	# Проверка 1: Инициализация Pixel Forge v3.4 (25 активных модулей: Этапы 1–4 + 5A!)
 	var reg := PFRegistry.new()
 	reg.build_catalog()
-	_qa_check(reg.get_implemented_modules().size() == 20, "PFRegistry active modules count == 20 (Stages 1-4 complete)")
+	_qa_check(reg.get_implemented_modules().size() == 25, "PFRegistry active modules count == 25 (Stages 1-5A)")
 	_qa_check(pixel_viewport != null and pixel_viewport.virtual_resolution == Vector2i(480, 270), "PFPixelViewport 480x270 active")
+	_qa_check(camera is PFCinematicCamera2D, "Cinematic Camera 2D active as main camera")
 	_qa_check(hero != null and hero.skin != null and hero.skeleton != null and hero.anim_controller != null, "Hybrid Pixel Animation Pipeline bound on Hero")
-	_qa_check(hero.dash_afterimage != null and hero.weapon_trail != null and hero.dust_vfx != null, "3.1 Pixel VFX Studio & 3.3 Advanced Trails 2D bound on Hero")
+	_qa_check(hero.dash_afterimage != null and hero.weapon_trail != null and hero.dust_vfx != null and hero.footprint_emitter != null, "3.1 VFX, 3.3 Trails & Dynamic Decals bound on Hero")
 	_qa_check(hero.skin.get_output_sprite() != null and hero.skin.get_output_sprite().texture != null, "Hero SubViewport skin texture valid")
 	var hdiag: Dictionary = hero.anim_controller.get_diagnostics_snapshot()
 	_qa_check((hdiag["pipeline_order"] as Array).size() == 15, "Deterministic 15-stage pipeline executed cleanly")
@@ -469,6 +473,7 @@ func _run_qa_sequence() -> void:
 	_qa_check(pier.reflection_surface != null and pier.reflection_surface.has_back_buffer_copy(), "1.2 PFReflectionSurface2D active on canal")
 	_qa_check(pier.banners.size() == 2 and pier.chains.size() == 1, "2.5 PFClothBanner2D & 2.3 PFVerletChain2D active in Pier")
 	_qa_check(pier.weather != null and pier.water_body != null and pier.waterfall != null and pier.world_clock != null and pier.foliage_fields.size() == 2 and pier.sway_tree != null, "Stage 4B (Weather, Foliage, Water, WorldTime) active in Pier")
+	_qa_check(pier.parallax_rig != null and pier.parallax_rig.get_layer_count() >= 2 and pier.decal_manager != null and pier.destructible_crate != null, "Stage 5A (Parallax, Decals, Destruction 2D) active in Pier")
 	_qa_check(absf(hero.global_position.y - RoomPier.sample_terrain_y(hero.global_position.x)) <= 1.5, "Hero feet grounded cleanly on Pier stone")
 
 	# Проверка 4.3 Pixel Water Engine (физическая 1D-волна и брызги) + 4.4 Dynamic World Time (автофонари день/ночь)
@@ -532,6 +537,12 @@ func _run_qa_sequence() -> void:
 	await _capture_shot("02_pier_run_and_strike.png")
 	await _wait_frames(18)
 	_qa_check(pier.gate_open and _bells_rung[0], "Pier Bell struck -> PFShockwave2D resonance & Iron Gate opened")
+	# Проверка Destruction 2D (разбитие ящика у колокола) и Dynamic Decals (следы + щепки)!
+	pier.destructible_crate.take_damage(1, Vector2(1.0, -0.5))
+	await _wait_frames(5)
+	_qa_check(pier.destructible_crate.is_broken and pier.destructible_crate.get_active_shard_count() >= 4, "Destruction 2D shatters crate texture into physical shards")
+	_qa_check(pier.decal_manager.get_decal_count() >= 1, "Dynamic Decals stamped footprints & wood splinters")
+	await _capture_shot("02b_pier_crate_shatter.png")
 
 	# Переход в Комнату 2 — «Зал Восьмого Звона»
 	_load_room(1, 56.0, false)
@@ -589,6 +600,8 @@ func _run_qa_sequence() -> void:
 	await _capture_shot("05_hall_eighth_bell_climax.png")
 	await _wait_frames(8)
 	_qa_check(hall.great_bell_awakened and _bells_rung[1], "Great Eighth Bell climax awakened")
+	_qa_check(hall.altar_fluid != null and hall.altar_fluid.get_total_density() > 0.5, "Pixel Fluid Simulation (PFGridFluid2D) active at altar")
+	_qa_check(camera.get_active_zone() == hall.altar_cam_zone and camera.get_current_zoom_scalar() > 1.01, "Cinematic Camera 2D zone zoom framing active at altar")
 
 	# КАДР 6: Аудит светотеневой иерархии (F3 grayscale_audit)
 	post_fx.grayscale_audit = true

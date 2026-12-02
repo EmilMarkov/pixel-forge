@@ -54,16 +54,16 @@
 
 ---
 
-## Этап 5 — Продакшн-инструменты, камера, мир и звук *(Запланировано)*
+## Этап 5 — Продакшн-инструменты, камера, мир и звук *(5A Реализовано, 5B Запланировано)*
 
-| № | Модуль | Каталог | Планируемые ноды |
-|---|--------|---------|------------------|
-| Д4 | **Cinematic Camera 2D** | `camera/` | `PFCinematicCamera2D`, `PFCameraZone2D` |
-| Д5 | **Advanced Parallax** | `camera/` | `PFParallaxRig2D` |
-| Д6 | **Dynamic Decals** | `effects/distortion/` | `PFDecalManager2D`, `PFFootprintEmitter2D` |
-| Д7 | **Destruction 2D** | `effects/particles/` | `PFDestructible2D` |
-| Д8 | **Smart TileMap** | `editor/` | `PFSmartTileDecorator` |
-| Д9 | **Pixel Fluid Simulation** | `effects/distortion/` | `PFGridFluid2D` |
-| Д10 | **Pixel UI Engine** | `editor/` | `PFAnimatedButton`, `PFTypewriterLabel` |
-| Д11 | **Spatial Audio 2D** | `game_feel/` | `PFAcousticZone2D`, `PFOccludedAudio2D` |
-| Д12 | **Sprite Generator** | `editor/` | `PFSpriteMaskTool` |
+| № | Модуль | Каталог | Ключевые ноды и пресеты | Статус |
+|---|--------|---------|-------------------------|--------|
+| Д4 | **Cinematic Camera 2D** | `camera/` | `PFCinematicCamera2D` (наследует `PFJuiceCamera2D`: плавный зум, deadzone, многоцелевой фокус, letterbox), `PFCameraZone2D`, `PFCinematicCameraPreset` | **Активен (v3.4)** |
+| Д5 | **Advanced Parallax** | `camera/` | `PFParallaxRig2D`, `PFParallaxLayer2D` (псевдоглубина `depth_factor`, воздушная перспектива, автодрейф, pixel-snap), `PFParallaxPreset` | **Активен (v3.4)** |
+| Д6 | **Dynamic Decals** | `effects/distortion/` | `PFDecalManager2D` (кольцевой пул следов, трещин, ожогов, рун, щепы), `PFFootprintEmitter2D` (связка с влажностью погоды), `PFDecalPreset` | **Активен (v3.4)** |
+| Д7 | **Destruction 2D** | `effects/particles/` | `PFDestructible2D` (нарезка реальной текстуры на физические осколки с отскоком и декалью), `PFDestructionPreset` | **Активен (v3.4)** |
+| Д9 | **Pixel Fluid Simulation** | `effects/distortion/` | `PFGridFluid2D` (2D Stable Fluids с вихрями, Bayer-квантованием и реакцией на персонажей), `PFFluidPreset` | **Активен (v3.4)** |
+| Д8 | **Smart TileMap** | `editor/` | `PFSmartTileDecorator` | Запланировано (5B) |
+| Д10 | **Pixel UI Engine** | `editor/` | `PFAnimatedButton`, `PFTypewriterLabel` | Запланировано (5B) |
+| Д11 | **Spatial Audio 2D** | `game_feel/` | `PFAcousticZone2D`, `PFOccludedAudio2D` | Запланировано (5B) |
+| Д12 | **Sprite Generator** | `editor/` | `PFSpriteMaskTool` | Запланировано (5B) |
