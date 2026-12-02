@@ -125,19 +125,26 @@ func build_room(hero: Node2D) -> void:
 	)
 	great_bell.bell_rung.connect(_on_great_bell_rung)
 
-	# 6. Входная бархатная занавеска (PFClothCurtain2D) строго в проёме перегородки col 8 (x=136, y=192..239)!
+	# 6. Входная мягкая бархатная занавеска (PFClothCurtain2D) строго в проёме перегородки col 8 (x=136, y=192..239)!
 	curtain = PFClothCurtain2D.new()
 	curtain.name = "WorkshopDoorCurtain"
+	curtain.grid_cols = 6
+	curtain.grid_rows = 12
 	curtain.cloth_size = Vector2(16.0, 47.0)
 	curtain.cloth_color = Color("#75263d")
 	curtain.shade_color = Color("#3d1220")
 	curtain.highlight_color = Color("#a83d5b")
 	curtain.accent_color = Color("#e3bc68")
-	curtain.wind_velocity = Vector2(4.0, 0.0)
-	curtain.wind_turbulence = 6.0
-	curtain.constraint_iterations = 6
+	curtain.gravity = Vector2(0.0, 520.0)
+	curtain.damping = 0.966
+	curtain.shear_stiffness = 0.04
+	curtain.bend_stiffness = 0.03
+	curtain.wind_velocity = Vector2(2.0, 0.0)
+	curtain.wind_turbulence = 3.5
+	curtain.constraint_iterations = 4
 	curtain.interactor_radius = 15.0
-	curtain.interactor_offset = Vector2(0.0, -22.0)
+	curtain.interactor_offset = Vector2(0.0, -25.0)
+	curtain.interactor_half_height = 10.0
 	curtain.position = Vector2(136.0, 192.0)
 	curtain.z_index = 9
 	add_child(curtain)
@@ -170,16 +177,18 @@ func build_room(hero: Node2D) -> void:
 	spider.preset_name = "spider_crawler"
 	spider.gait_type = PFMultiLegCreature2D.GaitType.TRIPOD
 	spider.leg_pairs = 3
-	spider.upper_length = 8.0
-	spider.lower_length = 10.0
-	spider.leg_spread_px = 13.0
-	spider.step_duration = 0.11
-	spider.ground_y_offset = 9.0
+	spider.upper_length = 9.0
+	spider.lower_length = 11.0
+	spider.leg_spread_px = 14.0
+	spider.step_trigger_dist = 7.0
+	spider.step_height_px = 5.5
+	spider.step_duration = 0.12
+	spider.ground_y_offset = 10.0
 	spider.body_color = Color("#3a322d")
 	spider.limb_color = Color("#b29060")
 	spider.outline_color = Color("#120e12")
 	spider.eye_color = Color("#7ff0e6")
-	spider.position = Vector2(224.0, sample_terrain_y(224.0) - 9.0)
+	spider.position = Vector2(224.0, sample_terrain_y(224.0) - 10.0)
 	spider.z_index = 6
 	add_child(spider)
 	spider.set_ground_sampler(Callable(RoomBellHall, "sample_terrain_y"))
@@ -322,11 +331,12 @@ func _process(delta: float) -> void:
 	var dt: float = minf(delta, 0.033)
 	_spider_t += dt
 
-	# Паук с Tripod IK плавно переступает через каменный подиум мастерской (x=166..282)!
+	# Паук с Tripod IK плавно переступает через каменный подиум мастерской (без 16px телепортации по Y!)
 	if spider != null:
-		var sx: float = 224.0 + sin(_spider_t * 1.1) * 52.0
-		var sy: float = sample_terrain_y(sx) - 9.0
-		spider.global_position = Vector2(sx, sy)
+		var sx: float = 224.0 + sin(_spider_t * 0.95) * 52.0
+		var target_sy: float = sample_terrain_y(sx) - 10.0
+		var smooth_sy: float = PFGrid.damp_float(spider.global_position.y, target_sy, 8.5, dt)
+		spider.global_position = Vector2(sx, smooth_sy)
 
 	# Переход назад на Служебный мостик через левый проём
 	if not _back_triggered and _hero_ref != null and is_instance_valid(_hero_ref):

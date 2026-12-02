@@ -336,12 +336,14 @@ func _process(delta: float) -> void:
 		old_twin_root.visible = false
 
 	if fast_spider != null:
-		var sx: float = 248.0 + sin(_time * 1.35) * 34.0
-		var sy: float = float(sample_lab_surface(sx)["y"]) - 10.0
+		var sx: float = 248.0 + sin(_time * 1.15) * 34.0
+		var target_sy: float = float(sample_lab_surface(sx)["y"]) - 10.0
+		var sy: float = PFGrid.damp_float(fast_spider.global_position.y, target_sy, 9.0, dt)
 		fast_spider.global_position = Vector2(sx, sy)
 	if slow_centipede != null:
 		var cx: float = 154.0 + sin(_time * 0.48) * 32.0
-		var cy: float = float(sample_lab_surface(cx)["y"]) - 8.0
+		var target_cy: float = float(sample_lab_surface(cx)["y"]) - 8.0
+		var cy: float = PFGrid.damp_float(slow_centipede.global_position.y, target_cy, 9.0, dt)
 		slow_centipede.global_position = Vector2(cx, cy)
 
 	_refresh_status()

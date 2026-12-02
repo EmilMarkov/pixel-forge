@@ -644,14 +644,52 @@ func _run_qa_sequence() -> void:
 	var hall: RoomBellHall = _current_room as RoomBellHall
 	_qa_check(hall.curtain != null and hall.spider != null and hall.great_bell != null, "Doorway Curtain, Multi-Leg IK Spider & Great Bell active in Workshop")
 
-	# Проход через бархатную занавеску в проёме col 8
+	# Проход ПОЛНОСТЬЮ НАСКВОЗЬ через бархатную занавеску (x=108 -> x=182) и проверка плавного возврата!
+	var curtain_rest_x: float = hall.curtain.global_position.x
+	var curtain_peak_dx: float = 0.0
+	var curtain_frames: Array[Image] = []
 	hero.override_move_x = 1.0
-	await _wait_frames(22)
+	for _cf in 62:
+		await get_tree().process_frame
+		var cdx: float = absf(hall.curtain.get_bottom_center_world().x - curtain_rest_x)
+		curtain_peak_dx = maxf(curtain_peak_dx, cdx)
+		if _cf in [16, 26, 40]:
+			if _cf == 26:
+				await _capture_shot("04_workshop_curtain_entrance.png")
+			if _shot_dir != "":
+				await RenderingServer.frame_post_draw
+				var im_c: Image = get_viewport().get_texture().get_image()
+				if im_c != null and not im_c.is_empty():
+					curtain_frames.append(im_c.get_region(Rect2i(96, 176, 96, 76)))
 	hero.override_move_x = 0.0
 	camera.set_target(hero, true)
-	await _wait_frames(8)
-	# КАДР 4: Вход в Мастерскую (горящая печь, бархатная занавеска, верстаки, окно с лунным лучом!)
-	await _capture_shot("04_workshop_curtain_entrance.png")
+	# Ждём ~1.6 с (96 кадров), пока штора мягко маятниковой волной вернётся обратно в проём и успокоится!
+	for _rf in 96:
+		await get_tree().process_frame
+		if _rf in [16, 44, 88] and _shot_dir != "":
+			await RenderingServer.frame_post_draw
+			var im_r: Image = get_viewport().get_texture().get_image()
+			if im_r != null and not im_r.is_empty():
+				curtain_frames.append(im_r.get_region(Rect2i(96, 176, 96, 76)))
+	if not curtain_frames.is_empty() and _shot_dir != "":
+		var fmt: Image.Format = curtain_frames[0].get_format()
+		var strip_c := Image.create(96 * curtain_frames.size(), 76, false, fmt)
+		for ci in curtain_frames.size():
+			var fr_c: Image = curtain_frames[ci]
+			if fr_c.get_format() != fmt:
+				fr_c.convert(fmt)
+			strip_c.blit_rect(fr_c, Rect2i(0, 0, 96, 76), Vector2i(ci * 96, 0))
+		strip_c.save_png(_shot_dir.path_join("04c_curtain_wave_strip.png"))
+	var curtain_settled_dx: float = absf(hall.curtain.get_bottom_center_world().x - curtain_rest_x)
+	await _capture_shot("04b_curtain_return_and_spider.png")
+	_qa_check(curtain_peak_dx >= 8.0 and curtain_settled_dx < curtain_peak_dx * 0.20, "PFClothCurtain2D deflects smoothly on pass-through (peak=%.1fpx) and settles back naturally (settled=%.1fpx)" % [curtain_peak_dx, curtain_settled_dx])
+
+	# Проверяем, что все 6 лап паука строго внутри анатомической досягаемости (без перерастянутых «палок»!)
+	var max_spider_leg_d: float = 0.0
+	var spider_reach_lim: float = (hall.spider.upper_length + hall.spider.lower_length) * 1.08
+	for fp in hall.spider.get_foot_positions():
+		max_spider_leg_d = maxf(max_spider_leg_d, fp.distance_to(hall.spider.global_position))
+	_qa_check(max_spider_leg_d <= spider_reach_lim, "PFMultiLegCreature2D spider legs remain within natural reach (max=%.1fpx <= %.1fpx)" % [max_spider_leg_d, spider_reach_lim])
 
 	# Выход на каменный подиум под аркой Восьмого колокола и финальный удар!
 	hero.global_position = Vector2(220.0, RoomBellHall.sample_terrain_y(220.0))
