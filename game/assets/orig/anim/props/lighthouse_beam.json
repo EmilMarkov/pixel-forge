@@ -1,0 +1,21 @@
+{
+  "name": "lighthouse_beam",
+  "frame_size": [
+    192,
+    48
+  ],
+  "origin": [
+    96,
+    24
+  ],
+  "facing": "right",
+  "animations": {
+    "loop": {
+      "file": "lighthouse_beam_loop.png",
+      "frames": 32,
+      "fps": 8,
+      "loop": true
+    }
+  },
+  "note": "луч маяка, полный оборот за 4 с (32 к @8); origin = лампа маяка. Вспышка-звезда линзы, когда луч смотрит на зрителя. Слой поверх фона, под тайлами (decor back), blend mix. Для дальнего плана scale 0.75."
+}

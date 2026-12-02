@@ -1,0 +1,27 @@
+{
+  "name": "lantern_reflection",
+  "frame_size": [
+    16,
+    40
+  ],
+  "origin": [
+    8,
+    0
+  ],
+  "facing": "right",
+  "animations": {
+    "loop": {
+      "file": "lantern_reflection_loop.png",
+      "frames": 12,
+      "fps": 8,
+      "loop": true
+    },
+    "cold": {
+      "file": "lantern_reflection_cold.png",
+      "frames": 12,
+      "fps": 8,
+      "loop": true
+    }
+  },
+  "note": "дрожащий отблеск огня на воде (дробящаяся дорожка, рябь бежит к зрителю); origin = верх по центру — ставить на линию воды под источником. loop — тёплый (фонари), cold — бирюзовый (резонанс/маяк). Слой над водой фона, blend add/mix"
+}

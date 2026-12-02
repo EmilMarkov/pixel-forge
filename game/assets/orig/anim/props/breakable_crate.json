@@ -1,0 +1,36 @@
+{
+  "name": "breakable_crate",
+  "frame_size": [
+    24,
+    24
+  ],
+  "origin": [
+    12,
+    24
+  ],
+  "facing": "right",
+  "animations": {
+    "idle": {
+      "file": "breakable_crate_idle.png",
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "break": {
+      "file": "breakable_crate_break.png",
+      "frames": 6,
+      "fps": 14,
+      "loop": false,
+      "events": {
+        "0": "crate_break"
+      }
+    },
+    "debris": {
+      "file": "breakable_crate_debris.png",
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    }
+  },
+  "note": "ломается ударом/рывком Миры или оттиска; после break — debris (без коллизии)"
+}

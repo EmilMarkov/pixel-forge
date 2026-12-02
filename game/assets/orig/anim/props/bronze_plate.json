@@ -1,0 +1,45 @@
+{
+  "name": "bronze_plate",
+  "frame_size": [
+    32,
+    16
+  ],
+  "origin": [
+    16,
+    16
+  ],
+  "facing": "right",
+  "animations": {
+    "off": {
+      "file": "bronze_plate_off.png",
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "press": {
+      "file": "bronze_plate_press.png",
+      "frames": 3,
+      "fps": 24,
+      "loop": false,
+      "events": {
+        "0": "plate_on"
+      }
+    },
+    "on": {
+      "file": "bronze_plate_on.png",
+      "frames": 8,
+      "fps": 10,
+      "loop": true
+    },
+    "release": {
+      "file": "bronze_plate_release.png",
+      "frames": 3,
+      "fps": 20,
+      "loop": false,
+      "events": {
+        "0": "plate_off"
+      }
+    }
+  },
+  "note": "плита x=4..27 проседает на 2 px (перелёт 3), медальон ◎ и скобы неподвижны"
+}

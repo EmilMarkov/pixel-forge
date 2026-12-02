@@ -102,20 +102,6 @@ func set_emitting(on: bool) -> void:
 
 func spawn_ghost() -> bool:
 	_bind_target()
-	if _target_skin != null and is_instance_valid(_target_skin):
-		var snap: Dictionary = _target_skin.get_silhouette_snapshot()
-		if snap.is_empty():
-			return false
-		snap["age"] = 0.0
-		snap["life"] = maxf(0.05, ghost_lifetime)
-		snap["seed"] = randf_range(0.0, 100.0)
-		_skin_ghosts.append(snap)
-		while _skin_ghosts.size() > max_ghosts:
-			_skin_ghosts.pop_front()
-		_last_spawn_world = snap["world_origin"] as Vector2
-		queue_redraw()
-		return true
-
 	var tex: Texture2D = null
 	var flip_h := false
 	var flip_v := false
@@ -127,7 +113,34 @@ func spawn_ghost() -> bool:
 	var wrot := global_rotation
 	var wscale := global_scale
 
-	if _target_sprite != null and is_instance_valid(_target_sprite) and _target_sprite.texture != null:
+	if _target_skin != null and is_instance_valid(_target_skin):
+		var ov_tex: Texture2D = _target_skin.get_active_override_frame_texture()
+		if ov_tex != null:
+			var ov_orig: Vector2 = _target_skin.get_active_override_frame_origin()
+			var fsz: Vector2 = ov_tex.get_size()
+			var sk: PFPixelSkeleton2D = _target_skin.get_skeleton()
+			flip_h = sk != null and sk.facing_left
+			centered = false
+			offset = Vector2(-(fsz.x - ov_orig.x), -ov_orig.y) if flip_h else Vector2(-ov_orig.x, -ov_orig.y)
+			tex = ov_tex
+			wpos = _target_skin.global_position
+			wrot = _target_skin.global_rotation
+			wscale = _target_skin.global_scale
+		else:
+			var snap: Dictionary = _target_skin.get_silhouette_snapshot()
+			if snap.is_empty():
+				return false
+			snap["age"] = 0.0
+			snap["life"] = maxf(0.05, ghost_lifetime)
+			snap["seed"] = randf_range(0.0, 100.0)
+			_skin_ghosts.append(snap)
+			while _skin_ghosts.size() > max_ghosts:
+				_skin_ghosts.pop_front()
+			_last_spawn_world = snap["world_origin"] as Vector2
+			queue_redraw()
+			return true
+
+	if tex == null and _target_sprite != null and is_instance_valid(_target_sprite) and _target_sprite.texture != null:
 		tex = _target_sprite.texture
 		flip_h = _target_sprite.flip_h
 		flip_v = _target_sprite.flip_v

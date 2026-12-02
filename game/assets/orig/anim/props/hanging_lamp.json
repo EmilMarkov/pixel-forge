@@ -1,0 +1,30 @@
+{
+  "name": "hanging_lamp",
+  "frame_size": [
+    16,
+    40
+  ],
+  "origin": [
+    8,
+    0
+  ],
+  "facing": "right",
+  "animations": {
+    "idle": {
+      "file": "hanging_lamp_idle.png",
+      "frames": 8,
+      "fps": 8,
+      "loop": true
+    },
+    "swing": {
+      "file": "hanging_lamp_swing.png",
+      "frames": 12,
+      "fps": 12,
+      "loop": false,
+      "events": {
+        "0": "lamp_hit"
+      }
+    }
+  },
+  "note": "крепление сверху (потолок/балка). swing — от удара/импульса/рывка сквозь; свет #F0C27A r≈56 качать вместе (flicker 0.15)"
+}

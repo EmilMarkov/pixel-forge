@@ -19,20 +19,58 @@ var sparks_vfx: PFVfxEmitter2D = null
 var vfx_timeline: PFVfxTimeline = null
 
 var _pivot: Node2D = null
+var _stand_sprite: PFMaterialSprite2D = null
 var _sprite: PFMaterialSprite2D = null
 var _light: PFLight2D = null
 
 var _angle: float = 0.0
 var _ang_vel: float = 0.0
 var _glow_boost: float = 0.0
-var _base_energy: float = 0.62
+var _base_energy: float = 0.48
 
 
-func setup(id: String, tex: Texture2D, pivot_y_offset: float, great: bool = false) -> void:
+## Разделяет оригинальный bell_stand.png (44×52) на неподвижную деревянную стойку и качающийся латунный колокол!
+static func split_bell_stand(tex: Texture2D) -> Dictionary:
+	if tex == null:
+		return {}
+	var src: Image = tex.get_image()
+	if src == null or src.is_empty():
+		return {}
+	var w: int = src.get_width()
+	var h: int = src.get_height()
+	var stand_img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	var bell_img := Image.create(w, h, false, Image.FORMAT_RGBA8)
+	for y in h:
+		for x in w:
+			var c: Color = src.get_pixel(x, y)
+			if c.a < 0.05:
+				continue
+			var is_stand: bool = (y < 7) or (x < 7) or (x >= w - 7) or (y >= h - 7) or (x >= 32 and y >= 13 and y <= 23)
+			if is_stand:
+				stand_img.set_pixel(x, y, c)
+			else:
+				bell_img.set_pixel(x, y, c)
+	var bell_crop: Image = bell_img.get_region(Rect2i(7, 7, maxi(1, w - 14), maxi(1, h - 13)))
+	return {
+		"stand": ImageTexture.create_from_image(stand_img),
+		"bell": ImageTexture.create_from_image(bell_crop),
+	}
+
+
+func setup(id: String, tex: Texture2D, pivot_y_offset: float, great: bool = false, stand_tex: Texture2D = null, stand_offset: Vector2 = Vector2.ZERO) -> void:
 	bell_id = id
 	is_great_bell = great
 	hit_radius = 48.0 if great else 36.0
 	PFGrid.apply_nearest(self)
+
+	if stand_tex != null:
+		_stand_sprite = PFMaterialSprite2D.new()
+		_stand_sprite.name = "BellStand"
+		_stand_sprite.albedo_texture = stand_tex
+		_stand_sprite.material_preset = "aged_wood"
+		_stand_sprite.roughness = 0.72
+		_stand_sprite.position = stand_offset
+		add_child(_stand_sprite)
 
 	_pivot = Node2D.new()
 	_pivot.name = "BellPivot"
@@ -42,16 +80,16 @@ func setup(id: String, tex: Texture2D, pivot_y_offset: float, great: bool = fals
 	_sprite.name = "BellSprite"
 	_sprite.albedo_texture = tex
 	_sprite.material_preset = "glowing_rune" if great else "forged_metal"
-	_sprite.metallic = 0.78
-	_sprite.roughness = 0.34
-	_sprite.spec_intensity = 0.85
+	_sprite.metallic = 0.72
+	_sprite.roughness = 0.36
+	_sprite.spec_intensity = 0.78
 	_sprite.emission_enabled = true
 	_sprite.auto_emission_map = true
-	_sprite.emission_luma_threshold = 0.76
+	_sprite.emission_luma_threshold = 0.80
 	_sprite.emission_color = Color("#72e0d4") if great else Color("#f0c678")
-	_sprite.emission_energy = 0.42 if great else 0.32
-	_sprite.emission_pulse_speed = 1.8
-	_sprite.emission_pulse_amount = 0.14
+	_sprite.emission_energy = 0.34 if great else 0.24
+	_sprite.emission_pulse_speed = 1.6
+	_sprite.emission_pulse_amount = 0.12
 	_sprite.position = Vector2(0.0, pivot_y_offset)
 	_pivot.add_child(_sprite)
 
@@ -59,15 +97,14 @@ func setup(id: String, tex: Texture2D, pivot_y_offset: float, great: bool = fals
 	_light.name = "BellLight"
 	_light.preset_name = "biolum_jade" if great else "cathedral_candle"
 	_light.light_color = Color("#6be0d4") if great else Color("#f5be6a")
-	_base_energy = 0.62 if great else 0.54
+	_base_energy = 0.48 if great else 0.40
 	_light.energy = _base_energy
-	_light.radius_px = 126 if great else 86
-	_light.falloff_steps = 9
+	_light.radius_px = 112 if great else 82
+	_light.falloff_steps = 8
 	_light.dither_falloff = true
 	_light.cast_shadows = false
-	_light.bounce_enabled = true
-	_light.bounce_strength = 0.16
-	_light.position = Vector2(0.0, pivot_y_offset + (12.0 if great else 4.0))
+	_light.bounce_enabled = false
+	_light.position = Vector2(0.0, pivot_y_offset + (10.0 if great else 4.0))
 	add_child(_light)
 
 	# 3.1 Pixel VFX Studio — преломляющая ударная волна, резонансные искры и композитор таймлайна!
@@ -79,9 +116,9 @@ func setup(id: String, tex: Texture2D, pivot_y_offset: float, great: bool = fals
 	shockwave.distortion_px = 2.5 if great else 2.0
 	shockwave.enable_refraction = true
 	shockwave.double_ring = great
-	shockwave.ring_color = Color("#7ef2e6") if great else Color("#ffe08e")
-	shockwave.core_color = Color("#fff6da")
-	shockwave.ring_opacity = 0.84
+	shockwave.ring_color = Color("#72e6da") if great else Color("#f2d07e")
+	shockwave.core_color = Color("#c8f8f0") if great else Color("#fff2cc")
+	shockwave.ring_opacity = 0.64 if great else 0.72
 	shockwave.z_index = 6
 	add_child(shockwave)
 

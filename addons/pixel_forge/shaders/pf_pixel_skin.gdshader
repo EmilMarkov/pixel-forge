@@ -8,6 +8,7 @@ shader_type canvas_item;
 // 5) Реальная реакция на цветные источники PFLight2D через процедурную нормаль силуэта
 
 uniform vec4 outline_color : source_color = vec4(0.086, 0.071, 0.102, 1.0); // #16121a
+uniform float outline_enabled : hint_range(0.0, 1.0) = 1.0;
 uniform float selout_lit_mix : hint_range(0.0, 1.0) = 0.46;
 uniform float facing_sign = 1.0; // +1.0 вправо, -1.0 влево
 
@@ -79,6 +80,9 @@ void fragment() {
 
 	if (!solid) {
 		if (!has_up && !has_dn && !has_lt && !has_rt) {
+			discard;
+		}
+		if (outline_enabled < 0.5 && telegraph_amount <= 0.01 && flash_amount <= 0.01) {
 			discard;
 		}
 		// Унифицированная 1px селективная обводка силуэта

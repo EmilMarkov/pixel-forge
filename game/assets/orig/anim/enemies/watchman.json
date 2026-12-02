@@ -1,0 +1,95 @@
+{
+  "name": "watchman",
+  "frame_size": [
+    64,
+    64
+  ],
+  "origin": [
+    32,
+    60
+  ],
+  "facing": "right",
+  "animations": {
+    "idle": {
+      "file": "watchman_idle.png",
+      "frames": 8,
+      "fps": 6,
+      "loop": true
+    },
+    "walk": {
+      "file": "watchman_walk.png",
+      "frames": 8,
+      "fps": 10,
+      "loop": true,
+      "events": {
+        "1": "step",
+        "5": "step"
+      }
+    },
+    "windup": {
+      "file": "watchman_windup.png",
+      "frames": 6,
+      "fps": 15,
+      "loop": false,
+      "events": {
+        "0": "enemy_windup"
+      }
+    },
+    "attack": {
+      "file": "watchman_attack.png",
+      "frames": 8,
+      "fps": 16,
+      "loop": false,
+      "events": {
+        "1": "hit"
+      }
+    },
+    "recover": {
+      "file": "watchman_recover.png",
+      "frames": 4,
+      "fps": 8,
+      "loop": true
+    },
+    "alert": {
+      "file": "watchman_alert.png",
+      "frames": 4,
+      "fps": 12,
+      "loop": false,
+      "events": {
+        "0": "enemy_alert"
+      }
+    },
+    "block": {
+      "file": "watchman_block.png",
+      "frames": 4,
+      "fps": 14,
+      "loop": false
+    },
+    "turn": {
+      "file": "watchman_turn.png",
+      "frames": 3,
+      "fps": 12,
+      "loop": false
+    },
+    "death": {
+      "file": "watchman_death.png",
+      "frames": 7,
+      "fps": 10,
+      "loop": false,
+      "events": {
+        "0": "enemy_die"
+      }
+    }
+  },
+  "anchors": {
+    "item_tip_impact": [
+      60,
+      40
+    ],
+    "club_ground": [
+      47,
+      52
+    ]
+  },
+  "note": "v3. windup (0.4 c) → attack подряд; windup: вспышка на кадре 3, красный контур на 5. turn: последний кадр уже смотрит влево — после него переключай facing. Новые: recover (loop, окно уязвимости после удара), alert (заметил), block (отбил удар спереди)."
+}

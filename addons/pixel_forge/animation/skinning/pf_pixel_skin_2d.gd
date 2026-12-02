@@ -36,6 +36,7 @@ enum SkinRenderMode {
 	set(v):
 		render_mode = v
 		_ensure_demo_parts_if_needed()
+		_sync_canvas_bounds()
 		if _canvas != null:
 			_canvas.queue_redraw()
 
@@ -48,6 +49,11 @@ enum SkinRenderMode {
 @export_range(0, 4, 1) var lod_frame_skip: int = 0
 
 @export_group("Pixel Outline & Relight")
+@export var outline_enabled: bool = true:
+	set(v):
+		outline_enabled = v
+		_sync_shader()
+
 @export_range(0.0, 1.0, 0.05) var selout_lit_mix: float = 0.46:
 	set(v):
 		selout_lit_mix = v
@@ -58,9 +64,19 @@ enum SkinRenderMode {
 		relight_key_amt = v
 		_sync_shader()
 
+@export_range(0.0, 0.5, 0.02) var relight_front_amt: float = 0.12:
+	set(v):
+		relight_front_amt = v
+		_sync_shader()
+
 @export_range(0.0, 0.7, 0.02) var relight_rim_amt: float = 0.30:
 	set(v):
 		relight_rim_amt = v
+		_sync_shader()
+
+@export_range(0.0, 0.5, 0.02) var relight_shade_amt: float = 0.18:
+	set(v):
+		relight_shade_amt = v
 		_sync_shader()
 
 @export var onion_skin_enabled: bool = false:
@@ -84,6 +100,10 @@ var _has_stable_head: bool = false
 var _demo_torso_cfg: PFSkinPartConfig = null
 var _demo_weapon_atlas: PFSkinPartConfig = null
 var _demo_full_frame: ImageTexture = null
+var _live_override_tex: Texture2D = null
+var _live_override_origin: Vector2 = Vector2.ZERO
+var _eff_canvas_size: Vector2i = Vector2i(56, 64)
+var _eff_origin_px: Vector2 = Vector2(28.0, 56.0)
 
 var _flash_amount: float = 0.0
 var _flash_color: Color = Color("#fff5db")
@@ -181,6 +201,66 @@ func set_dissolve(
 
 func get_dissolve() -> float:
 	return _dissolve_amount
+
+
+## Подмена кадра цельным художественным пиксель-арт спрайтом (сохраняет освещение, телеграф, вспышки и растворение!).
+func set_override_frame(tex: Texture2D, origin_px: Vector2 = Vector2(-1.0, -1.0)) -> void:
+	_live_override_tex = tex
+	if tex != null:
+		var fsz: Vector2 = tex.get_size()
+		_live_override_origin = origin_px if origin_px.x >= 0.0 else Vector2(fsz.x * 0.5, fsz.y)
+	else:
+		_live_override_origin = Vector2.ZERO
+	_sync_canvas_bounds()
+	if _canvas != null:
+		_canvas.queue_redraw()
+
+
+func clear_override_frame() -> void:
+	_live_override_tex = null
+	_live_override_origin = Vector2.ZERO
+	_sync_canvas_bounds()
+	if _canvas != null:
+		_canvas.queue_redraw()
+
+
+func get_active_override_frame_texture() -> Texture2D:
+	if _live_override_tex != null and render_mode == SkinRenderMode.FULL_FRAME_OVERRIDE:
+		return _live_override_tex
+	var sk: PFPixelSkeleton2D = get_skeleton()
+	if sk != null and sk.current_pose != null and sk.current_pose.override_frame_tex != null:
+		return sk.current_pose.override_frame_tex
+	return null
+
+
+func get_active_override_frame_origin() -> Vector2:
+	if _live_override_tex != null and render_mode == SkinRenderMode.FULL_FRAME_OVERRIDE:
+		return _live_override_origin
+	var t: Texture2D = get_active_override_frame_texture()
+	if t != null:
+		var fsz: Vector2 = t.get_size()
+		return Vector2(fsz.x * 0.5, fsz.y)
+	return Vector2.ZERO
+
+
+func _sync_canvas_bounds() -> void:
+	if profile == null:
+		return
+	var target_sz: Vector2i = profile.canvas_size
+	var target_orig: Vector2 = profile.origin_px
+	if _live_override_tex != null and render_mode == SkinRenderMode.FULL_FRAME_OVERRIDE:
+		var fsz: Vector2 = _live_override_tex.get_size()
+		var half_w: float = maxf(_live_override_origin.x, fsz.x - _live_override_origin.x)
+		var sym_w: int = maxi(profile.canvas_size.x, int(ceilf(half_w)) * 2 + 4)
+		var sym_h: int = maxi(profile.canvas_size.y, int(ceilf(fsz.y)) + 6)
+		target_sz = Vector2i(sym_w, sym_h)
+		target_orig = Vector2(float(sym_w) * 0.5, maxf(profile.origin_px.y, _live_override_origin.y + 2.0))
+	_eff_canvas_size = target_sz
+	_eff_origin_px = target_orig
+	if _viewport != null and _viewport.size != target_sz:
+		_viewport.size = target_sz
+	if _out_sprite != null:
+		_out_sprite.offset = -target_orig
 
 
 ## Лёгкий снимок силуэта скелета в мировых координатах БЕЗ GPU->CPU readback (для PFAfterimageEmitter2D).
@@ -307,10 +387,7 @@ func _apply_profile() -> void:
 	_ensure_demo_parts_if_needed()
 	if _skeleton != null:
 		_skeleton.profile = profile
-	if _viewport != null:
-		_viewport.size = profile.canvas_size
-	if _out_sprite != null:
-		_out_sprite.offset = -profile.origin_px
+	_sync_canvas_bounds()
 	_sync_shader()
 	if _canvas != null:
 		_canvas.queue_redraw()
@@ -331,9 +408,12 @@ func _sync_shader() -> void:
 	if _mat == null or profile == null:
 		return
 	_mat.set_shader_parameter("outline_color", profile.outline_color)
+	_mat.set_shader_parameter("outline_enabled", 1.0 if outline_enabled else 0.0)
 	_mat.set_shader_parameter("selout_lit_mix", selout_lit_mix)
 	_mat.set_shader_parameter("relight_key_amt", relight_key_amt)
+	_mat.set_shader_parameter("relight_front_amt", relight_front_amt)
 	_mat.set_shader_parameter("relight_rim_amt", relight_rim_amt)
+	_mat.set_shader_parameter("relight_shade_amt", relight_shade_amt)
 	_mat.set_shader_parameter("flash_amount", _flash_amount)
 	_mat.set_shader_parameter("flash_color", _flash_color)
 	_mat.set_shader_parameter("telegraph_amount", _telegraph_amount)
@@ -646,13 +726,17 @@ class _PFSkinCanvas extends Node2D:
 		var p: PFPixelPose = sk.current_pose if sk.current_pose != null else PFPixelPose.new()
 		var j: Dictionary = sk.joints
 
-		# РЕЖИМ 4: FULL FRAME OVERRIDE (цельный художественный кадр из позы или профиля!)
+		# РЕЖИМ 4: FULL FRAME OVERRIDE (живой покадровый спрайт или цельный кадр из позы/профиля!)
+		if owner_skin.render_mode == PFPixelSkin2D.SkinRenderMode.FULL_FRAME_OVERRIDE and owner_skin._live_override_tex != null:
+			var dst_live: Vector2 = PFGrid.snap_vec2(owner_skin._eff_origin_px - owner_skin._live_override_origin)
+			draw_texture(owner_skin._live_override_tex, dst_live)
+			return
 		var full_tex: Texture2D = p.override_frame_tex
 		if full_tex == null and owner_skin.render_mode == PFPixelSkin2D.SkinRenderMode.FULL_FRAME_OVERRIDE:
 			full_tex = prof.full_frame_fallback_tex if prof.full_frame_fallback_tex != null else owner_skin._demo_full_frame
 		if full_tex != null:
 			var fsz: Vector2 = full_tex.get_size()
-			var dst_pos: Vector2 = PFGrid.snap_vec2(Vector2(prof.origin_px.x - fsz.x * 0.5, prof.origin_px.y - fsz.y - 1.0) + p.override_frame_offset)
+			var dst_pos: Vector2 = PFGrid.snap_vec2(Vector2(owner_skin._eff_origin_px.x - fsz.x * 0.5, owner_skin._eff_origin_px.y - fsz.y - 1.0) + p.override_frame_offset)
 			draw_texture(full_tex, dst_pos)
 			return
 

@@ -33,6 +33,7 @@ var max_hp: int = 3
 var hp: int = 3
 var bounds_min_x: float = 22.0
 var bounds_max_x: float = 696.0
+var use_art_sprites: bool = true
 
 # AI/QA override controls
 var input_override_active: bool = false
@@ -67,11 +68,18 @@ var _attack_cd: float = 0.0
 var _weapon_trail_t: float = 0.0
 var _invuln_t: float = 0.0
 var _was_on_floor: bool = true
+var _art_sheet: Dictionary = {}
+var _art_anim: StringName = &"idle"
+var _art_time: float = 0.0
+var _art_oneshot_left: float = 0.0
+var _was_moving_fast: bool = false
 
 
 func _ready() -> void:
 	PFGrid.apply_nearest(self)
+	_art_sheet = OrigSheetLoader.load_sheet("res://game/assets/orig/anim/mira/mira.json")
 	_build_rig()
+	set_use_art_sprites(use_art_sprites)
 
 
 func _build_rig() -> void:
@@ -231,6 +239,11 @@ func configure_room(terrain_cb: Callable, min_x: float, max_x: float, spawn_x: f
 		anim_controller.set_motion_state(Vector2.ZERO, true, facing_left, false, false)
 		anim_controller.notify_teleport()
 		anim_controller.step_pipeline(0.016)
+	_art_anim = &"idle"
+	_art_time = 0.0
+	_art_oneshot_left = 0.0
+	_was_moving_fast = false
+	_sync_art_frame(0.0)
 	if dust_vfx != null:
 		dust_vfx.clear_particles()
 	if dash_afterimage != null:
@@ -245,6 +258,104 @@ func set_look_target_provider(cb: Callable) -> void:
 	_look_target_provider = cb
 
 
+func set_use_art_sprites(enabled: bool) -> void:
+	use_art_sprites = enabled and not _art_sheet.is_empty()
+	if skin == null:
+		return
+	if use_art_sprites:
+		skin.render_mode = PFPixelSkin2D.SkinRenderMode.FULL_FRAME_OVERRIDE
+		skin.outline_enabled = false
+		skin.relight_key_amt = 0.05
+		skin.relight_front_amt = 0.03
+		skin.relight_rim_amt = 0.14
+		skin.relight_shade_amt = 0.0
+		_sync_art_frame(0.0)
+	else:
+		skin.render_mode = PFPixelSkin2D.SkinRenderMode.PROCEDURAL_GEOMETRY
+		skin.outline_enabled = true
+		skin.relight_key_amt = 0.25
+		skin.relight_front_amt = 0.12
+		skin.relight_rim_amt = 0.34
+		skin.relight_shade_amt = 0.18
+		skin.clear_override_frame()
+
+
+func _play_art_oneshot(anim_name: StringName) -> void:
+	if not use_art_sprites or _art_sheet.is_empty():
+		return
+	var info: Dictionary = OrigSheetLoader.get_frame_tex_and_origin(_art_sheet, anim_name, 0)
+	if info.is_empty():
+		return
+	_art_anim = anim_name
+	_art_time = 0.0
+	var fps: float = maxf(1.0, float(info.get("fps", 16.0)))
+	var cnt: int = maxi(1, int(info.get("count", 1)))
+	_art_oneshot_left = float(cnt) / fps
+	_apply_art_frame_now()
+
+
+func _sync_art_frame(dt: float) -> void:
+	if not use_art_sprites or _art_sheet.is_empty() or skin == null:
+		return
+	if _art_oneshot_left > 0.0:
+		_art_oneshot_left = maxf(0.0, _art_oneshot_left - dt)
+		_art_time += dt
+		_apply_art_frame_now()
+		return
+
+	var desired: StringName = &"idle"
+	var speed_mult: float = 1.0
+	if _dash_t > 0.0:
+		desired = &"dash"
+	elif not on_floor:
+		desired = &"jump" if velocity.y < -18.0 else &"fall"
+	elif crouching:
+		desired = &"land_hard"
+	elif absf(velocity.x) > 10.0:
+		desired = &"run"
+		speed_mult = clampf(absf(velocity.x) / RUN_SPEED, 0.58, 1.15)
+	elif _was_moving_fast:
+		_was_moving_fast = false
+		_play_art_oneshot(&"run_stop")
+		return
+
+	if absf(velocity.x) > 54.0 and on_floor:
+		_was_moving_fast = true
+	elif absf(velocity.x) < 6.0 and desired == &"idle":
+		_was_moving_fast = false
+
+	if desired != _art_anim:
+		_art_anim = desired
+		_art_time = 0.0
+	else:
+		_art_time += dt * speed_mult
+	_apply_art_frame_now()
+
+
+func _apply_art_frame_now() -> void:
+	if skin == null or _art_sheet.is_empty():
+		return
+	var meta: Dictionary = _art_sheet["meta"] as Dictionary
+	var anims: Dictionary = meta.get("animations", {}) as Dictionary
+	var a_key: String = String(_art_anim)
+	if not anims.has(a_key):
+		a_key = "idle"
+	var a: Dictionary = anims.get(a_key, {}) as Dictionary
+	var fps: float = maxf(1.0, float(a.get("fps", 8.0)))
+	var cnt: int = maxi(1, int(a.get("frames", 1)))
+	var loop_b: bool = bool(a.get("loop", true))
+	var fi: int = int(floorf(_art_time * fps))
+	if crouching and a_key == "land_hard":
+		fi = mini(2, cnt - 1)
+	elif loop_b:
+		fi = fi % cnt
+	else:
+		fi = clampi(fi, 0, cnt - 1)
+	var info: Dictionary = OrigSheetLoader.get_frame_tex_and_origin(_art_sheet, StringName(a_key), fi)
+	if not info.is_empty():
+		skin.set_override_frame(info["texture"] as Texture2D, info["origin"] as Vector2)
+
+
 func trigger_attack() -> void:
 	if _attack_cd > 0.0:
 		return
@@ -253,11 +364,13 @@ func trigger_attack() -> void:
 	if weapon_trail != null:
 		weapon_trail.set_emitting(true)
 	swing_sound_requested.emit()
+	_play_art_oneshot(&"attack" if on_floor else &"attack_air")
 	if anim_controller != null:
 		anim_controller.trigger_action_upper("strike", 0.03)
 
 
 func trigger_interaction() -> void:
+	_play_art_oneshot(&"interact")
 	if anim_controller != null:
 		anim_controller.trigger_action_upper("interaction", 0.05)
 
@@ -271,6 +384,7 @@ func trigger_dash() -> void:
 	velocity.x = dir * DASH_SPEED
 	velocity.y = 0.0
 	dash_sound_requested.emit()
+	_play_art_oneshot(&"dash")
 	_spawn_dust(global_position + Vector2(-dir * 4.0, -2.0), 7, -dir)
 	if dash_afterimage != null:
 		dash_afterimage.set_emitting(true)
@@ -425,7 +539,7 @@ func _process(delta: float) -> void:
 	var next_y: float = global_position.y + velocity.y * dt
 
 	if on_floor:
-		if ground_y < 9000.0 and absf(ground_y - global_position.y) <= 12.5:
+		if ground_y < 9000.0 and absf(ground_y - global_position.y) <= 17.5:
 			next_y = PFGrid.damp_float(global_position.y, ground_y, 28.0, dt)
 			if absf(next_y - ground_y) < 0.5:
 				next_y = ground_y
@@ -441,6 +555,7 @@ func _process(delta: float) -> void:
 			if not _was_on_floor and velocity.y > 75.0:
 				step_sound_requested.emit(velocity.y > 200.0)
 				_spawn_dust(Vector2(next_x, ground_y), 6, 0.0)
+				_play_art_oneshot(&"land_hard" if velocity.y > 210.0 else &"land")
 				if proc_rig != null:
 					proc_rig.trigger_land(clampf(velocity.y / 260.0, 0.45, 1.3))
 			velocity.y = 0.0
@@ -470,6 +585,7 @@ func _process(delta: float) -> void:
 
 	if anim_controller != null:
 		anim_controller.set_motion_state(velocity, on_floor, facing_left, crouching, _dash_t > 0.0)
+	_sync_art_frame(dt)
 
 	# 4. Синхронизация шлейфа камертона и afterimage рывка
 	if dash_afterimage != null:

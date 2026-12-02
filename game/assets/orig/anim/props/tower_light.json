@@ -1,0 +1,36 @@
+{
+  "name": "tower_light",
+  "frame_size": [
+    8,
+    8
+  ],
+  "origin": [
+    4,
+    8
+  ],
+  "facing": "right",
+  "animations": {
+    "on": {
+      "file": "tower_light_on.png",
+      "frames": 8,
+      "fps": 8,
+      "loop": true
+    },
+    "fade": {
+      "file": "tower_light_fade.png",
+      "frames": 10,
+      "fps": 8,
+      "loop": false,
+      "events": {
+        "0": "bell_silence"
+      }
+    },
+    "off": {
+      "file": "tower_light_off.png",
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    }
+  },
+  "note": "огонь башни вдали; fade — сюжетное угасание (c1_pier), затем off"
+}

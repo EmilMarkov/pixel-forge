@@ -1,0 +1,21 @@
+{
+  "name": "puddle",
+  "frame_size": [
+    32,
+    6
+  ],
+  "origin": [
+    16,
+    6
+  ],
+  "facing": "right",
+  "animations": {
+    "loop": {
+      "file": "puddle_loop.png",
+      "frames": 8,
+      "fps": 8,
+      "loop": true
+    }
+  },
+  "note": "лужа на полу (под дождём/капелью); ставить в back-слой поверх тайла пола, origin = низ-центр на уровне пола + 1..2 px вниз (offset [0,2])"
+}

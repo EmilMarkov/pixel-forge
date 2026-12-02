@@ -1,6 +1,6 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3 uid="uid://bf5ak5cf5rcf3"]
 
-[ext_resource type="Script" path="res://game/scripts/hybrid_animation_lab.gd" id="1"]
+[ext_resource type="Script" uid="uid://crm0iu5tgtdk8" path="res://game/scripts/hybrid_animation_lab.gd" id="1"]
 
-[node name="HybridAnimationLab" type="Node2D"]
+[node name="HybridAnimationLab" type="Node2D" unique_id=1319976098]
 script = ExtResource("1")

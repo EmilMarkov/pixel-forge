@@ -1,0 +1,26 @@
+{
+  "name": "bronze_platform",
+  "frame_size": [
+    48,
+    16
+  ],
+  "origin": [
+    24,
+    0
+  ],
+  "facing": "right",
+  "animations": {
+    "off": {
+      "file": "bronze_platform_off.png",
+      "frames": 1,
+      "fps": 1,
+      "loop": false
+    },
+    "on": {
+      "file": "bronze_platform_on.png",
+      "frames": 8,
+      "fps": 10,
+      "loop": true
+    }
+  }
+}

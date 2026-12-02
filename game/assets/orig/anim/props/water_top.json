@@ -1,0 +1,21 @@
+{
+  "name": "water_top",
+  "frame_size": [
+    16,
+    16
+  ],
+  "origin": [
+    8,
+    16
+  ],
+  "facing": "right",
+  "animations": {
+    "loop": {
+      "file": "water_top_loop.png",
+      "frames": 16,
+      "fps": 10,
+      "loop": true
+    }
+  },
+  "note": "тайл '~' целиком (клетка 16x16), тайлится по горизонтали; поверхность ~4 px ниже верха клетки. Бесшовность рассчитана на стартовый кадр клетки (cx*3 + cy) % frames и общий fps с water_body"
+}

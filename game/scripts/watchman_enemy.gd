@@ -11,9 +11,9 @@ signal swing_sound_requested()
 
 enum State { PATROL, WINDUP, SWING, RECOVER, STAGGER, DEFEATED }
 
-const PATROL_MIN_X := 248.0
-const PATROL_MAX_X := 424.0
-const PATROL_SPEED := 36.0
+var patrol_min_x: float = 316.0
+var patrol_max_x: float = 442.0
+const PATROL_SPEED := 34.0
 const DETECT_RANGE := 132.0
 const ATTACK_RANGE := 52.0
 
@@ -22,6 +22,7 @@ var hp: int = 3
 var max_hp: int = 3
 var facing_left: bool = true
 var velocity_x: float = 0.0
+var use_art_sprites: bool = true
 
 var anim_controller: PFAnimationController2D = null
 var skeleton: PFPixelSkeleton2D = null
@@ -40,11 +41,16 @@ var _target_node: Node2D = null
 var _state_t: float = 0.0
 var _patrol_dir: float = -1.0
 var _hit_emitted: bool = false
+var _art_sheet: Dictionary = {}
+var _art_anim: StringName = &"idle"
+var _art_time: float = 0.0
 
 
 func _ready() -> void:
 	PFGrid.apply_nearest(self)
+	_art_sheet = OrigSheetLoader.load_sheet("res://game/assets/orig/anim/enemies/watchman.json")
 	_build_rig()
+	set_use_art_sprites(use_art_sprites)
 
 
 func _build_rig() -> void:
@@ -147,9 +153,11 @@ func _build_rig() -> void:
 	weapon_trail.bind_skeleton_joint(skeleton, "item_tip")
 
 
-func setup(terrain_cb: Callable, target: Node2D, spawn_x: float) -> void:
+func setup(terrain_cb: Callable, target: Node2D, spawn_x: float, min_x: float = 316.0, max_x: float = 442.0) -> void:
 	_terrain_sampler = terrain_cb
 	_target_node = target
+	patrol_min_x = min_x
+	patrol_max_x = max_x
 	hp = max_hp
 	state = State.PATROL
 	facing_left = true
@@ -172,6 +180,69 @@ func setup(terrain_cb: Callable, target: Node2D, spawn_x: float) -> void:
 		anim_controller.set_motion_state(Vector2.ZERO, true, true, false, false)
 		anim_controller.notify_teleport()
 		anim_controller.step_pipeline(0.016)
+	_art_anim = &"idle"
+	_art_time = 0.0
+	_sync_art_frame(0.0)
+
+
+func set_use_art_sprites(enabled: bool) -> void:
+	use_art_sprites = enabled and not _art_sheet.is_empty()
+	if skin == null:
+		return
+	if use_art_sprites:
+		skin.render_mode = PFPixelSkin2D.SkinRenderMode.FULL_FRAME_OVERRIDE
+		skin.outline_enabled = false
+		skin.relight_key_amt = 0.05
+		skin.relight_front_amt = 0.03
+		skin.relight_rim_amt = 0.14
+		skin.relight_shade_amt = 0.0
+		_sync_art_frame(0.0)
+	else:
+		skin.render_mode = PFPixelSkin2D.SkinRenderMode.PROCEDURAL_GEOMETRY
+		skin.outline_enabled = true
+		skin.relight_key_amt = 0.22
+		skin.relight_front_amt = 0.12
+		skin.relight_rim_amt = 0.30
+		skin.relight_shade_amt = 0.18
+		skin.clear_override_frame()
+
+
+func _sync_art_frame(dt: float) -> void:
+	if not use_art_sprites or _art_sheet.is_empty() or skin == null:
+		return
+	var desired: StringName = &"idle"
+	match state:
+		State.PATROL:
+			desired = &"walk" if absf(velocity_x) > 4.0 else &"idle"
+		State.WINDUP:
+			desired = &"windup"
+		State.SWING:
+			desired = &"attack"
+		State.RECOVER:
+			desired = &"recover"
+		State.STAGGER:
+			desired = &"block"
+		State.DEFEATED:
+			desired = &"death"
+	if desired != _art_anim:
+		_art_anim = desired
+		_art_time = 0.0
+	else:
+		_art_time += dt
+	var meta: Dictionary = _art_sheet["meta"] as Dictionary
+	var anims: Dictionary = meta.get("animations", {}) as Dictionary
+	var a_key: String = String(_art_anim)
+	if not anims.has(a_key):
+		a_key = "idle"
+	var a: Dictionary = anims.get(a_key, {}) as Dictionary
+	var fps: float = maxf(1.0, float(a.get("fps", 8.0)))
+	var cnt: int = maxi(1, int(a.get("frames", 1)))
+	var loop_b: bool = bool(a.get("loop", true))
+	var fi: int = int(floorf(_art_time * fps))
+	fi = (fi % cnt) if loop_b else clampi(fi, 0, cnt - 1)
+	var info: Dictionary = OrigSheetLoader.get_frame_tex_and_origin(_art_sheet, StringName(a_key), fi)
+	if not info.is_empty():
+		skin.set_override_frame(info["texture"] as Texture2D, info["origin"] as Vector2)
 
 
 func _sample_y(wx: float) -> float:
@@ -271,9 +342,9 @@ func _process(delta: float) -> void:
 				var chase_dir: float = -1.0 if facing_left else 1.0
 				velocity_x = move_toward(velocity_x, chase_dir * (PATROL_SPEED * 1.28), 220.0 * dt)
 			else:
-				if global_position.x <= PATROL_MIN_X:
+				if global_position.x <= patrol_min_x:
 					_patrol_dir = 1.0
-				elif global_position.x >= PATROL_MAX_X:
+				elif global_position.x >= patrol_max_x:
 					_patrol_dir = -1.0
 				facing_left = _patrol_dir < 0.0
 				velocity_x = move_toward(velocity_x, _patrol_dir * PATROL_SPEED, 180.0 * dt)
@@ -330,12 +401,13 @@ func _process(delta: float) -> void:
 		State.DEFEATED:
 			velocity_x = move_toward(velocity_x, 0.0, 220.0 * dt)
 
-	var nx: float = clampf(global_position.x + velocity_x * dt, PATROL_MIN_X - 18.0, PATROL_MAX_X + 20.0)
+	var nx: float = clampf(global_position.x + velocity_x * dt, patrol_min_x - 8.0, patrol_max_x + 8.0)
 	var gy: float = _sample_y(nx)
 	global_position = Vector2(nx, gy)
 
 	if anim_controller != null:
 		anim_controller.set_motion_state(Vector2(velocity_x, 0.0), true, facing_left, false, false)
+	_sync_art_frame(dt)
 
 	if drop_shadow != null and dissolve_ctrl != null:
 		drop_shadow.modulate.a = clampf(1.0 - dissolve_ctrl.dissolve_amount, 0.0, 1.0)
