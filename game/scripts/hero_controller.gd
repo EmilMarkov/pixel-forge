@@ -102,6 +102,7 @@ var _attack_cd: float = 0.0
 var _active_attack_instance_id: int = 0
 var _last_attack_logical_segment: Dictionary = {}
 var _last_attack_visual_segment: Dictionary = {}
+var _last_attack_event_info: Dictionary = {}
 var _weapon_trail_t: float = 0.0
 var _invuln_t: float = 0.0
 var _was_on_floor: bool = true
@@ -323,32 +324,45 @@ func set_use_art_sprites(enabled: bool) -> void:
 	)
 
 
-func trigger_attack() -> int:
-	if _attack_cd > 0.0:
+func trigger_attack(force_replace: bool = false) -> int:
+	if not force_replace and _attack_cd > 0.0:
+		return 0
+	if anim_controller == null:
+		return 0
+	var clip_nm: String = "strike" if on_floor else "strike_air"
+	var new_id: int = anim_controller.play_oneshot(clip_nm, "upper", 0.03, 1.0, "suppress_pending")
+	if new_id <= 0:
 		return 0
 	_attack_cd = 0.34
 	_weapon_trail_t = 0.24
 	if weapon_trail != null:
 		weapon_trail.set_emitting(true)
 	swing_sound_requested.emit()
-	if anim_controller != null:
-		# Минимальная интеграция под Combat Framework (v4.2):
-		# запуск через публичный API, получение instance_id, временное ограничение процедурных поправок!
-		anim_controller.set_procedural_override(1.0, 0.35, 0.85)
-		_active_attack_instance_id = anim_controller.play_oneshot("strike" if on_floor else "strike_air", "upper", 0.03, 1.0, "suppress_pending")
-		return _active_attack_instance_id
-	return 0
+	# Минимальная интеграция под Combat Framework / GAS (v4.2.1):
+	# привязываем процедурный оверрайд к конкретному instance_id, чтобы очистка старой атаки не затронула новую!
+	_active_attack_instance_id = new_id
+	anim_controller.set_procedural_override(1.0, 0.35, 0.85, new_id)
+	return _active_attack_instance_id
 
 
 func cancel_attack(reason: String = "cancelled") -> void:
 	if _active_attack_instance_id <= 0 or anim_controller == null:
 		return
-	anim_controller.interrupt_layer("upper", reason, 0.02, "suppress_pending")
-	anim_controller.clear_procedural_override()
+	var old_id: int = _active_attack_instance_id
 	_active_attack_instance_id = 0
+	anim_controller.interrupt_layer("upper", reason, 0.02, "suppress_pending")
+	anim_controller.clear_procedural_override(old_id)
 	_weapon_trail_t = 0.0
 	if weapon_trail != null:
 		weapon_trail.set_emitting(false)
+
+
+func get_active_attack_instance_id() -> int:
+	return _active_attack_instance_id
+
+
+func is_attacking() -> bool:
+	return _active_attack_instance_id > 0
 
 
 func can_cancel_attack() -> bool:
@@ -428,17 +442,19 @@ func _on_step_confirmed(_foot_idx: int, world_pos: Vector2, heavy: bool) -> void
 
 
 func _on_controller_clip_finished(layer_name: String, _clip_name: String, instance_id: int) -> void:
-	if layer_name == "upper" and instance_id == _active_attack_instance_id:
-		_active_attack_instance_id = 0
+	if layer_name == "upper" and instance_id > 0:
 		if anim_controller != null:
-			anim_controller.clear_procedural_override()
+			anim_controller.clear_procedural_override(instance_id)
+		if instance_id == _active_attack_instance_id:
+			_active_attack_instance_id = 0
 
 
 func _on_controller_clip_interrupted(layer_name: String, _clip_name: String, instance_id: int, _reason: String) -> void:
-	if layer_name == "upper" and instance_id == _active_attack_instance_id:
-		_active_attack_instance_id = 0
+	if layer_name == "upper" and instance_id > 0:
 		if anim_controller != null:
-			anim_controller.clear_procedural_override()
+			anim_controller.clear_procedural_override(instance_id)
+		if instance_id == _active_attack_instance_id:
+			_active_attack_instance_id = 0
 
 
 func _on_controller_anim_event(ev_info: Dictionary) -> void:
@@ -460,15 +476,15 @@ func _on_controller_anim_event(ev_info: Dictionary) -> void:
 	elif ev == "heavy_land" and on_floor:
 		_on_step_confirmed(0, global_position, true)
 	elif ev == "strike_hit":
-		# Игнорируем отменённый экземпляр атаки, если он был прерван!
-		if _active_attack_instance_id > 0 and inst_id > 0 and inst_id != _active_attack_instance_id:
+		# Строгая фильтрация v4.2.1: игнорируем любые события отменённого или постороннего экземпляра!
+		if _active_attack_instance_id <= 0 or inst_id != _active_attack_instance_id:
 			return
 		var dir: float = -1.0 if facing_left else 1.0
-		# Осознанное разделение источников геометрии (Раздел 13):
-		# LOGICAL — предсказуемый хитбокс (не зависит от Angle Atlas), VISUAL — вспышка/частицы строго на нарисованном камертоне!
+		_last_attack_event_info = ev_info.duplicate(true)
+		# Осознанное разделение источников геометрии (LOGICAL — хитбокс, VISUAL — вспышка/искры на нарисованном камертоне!)
 		_last_attack_logical_segment = anim_controller.get_weapon_segment_world(PFAnimationController2D.GeometrySource.LOGICAL) if anim_controller != null else {}
 		_last_attack_visual_segment = anim_controller.get_weapon_segment_world(PFAnimationController2D.GeometrySource.VISUAL) if anim_controller != null else {}
-		var tip_visual: Vector2 = _last_attack_visual_segment.get("tip", get_weapon_tip_world(true)) as Vector2
+		var tip_visual: Vector2 = ev_info.get("event_socket_world_visual", _last_attack_visual_segment.get("tip", get_weapon_tip_world(true))) as Vector2
 		var hit_p: Vector2 = global_position + Vector2(dir * 24.0, -22.0)
 		strike_impact.emit(hit_p, dir, 36.0)
 		_spawn_dust(tip_visual, 4, dir)

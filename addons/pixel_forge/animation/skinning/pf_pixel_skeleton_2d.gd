@@ -406,6 +406,14 @@ func solve_fk_pass(pose: PFPixelPose = null) -> void:
 	_fill_fk_dict(current_pose, 0.0, fk_joints)
 
 
+## Read-only вспомогательное вычисление FK-суставов для event-time семплирования БЕЗ изменения состояния скелета/IK!
+func compute_fk_joints_into(pose: PFPixelPose, out_d: Dictionary) -> void:
+	_ensure_profile()
+	if pose == null:
+		return
+	_fill_fk_dict(pose, _pelvis_adapt_smooth, out_d)
+
+
 func _fill_fk_dict(p: PFPixelPose, pelvis_adapt_y: float, out_d: Dictionary) -> void:
 	var orig: Vector2 = profile.origin_px
 	var ground_y: float = orig.y - 2.0

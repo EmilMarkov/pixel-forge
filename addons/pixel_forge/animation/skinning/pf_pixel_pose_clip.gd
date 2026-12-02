@@ -570,7 +570,7 @@ static func infer_relevant_socket(event_name: String, category: String = "") -> 
 	return ""
 
 
-func collect_event_entries(prev_t01: float, curr_t01: float, wrapped: bool) -> Array[Dictionary]:
+func collect_event_entries(prev_t01: float, curr_t01: float, wrapped: bool, include_start: bool = false) -> Array[Dictionary]:
 	var fired: Array[Dictionary] = []
 	for ei in events.size():
 		var ev: Dictionary = events[ei]
@@ -578,7 +578,17 @@ func collect_event_entries(prev_t01: float, curr_t01: float, wrapped: bool) -> A
 		var nm: String = String(ev.get("name", ""))
 		if nm == "":
 			continue
-		var hit: bool = (et > prev_t01 and et <= curr_t01) if not wrapped else (et > prev_t01 or et <= curr_t01)
+		var hit: bool = false
+		if not wrapped:
+			if include_start:
+				hit = (et >= prev_t01 - 0.000001 and et <= curr_t01 + 0.000001)
+			else:
+				hit = (et > prev_t01 + 0.000001 and et <= curr_t01 + 0.000001)
+		else:
+			if include_start:
+				hit = (et >= prev_t01 - 0.000001 or et <= curr_t01 + 0.000001)
+			else:
+				hit = (et > prev_t01 + 0.000001 or et <= curr_t01 + 0.000001)
 		if hit:
 			var cat: String = String(ev.get("category", ""))
 			if cat == "" or cat == "gameplay":

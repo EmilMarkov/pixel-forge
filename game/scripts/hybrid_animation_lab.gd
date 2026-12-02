@@ -1987,6 +1987,577 @@ func _run_lab_qa() -> void:
 		]
 	)
 
+	# ------------------------------------------------------------------ T36: ГРУППА A — EVENT CANCELLATION INSIDE ACTIVE BATCH, POLICIES & REENTRANCY (v4.2.1 Разделы 2, 3)
+	_apply_lab_preset(LabPreset.HYBRID_PARTS)
+	hero.global_position = Vector2(72.0, 224.0)
+	hero.facing_left = false
+	hero.on_floor = true
+	var ac36: PFAnimationController2D = hero.anim_controller
+	ac36.auto_locomotion_enabled = false
+	ac36.distance_sync_locomotion = false
+	ac36.manual_step_mode = true
+
+	var cl_multi := PFPixelPoseClip.new()
+	cl_multi.clip_name = "_qa_multi_ev"
+	cl_multi.duration = 0.40
+	cl_multi.loop = false
+	cl_multi.add_keyframe(0.0, PFPixelPose.preset_idle(0.0))
+	cl_multi.add_keyframe(1.0, PFPixelPose.preset_idle(0.5))
+	cl_multi.add_event(0.20, "strike_hit", "gameplay", "item_tip")
+	cl_multi.add_event(0.40, "vfx_slash", "vfx", "item_tip")
+	cl_multi.add_event(0.60, "damage", "gameplay", "item_tip")
+	hero.animator.register_pose_clip(cl_multi)
+	hero.animator.reset_event_diagnostics()
+
+	# A1) Отмена suppress_pending из обработчика 1-го события внутри активного batch + рекурсивный flush_pending_events!
+	var a1_box: Dictionary = {"inst": 0, "evs": [], "fin": [], "int": []}
+	var a1_ev_cb := func(info: Dictionary) -> void:
+		if int(info.get("playback_instance_id", 0)) != int(a1_box["inst"]):
+			return
+		var evn: String = String(info.get("event", ""))
+		(a1_box["evs"] as Array).append(evn)
+		if evn == "strike_hit":
+			ac36.interrupt_layer("upper", "cancel_in_batch", 0.02, "suppress_pending")
+			# Пытаемся спровоцировать рекурсивный повторный вход в flush!
+			hero.animator.flush_pending_events()
+			# Повторная отмена не должна слать двойной терминальный сигнал!
+			ac36.interrupt_layer("upper", "cancel_again", 0.02, "suppress_pending")
+	var a1_fin_cb := func(_ln: String, _cn: String, iid: int) -> void:
+		if iid == int(a1_box["inst"]):
+			(a1_box["fin"] as Array).append(iid)
+	var a1_int_cb := func(_ln: String, _cn: String, iid: int, rsn: String) -> void:
+		if iid == int(a1_box["inst"]):
+			(a1_box["int"] as Array).append({"id": iid, "reason": rsn})
+	ac36.animation_event.connect(a1_ev_cb)
+	ac36.clip_finished.connect(a1_fin_cb)
+	ac36.clip_interrupted.connect(a1_int_cb)
+	a1_box["inst"] = ac36.play_oneshot("_qa_multi_ev", "upper", 0.0, 1.0, "suppress_pending")
+	ac36.step_pipeline(0.45)  # Все 3 события + finished попадают в один batch!
+	var a1_state: Dictionary = ac36.get_playback_instance_state(int(a1_box["inst"]))
+	var a1_reent_blocked: int = hero.animator.diag_reentrant_flush_blocked
+	ac36.animation_event.disconnect(a1_ev_cb)
+	ac36.clip_finished.disconnect(a1_fin_cb)
+	ac36.clip_interrupted.disconnect(a1_int_cb)
+	var a1_evs: Array = a1_box["evs"] as Array
+	var a1_fin: Array = a1_box["fin"] as Array
+	var a1_int: Array = a1_box["int"] as Array
+	var a1_ok: bool = (
+		a1_evs.size() == 1 and String(a1_evs[0]) == "strike_hit"
+		and a1_fin.is_empty() and a1_int.size() == 1
+		and String(a1_state.get("state_name", "")) == "CANCELLED"
+		and not bool(a1_state.get("is_completed", true))
+		and bool(a1_state.get("is_cancelled", false))
+		and a1_reent_blocked >= 1
+	)
+
+	# A2) Политика flush_gameplay_only внутри активного batch (gameplay проходит, vfx и finished подавляются, 0 событий во время fade-out!)
+	var a2_box: Dictionary = {"inst": 0, "evs": [], "fin": []}
+	var a2_ev_cb := func(info: Dictionary) -> void:
+		if int(info.get("playback_instance_id", 0)) != int(a2_box["inst"]):
+			return
+		var evn: String = String(info.get("event", ""))
+		(a2_box["evs"] as Array).append(evn)
+		if evn == "strike_hit":
+			ac36.interrupt_layer("upper", "cancel_gp", 0.12, "flush_gameplay_only")
+	var a2_fin_cb := func(_ln: String, _cn: String, iid: int) -> void:
+		if iid == int(a2_box["inst"]):
+			(a2_box["fin"] as Array).append(iid)
+	ac36.animation_event.connect(a2_ev_cb)
+	ac36.clip_finished.connect(a2_fin_cb)
+	a2_box["inst"] = ac36.play_oneshot("_qa_multi_ev", "upper", 0.0, 1.0, "flush_gameplay_only")
+	ac36.step_pipeline(0.45)
+	for _fade2 in 8:
+		ac36.step_pipeline(0.02)
+	ac36.animation_event.disconnect(a2_ev_cb)
+	ac36.clip_finished.disconnect(a2_fin_cb)
+	var a2_ok: bool = ((a2_box["evs"] as Array) == ["strike_hit", "damage"] and (a2_box["fin"] as Array).is_empty())
+
+	# A3) Политика flush_all + замена экземпляра из обработчика события (новый экземпляр стартует чисто и НЕ теряет события!)
+	var a3_box: Dictionary = {"old_id": 0, "new_id": 0, "evs_old": [], "evs_new": [], "old_fin": 0}
+	var a3_cb := func(info: Dictionary) -> void:
+		var iid: int = int(info.get("playback_instance_id", 0))
+		var evn: String = String(info.get("event", ""))
+		if iid == int(a3_box["old_id"]):
+			(a3_box["evs_old"] as Array).append(evn)
+			if evn == "strike_hit" and int(a3_box["new_id"]) == 0:
+				a3_box["new_id"] = ac36.play_oneshot("_qa_multi_ev", "upper", 0.02, 1.0, "suppress_pending")
+		elif iid == int(a3_box["new_id"]) and int(a3_box["new_id"]) > 0:
+			(a3_box["evs_new"] as Array).append(evn)
+	var a3_fin_cb := func(_ln: String, _cn: String, iid: int) -> void:
+		if iid == int(a3_box["old_id"]):
+			a3_box["old_fin"] = int(a3_box["old_fin"]) + 1
+	ac36.animation_event.connect(a3_cb)
+	ac36.clip_finished.connect(a3_fin_cb)
+	a3_box["old_id"] = ac36.play_oneshot("_qa_multi_ev", "upper", 0.0, 1.0, "flush_all")
+	ac36.step_pipeline(0.45)
+	# Теперь продвигаем новый экземпляр a3_new_id — его события не потеряны!
+	ac36.step_pipeline(0.45)
+	ac36.animation_event.disconnect(a3_cb)
+	ac36.clip_finished.disconnect(a3_fin_cb)
+	var a3_old_id: int = int(a3_box["old_id"])
+	var a3_new_id: int = int(a3_box["new_id"])
+	var a3_old_st: Dictionary = ac36.get_playback_instance_state(a3_old_id)
+	var a3_new_st: Dictionary = ac36.get_playback_instance_state(a3_new_id)
+	var a3_ok: bool = (
+		(a3_box["evs_old"] as Array).size() == 3 and int(a3_box["old_fin"]) == 0 and String(a3_old_st.get("state_name", "")) == "INTERRUPTED"
+		and a3_new_id > a3_old_id and (a3_box["evs_new"] as Array).size() == 3 and String(a3_new_st.get("state_name", "")) == "COMPLETED"
+	)
+	_qa_check(
+		a1_ok and a2_ok and a3_ok,
+		"T36 (Group A): Active-batch cancel (suppress=%s reent=%d), flush_gameplay_only=%s, flush_all+replace=%s" % [
+			str(a1_ok), a1_reent_blocked, str(a2_ok), str(a3_ok)
+		]
+	)
+
+	# ------------------------------------------------------------------ T37: ГРУППА B — EVENT TIMING, 0.0/1.0 BOUNDARIES & EVENT-TIME vs FINAL-POSE GEOMETRY (v4.2.1 Разделы 4, 14)
+	# B1) Границы 0.0 и 1.0 + ровно 3 цикла за один тик dt = 0.75s + dt = 0.0 (0 событий!)
+	var cl_bound := PFPixelPoseClip.new()
+	cl_bound.clip_name = "_qa_bound_loop"
+	cl_bound.duration = 0.25
+	cl_bound.loop = true
+	cl_bound.add_keyframe(0.0, PFPixelPose.preset_idle(0.0))
+	cl_bound.add_keyframe(1.0, PFPixelPose.preset_idle(0.0))
+	cl_bound.add_event(0.0, "step_zero", "contact", "active_contact_n")
+	cl_bound.add_event(0.5, "step_mid", "contact", "active_contact_n")
+	cl_bound.add_event(1.0, "step_end", "contact", "active_contact_n")
+	hero.animator.register_pose_clip(cl_bound)
+	var b1_evs: Array[Dictionary] = []
+	var b1_cb := func(info: Dictionary) -> void:
+		if String(info.get("clip", "")) == "_qa_bound_loop":
+			b1_evs.append(info)
+	ac36.animation_event.connect(b1_cb)
+	ac36.play_loop("_qa_bound_loop", "base", 0.0, 1.0)
+	ac36.step_pipeline(0.0)  # Нулевое dt -> 0 событий!
+	var b1_zero_dt_cnt: int = b1_evs.size()
+	ac36.step_pipeline(0.75)  # Ровно 3 полных цикла -> 3*3 = 9 событий!
+	ac36.animation_event.disconnect(b1_cb)
+	var b1_counts: Dictionary = {"step_zero": 0, "step_mid": 0, "step_end": 0}
+	var b1_cycles: Dictionary = {}
+	for bev in b1_evs:
+		var bn: String = String(bev.get("event", ""))
+		b1_counts[bn] = int(b1_counts.get(bn, 0)) + 1
+		b1_cycles[int(bev.get("cycle_index", -1))] = true
+	var b1_ok: bool = (
+		b1_zero_dt_cnt == 0 and b1_evs.size() == 9
+		and int(b1_counts["step_zero"]) == 3 and int(b1_counts["step_mid"]) == 3 and int(b1_counts["step_end"]) == 3
+		and b1_cycles.has(0) and b1_cycles.has(1) and b1_cycles.has(2)
+	)
+
+	# B2) FULL_SPRITE: событие на кадре 1 (strike_hit), а тик завершается на кадре >= 3 -> event_socket_world_visual == кадр 1!
+	ac36.set_display_mode(PFAnimationController2D.DisplayMode.FULL_SPRITE)
+	ac36.play_loop("idle", "base", 0.0, 1.0)
+	hero.global_position = Vector2(72.0, 224.0)
+	ac36.notify_teleport()
+	var b2_box: Dictionary = {"ev": {}}
+	var b2_cb := func(info: Dictionary) -> void:
+		if String(info.get("event", "")) == "strike_hit":
+			b2_box["ev"] = info
+	ac36.animation_event.connect(b2_cb)
+	ac36.play_oneshot("strike", "upper", 0.0, 1.0, "suppress_pending")
+	ac36.step_pipeline(0.28)
+	ac36.animation_event.disconnect(b2_cb)
+	var b2_ev: Dictionary = b2_box["ev"] as Dictionary
+	var exp_f1_world: Vector2 = hero.global_position + Vector2(25.0, -43.5)
+	var b2_ev_vis: Vector2 = b2_ev.get("event_socket_world_visual", Vector2.ZERO) as Vector2
+	var b2_fin_vis: Vector2 = b2_ev.get("final_socket_world_visual", Vector2.ZERO) as Vector2
+	var b2_f1_err: float = b2_ev_vis.distance_to(exp_f1_world)
+	var b2_sep_fin: float = b2_ev_vis.distance_to(b2_fin_vis)
+	var b2_ok: bool = (
+		not b2_ev.is_empty() and int(b2_ev.get("event_frame", -1)) == 1
+		and int(b2_ev.get("final_frame", -1)) > 1
+		and b2_f1_err <= 0.5 and b2_sep_fin > 5.0
+		and String(b2_ev.get("event_geometry_source", "")) == "sampled"
+		and bool(b2_ev.get("event_geometry_valid", false))
+	)
+
+	# B3) HYBRID_PARTS: read-only event-time geometry (оружие на t=0.25 под 45°, а конец тика t=1.0 под 135° — 0 мутации атласа!)
+	ac36.set_display_mode(PFAnimationController2D.DisplayMode.HYBRID_PARTS)
+	var cl_swing := PFPixelPoseClip.new()
+	cl_swing.clip_name = "_qa_swing_ev"
+	cl_swing.duration = 0.40
+	cl_swing.loop = false
+	var p_sw0: PFPixelPose = PFPixelPose.preset_idle(0.0)
+	p_sw0.item_angle_deg = -45.0
+	var p_sw1: PFPixelPose = PFPixelPose.preset_idle(0.0)
+	p_sw1.item_angle_deg = 45.0
+	var p_sw2: PFPixelPose = PFPixelPose.preset_idle(0.0)
+	p_sw2.item_angle_deg = 135.0
+	cl_swing.add_keyframe(0.0, p_sw0)
+	cl_swing.add_keyframe(0.25, p_sw1)
+	cl_swing.add_keyframe(1.0, p_sw2)
+	cl_swing.add_event(0.25, "strike_hit", "gameplay", "item_tip")
+	hero.animator.register_pose_clip(cl_swing)
+	var b3_box: Dictionary = {"ev": {}}
+	var b3_cb := func(info: Dictionary) -> void:
+		if String(info.get("clip", "")) == "_qa_swing_ev" and String(info.get("event", "")) == "strike_hit":
+			b3_box["ev"] = info
+	ac36.animation_event.connect(b3_cb)
+	ac36.play_oneshot("_qa_swing_ev", "upper", 0.0, 1.0, "suppress_pending")
+	ac36.step_pipeline(0.40)
+	ac36.animation_event.disconnect(b3_cb)
+	var b3_ev: Dictionary = b3_box["ev"] as Dictionary
+	var b3_ev_log: Vector2 = b3_ev.get("event_socket_world_logical", Vector2.ZERO) as Vector2
+	var b3_fin_log: Vector2 = b3_ev.get("final_socket_world_logical", Vector2.ZERO) as Vector2
+	var b3_ev_vis: Vector2 = b3_ev.get("event_socket_world_visual", Vector2.ZERO) as Vector2
+	var b3_fin_vis: Vector2 = b3_ev.get("final_socket_world_visual", Vector2.ZERO) as Vector2
+	var b3_w_idx_fin: int = int(hero.skin.diag_selected_atlas_indices.get("weapon", -1))
+	var w_cfg37: PFSkinPartConfig = hero.skin.resolve_part_config("weapon")
+	var b3_fin_ang: float = float(w_cfg37.angle_entries[b3_w_idx_fin].get("angle_deg", -999.0)) if (w_cfg37 != null and b3_w_idx_fin >= 0) else -999.0
+	# B4) Безопасный Scrubbing без побочных событий
+	var b4_box: Dictionary = {"cnt": 0}
+	var b4_cb := func(_info: Dictionary) -> void: b4_box["cnt"] = int(b4_box["cnt"]) + 1
+	ac36.animation_event.connect(b4_cb)
+	ac36.play_oneshot("_qa_swing_ev", "upper", 0.0, 1.0, "suppress_pending")
+	ac36.set_layer_phase("upper", 0.5, false)
+	hero.animator.scrub_pose_layer("upper", 0.25)
+	hero.animator.flush_pending_events()
+	ac36.animation_event.disconnect(b4_cb)
+	var b4_scrub_evs: int = int(b4_box["cnt"])
+	var b3_ok: bool = (
+		not b3_ev.is_empty()
+		and b3_ev_log.distance_to(b3_fin_log) > 5.0
+		and b3_ev_vis.distance_to(b3_fin_vis) > 5.0
+		and String(b3_ev.get("event_geometry_source", "")) == "sampled"
+		and bool(b3_ev.get("event_geometry_valid", false))
+		and absf(b3_fin_ang - 135.0) < 1.0
+		and b4_scrub_evs == 0
+	)
+	_qa_check(
+		b1_ok and b2_ok and b3_ok,
+		"T37 (Group B): Boundaries 0/1 & 3x loops (%s, n=%d), FULL_SPRITE f1_err=%.2fpx sep=%.1fpx, HYBRID sampled sep=%.1fpx fin_ang=%.0f° scrub=%d" % [
+			str(b1_ok), b1_evs.size(), b2_f1_err, b2_sep_fin, b3_ev_vis.distance_to(b3_fin_vis), b3_fin_ang, b4_scrub_evs
+		]
+	)
+
+	# ------------------------------------------------------------------ T38: ГРУППА C — FINAL ANIMATION SNAPSHOT CONSISTENCY, STABILITY & IMMUTABILITY (v4.2.1 Раздел 5)
+	ac36.set_display_mode(PFAnimationController2D.DisplayMode.FULL_SPRITE)
+	var run_id38: int = ac36.play_loop("run", "base", 0.0, 1.0)
+	var stk_id38: int = ac36.play_oneshot("strike", "upper", 0.0, 1.0, "suppress_pending")
+	ac36.step_pipeline(0.08)
+	var snap_fs: Dictionary = ac36.get_final_animation_snapshot()
+	var fs_loco: Dictionary = snap_fs.get("locomotion", {}) as Dictionary
+	var fs_va: Dictionary = snap_fs.get("visual_authority", {}) as Dictionary
+	var fs_layers: Dictionary = snap_fs.get("layers", {}) as Dictionary
+	var c1_ok: bool = (
+		String(fs_loco.get("clip_id", "")) == "run" and int(fs_loco.get("playback_instance_id", 0)) == run_id38
+		and String(fs_va.get("clip_id", "")) == "strike" and int(fs_va.get("playback_instance_id", 0)) == stk_id38
+		and String(fs_va.get("layer", "")) == "upper" and bool(fs_va.get("has_single_art_frame", false))
+		and String(snap_fs.get("clip_id", "")) == "strike" and int(snap_fs.get("playback_instance_id", 0)) == stk_id38
+		and fs_layers.has("base") and fs_layers.has("upper")
+	)
+	# Hybrid Mode: нет единственного цельного кадра, раздельные logical/visual joints & sockets!
+	ac36.set_display_mode(PFAnimationController2D.DisplayMode.HYBRID_PARTS)
+	ac36.play_loop("walk", "base", 0.0, 1.0)
+	ac36.interrupt_layer("upper", "clear_for_hybrid", 0.0)
+	ac36.step_pipeline(0.016)
+	var snap_hyb: Dictionary = ac36.get_final_animation_snapshot()
+	var hyb_va: Dictionary = snap_hyb.get("visual_authority", {}) as Dictionary
+	var c2_ok: bool = (
+		not bool(hyb_va.get("has_single_art_frame", true))
+		and String(hyb_va.get("mode", "")) == "layered_hybrid"
+		and not (snap_hyb.get("visual_joints", {}) as Dictionary).is_empty()
+		and not (snap_hyb.get("visual_sockets", {}) as Dictionary).is_empty()
+	)
+	# Стабильность при замене клипа прямо внутри обработчика события + защита от внешней мутации!
+	var c3_box: Dictionary = {"snap": {}}
+	var c3_cb := func(info: Dictionary) -> void:
+		if String(info.get("event", "")) == "strike_hit" and (c3_box["snap"] as Dictionary).is_empty():
+			ac36.play_loop("idle", "base", 0.0, 1.0)  # Меняем живой базовый клип!
+			c3_box["snap"] = ac36.get_final_animation_snapshot()
+	ac36.animation_event.connect(c3_cb)
+	ac36.play_loop("run", "base", 0.0, 1.0)
+	ac36.play_oneshot("_qa_multi_ev", "upper", 0.0, 1.0, "suppress_pending")
+	ac36.step_pipeline(0.15)
+	ac36.animation_event.disconnect(c3_cb)
+	var c3_snap_inside: Dictionary = c3_box["snap"] as Dictionary
+	var c3_live_base: String = ac36.get_active_clip_name("base")
+	var c3_snap_base: String = String((c3_snap_inside.get("locomotion", {}) as Dictionary).get("clip_id", ""))
+	# Проверяем иммутабельность: мутируем копию и перечитываем снимок
+	var mut_copy: Dictionary = ac36.get_final_animation_snapshot()
+	(mut_copy["locomotion"] as Dictionary)["clip_id"] = "CORRUPTED"
+	(mut_copy["logical_sockets"] as Dictionary)["item_tip"] = Vector2(9999.0, 9999.0)
+	var fresh_copy: Dictionary = ac36.get_final_animation_snapshot()
+	var c3_ok: bool = (
+		c3_live_base == "idle" and c3_snap_base == "run"
+		and String((fresh_copy["locomotion"] as Dictionary)["clip_id"]) == "run"
+		and ((fresh_copy["logical_sockets"] as Dictionary)["item_tip"] as Vector2).x < 9000.0
+	)
+	_qa_check(
+		c1_ok and c2_ok and c3_ok,
+		"T38 (Group C): Final Snapshot consistent (FULL_SPRITE=%s, HYBRID=%s, frozen_across_handler+immutable=%s)" % [
+			str(c1_ok), str(c2_ok), str(c3_ok)
+		]
+	)
+
+	# ------------------------------------------------------------------ T39: ГРУППА D — LONG-RUN MEMORY STABILITY (ЭКВИВАЛЕНТ > 1 ЧАСА ИГРЫ, v4.2.1 Раздел 6)
+	ac36.set_display_mode(PFAnimationController2D.DisplayMode.HYBRID_PARTS)
+	ac36.interrupt_layer("upper", "clear", 0.0)
+	hero.animator.reset_event_diagnostics()
+	var walk_cl39: PFPixelPoseClip = hero.animator.get_pose_clip("walk")
+	var walk_dur39: float = walk_cl39.duration if walk_cl39 != null else 0.72
+	var walk_ev_per_cyc: int = walk_cl39.events.size() if walk_cl39 != null else 2
+	var d_box: Dictionary = {"cnt": 0}
+	var d_cb := func(info: Dictionary) -> void:
+		if String(info.get("clip", "")) == "walk":
+			d_box["cnt"] = int(d_box["cnt"]) + 1
+	ac36.animation_event.connect(d_cb)
+	ac36.play_clip("walk", "base", 0.0, false, true)
+	# 4500 полных циклов walk (~54+ минуты) + 1200 циклов run (~12 минут) = > 65 минут непрерывного геймплея!
+	for _c39 in 900:
+		# По 5 циклов за ускоренный тик -> 4500 циклов всего!
+		hero.animator.evaluate_pose_into(walk_dur39 * 5.0, hero.skeleton.current_pose, true)
+	ac36.animation_event.disconnect(d_cb)
+	var long_ev_cnt: int = int(d_box["cnt"])
+	# Дополнительно 240 циклов run (ускоренно) и 320 oneshot-экземпляров для проверки вытеснения истории экземпляров!
+	var run_cl39: PFPixelPoseClip = hero.animator.get_pose_clip("run")
+	var run_dur39: float = run_cl39.duration if run_cl39 != null else 0.52
+	ac36.play_loop("run", "base", 0.0, 1.0)
+	for _r39 in 240:
+		hero.animator.evaluate_pose_into(run_dur39 * 5.0, hero.skeleton.current_pose, true)
+	var first_oneshot_id: int = 0
+	for _o39 in 320:
+		var oid: int = ac36.play_oneshot("_qa_multi_ev", "upper", 0.0, 1.0, "suppress_pending")
+		if first_oneshot_id == 0:
+			first_oneshot_id = oid
+		hero.animator.evaluate_pose_into(0.45, hero.skeleton.current_pose, true)
+	var mem_diag: Dictionary = ac36.get_event_memory_diagnostics()
+	var evicted_st: Dictionary = ac36.get_playback_instance_state(first_oneshot_id)
+	var expected_long_evs: int = 4500 * walk_ev_per_cyc
+	print("[LAB METRIC] Long-Run Memory (65+ min eq: 4500 walk + 1200 run + 320 oneshots): ev=%d/%d dedup=%d peak_dedup=%d retained_inst=%d" % [
+		long_ev_cnt, expected_long_evs, int(mem_diag["dedup_key_count"]), int(mem_diag["peak_dedup_key_count"]), int(mem_diag["retained_instance_count"])
+	])
+	_qa_check(
+		long_ev_cnt == expected_long_evs
+		and int(mem_diag["dedup_key_count"]) <= 12
+		and int(mem_diag["peak_dedup_key_count"]) <= 36
+		and int(mem_diag["retained_instance_count"]) <= hero.animator.max_instance_history + 4
+		and String(evicted_st.get("state_name", "")) == "EVICTED" and not bool(evicted_st.get("is_completed", true)),
+		"T39 (Group D): 65+ min stress bounded (events=%d/%d, dedup=%d/peak=%d, instances=%d, evicted=%s)" % [
+			long_ev_cnt, expected_long_evs, int(mem_diag["dedup_key_count"]), int(mem_diag["peak_dedup_key_count"]),
+			int(mem_diag["retained_instance_count"]), String(evicted_st.get("state_name", ""))
+		]
+	)
+
+	# ------------------------------------------------------------------ T40: ГРУППА E — PUBLIC API ATOMICITY, STRICT ONESHOT/LOOP, STOP/FADE, OVERRIDE OWNERSHIP & FIXED TICK (v4.2.1 Разделы 7–13)
+	ac36.play_loop("walk", "base", 0.0, 1.25)
+	var st_before_err: String = ac36.current_loco_state
+	var id_before_err: int = ac36.get_playback_state("base")["instance_id"]
+	var spd_before_err: float = float(ac36.get_playback_state("base")["speed_scale"])
+	var err_box40: Dictionary = {"sc": 0}
+	var e_sc_cb := func(_a: String, _b: String) -> void: err_box40["sc"] = int(err_box40["sc"]) + 1
+	ac36.state_changed.connect(e_sc_cb)
+	var fail_clip: int = ac36.play_clip("__nonexistent__", "base")
+	var fail_layer: int = ac36.play_clip("idle", "__no_layer__")
+	var fail_xfade: int = ac36.crossfade_clip("__nonexistent__", "base", 0.1)
+	var fail_oneshot_on_loop: int = ac36.play_oneshot("walk", "upper", 0.0, 2.5)
+	var err_one_msg: String = ac36.last_play_error
+	var fail_loop_on_oneshot: int = ac36.play_loop("strike", "base", 0.0, 2.5)
+	var err_loop_msg: String = ac36.last_play_error
+	ac36.state_changed.disconnect(e_sc_cb)
+	var err_state_sig: int = int(err_box40["sc"])
+	var e1_atomic_ok: bool = (
+		fail_clip == 0 and fail_layer == 0 and fail_xfade == 0
+		and fail_oneshot_on_loop == 0 and err_one_msg.begins_with("incompatible_mode")
+		and fail_loop_on_oneshot == 0 and err_loop_msg.begins_with("incompatible_mode")
+		and err_state_sig == 0
+		and ac36.current_loco_state == st_before_err
+		and int(ac36.get_playback_state("base")["instance_id"]) == id_before_err
+		and absf(float(ac36.get_playback_state("base")["speed_scale"]) - spd_before_err) < 0.001
+	)
+
+	# Поэкземплярное переопределение allow_mode_override = true БЕЗ мутации PFPixelPoseClip.loop!
+	var ov_one_id: int = ac36.play_oneshot("walk", "upper", 0.0, 1.0, "suppress_pending", true)
+	ac36.step_pipeline(1.0)
+	var ov_one_st: Dictionary = ac36.get_playback_instance_state(ov_one_id)
+	var walk_still_loop: bool = hero.animator.get_pose_clip("walk").loop
+	var ov_loop_id: int = ac36.play_loop("strike", "upper", 0.0, 1.0, true)
+	ac36.step_pipeline(1.2)
+	var ov_loop_cyc: int = int(ac36.get_playback_state("upper")["cycle_index"])
+	var strike_still_oneshot: bool = not hero.animator.get_pose_clip("strike").loop
+	ac36.stop_layer("upper", 0.0)
+	var e2_override_mode_ok: bool = (
+		ov_one_id > 0 and String(ov_one_st.get("state_name", "")) == "COMPLETED" and walk_still_loop
+		and ov_loop_id > 0 and ov_loop_cyc >= 1 and strike_still_oneshot
+	)
+
+	# Разделение Stop, Interrupt и визуального Fade-out (0 новых игровых событий при fade_sec = 0.0, 0.01, 0.05, 0.1, 0.5!)
+	var stop_box40: Dictionary = {"leaked": 0}
+	var stop_cb := func(info: Dictionary) -> void:
+		if String(info.get("clip", "")) == "_qa_multi_ev":
+			stop_box40["leaked"] = int(stop_box40["leaked"]) + 1
+	ac36.animation_event.connect(stop_cb)
+	var stop_states_ok: bool = true
+	for fsec in [0.0, 0.01, 0.05, 0.10, 0.50]:
+		var sid: int = ac36.play_oneshot("_qa_multi_ev", "upper", 0.0, 1.0, "suppress_pending")
+		ac36.step_pipeline(0.02)  # До первого события на t=0.20 (0.08s)
+		ac36.stop_layer("upper", fsec, "suppress_pending")
+		var sst: Dictionary = ac36.get_playback_instance_state(sid)
+		if String(sst.get("state_name", "")) != "STOPPED" or ac36.is_clip_finished("upper", sid):
+			stop_states_ok = false
+		for _fs in 10:
+			ac36.step_pipeline(0.06)
+	ac36.animation_event.disconnect(stop_cb)
+	var stop_leaked_evs: int = int(stop_box40["leaked"])
+	var unk_st: Dictionary = ac36.get_playback_instance_state(999999)
+	var e3_stop_ok: bool = stop_states_ok and stop_leaked_evs == 0 and String(unk_st.get("state_name", "")) == "UNKNOWN" and not ac36.is_clip_finished("upper", 999999)
+
+	# Владение процедурными переопределениями + Interaction Target + Fixed Tick manual_step_mode!
+	ac36.clear_procedural_override()
+	ac36.set_procedural_override(1.0, 0.2, 0.4, "ability_A")
+	ac36.set_procedural_override(1.0, 0.8, 0.9, "ability_B")
+	var wrong_clear: bool = ac36.clear_procedural_override("ability_A")
+	var still_b: bool = String(ac36.get_procedural_override_owner()) == "ability_B"
+	var right_clear: bool = ac36.clear_procedural_override("ability_B")
+	var cleared_none: bool = ac36.get_procedural_override_owner() == null
+	ac36.set_interaction_target(Vector2(150.0, 200.0), true)
+	var it_on: bool = ac36.has_interaction_target()
+	ac36.clear_interaction_target()
+	var it_off: bool = not ac36.has_interaction_target()
+	var pass_before_fixed: int = int(ac36.get_final_animation_snapshot()["pass_id"])
+	await _wait_frames(2)  # В manual_step_mode == true _process НЕ должен двигать pass_id!
+	var pass_after_wait: int = int(ac36.get_final_animation_snapshot()["pass_id"])
+	var ft_res: Dictionary = ac36.step_fixed_tick(1.0 / 60.0)
+	var e4_owner_fixed_ok: bool = (
+		not wrong_clear and still_b and right_clear and cleared_none
+		and it_on and it_off
+		and pass_after_wait == pass_before_fixed and int(ft_res["pass_id"]) == pass_before_fixed + 1
+	)
+	_qa_check(
+		e1_atomic_ok and e2_override_mode_ok and e3_stop_ok and e4_owner_fixed_ok,
+		"T40 (Group E): Atomic API=%s, strict+override modes=%s, stop+fade(0 leaked)=%s, owner+fixed_tick=%s" % [
+			str(e1_atomic_ok), str(e2_override_mode_ok), str(e3_stop_ok), str(e4_owner_fixed_ok)
+		]
+	)
+
+	# ------------------------------------------------------------------ T41: ГРУППА F — COMBAT LIFECYCLE INTEGRATION ON MIRA'S ATTACK (v4.2.1 Раздел 15)
+	ac36.set_display_mode(PFAnimationController2D.DisplayMode.HYBRID_PARTS)
+	hero.global_position = Vector2(72.0, 224.0)
+	hero.facing_left = false
+	hero.on_floor = true
+	hero._attack_cd = 0.0
+	hero._dash_cd = 0.0
+	hero._invuln_t = 0.0
+	hero._last_attack_event_info = {}
+	var f_hits: Array[int] = []
+	var f_hit_cb := func(_p: Vector2, _d: float, _r: float) -> void:
+		f_hits.append(hero.get_active_attack_instance_id())
+	hero.strike_impact.connect(f_hit_cb)
+	# F1) Замена атаки A на атаку B — прерывание A НЕ сбрасывает оверрайд B, удар B срабатывает ровно 1 раз!
+	var f_id1: int = hero.trigger_attack(true)
+	ac36.step_pipeline(0.02)
+	var f_id2: int = hero.trigger_attack(true)
+	var b_owns_override: bool = (ac36.get_procedural_override_owner() == f_id2)
+	for _f41 in 28:
+		ac36.step_pipeline(0.016)
+	var f1_ok: bool = (
+		f_id2 > f_id1 and b_owns_override and f_hits.size() == 1 and f_hits[0] == f_id2
+		and not hero.is_attacking() and ac36.get_procedural_override_owner() == null
+		and int(hero._last_attack_event_info.get("playback_instance_id", 0)) == f_id2
+	)
+	# F2) Отмена атаки рывком (trigger_dash) до окна попадания -> 0 попаданий!
+	f_hits.clear()
+	hero._attack_cd = 0.0
+	hero._dash_cd = 0.0
+	var f_id3: int = hero.trigger_attack(true)
+	ac36.step_pipeline(0.02)
+	hero.trigger_dash()
+	for _f41b in 24:
+		ac36.step_pipeline(0.016)
+	var f2_dash_ok: bool = f_id3 > 0 and f_hits.is_empty() and not hero.is_attacking() and ac36.get_procedural_override_owner() == null
+	# F3) Получение урона (take_damage) во время атаки -> отмена атаки и 0 попаданий!
+	f_hits.clear()
+	hero._attack_cd = 0.0
+	hero._dash_t = 0.0
+	hero._invuln_t = 0.0
+	hero.on_floor = true
+	var f_id4: int = hero.trigger_attack(true)
+	ac36.step_pipeline(0.02)
+	hero.take_damage(1, hero.global_position.x + 20.0)
+	for _f41c in 24:
+		ac36.step_pipeline(0.016)
+	var f3_hurt_ok: bool = f_id4 > 0 and f_hits.is_empty() and not hero.is_attacking()
+	hero.strike_impact.disconnect(f_hit_cb)
+	hero.hp = hero.max_hp
+	hero.on_floor = true
+	hero.velocity = Vector2.ZERO
+	_qa_check(
+		f1_ok and f2_dash_ok and f3_hurt_ok,
+		"T41 (Group F): Combat attack replace+override=%s, dash_cancel(0 hits)=%s, hurt_interrupt(0 hits)=%s" % [
+			str(f1_ok), str(f2_dash_ok), str(f3_hurt_ok)
+		]
+	)
+
+	# ------------------------------------------------------------------ T42: НЕЗАВИСИМОСТЬ СОБЫТИЙ ОТ ЧАСТОТЫ ОБНОВЛЕНИЯ (30/60/120/144/200 HZ + UNEVEN DT, v4.2.1 Раздел 17)
+	var ev_hz_list: Array[int] = [30, 60, 120, 144, 200]
+	var hz_signatures: Array[String] = []
+	var hz_final_phases: Array[float] = []
+	var hz_cancel_states: Array[String] = []
+	var hz_max_dedup: int = 0
+	for h_i in range(ev_hz_list.size() + 1):
+		ac36.interrupt_layer("upper", "reset", 0.0)
+		var rec_seq: Array[String] = []
+		var hz_cb := func(info: Dictionary) -> void:
+			rec_seq.append("%s:%d:%.2f" % [String(info["event"]), int(info["cycle_index"]), float(info["normalized_time"])])
+		ac36.animation_event.connect(hz_cb)
+		ac36.set_layer_speed("base", 1.0)
+		ac36.play_clip("walk", "base", 0.0, false, true)
+		var atk_hz_id: int = ac36.play_oneshot("_qa_multi_ev", "upper", 0.0, 1.0, "suppress_pending")
+		var t_tot: float = 0.0
+		var dur_hz: float = 1.60
+		var ui_h: int = 0
+		while t_tot < dur_hz - 0.00001:
+			var dth: float = (1.0 / float(ev_hz_list[h_i])) if h_i < ev_hz_list.size() else uneven_dts[ui_h % uneven_dts.size()]
+			dth = minf(dth, dur_hz - t_tot)
+			t_tot += dth
+			ui_h += 1
+			ac36.step_pipeline(dth)
+		var atk_end_st: String = String(ac36.get_playback_instance_state(atk_hz_id).get("state_name", ""))
+		hz_signatures.append(atk_end_st + "|" + ",".join(rec_seq))
+		hz_final_phases.append(ac36.get_current_phase("base"))
+		hz_max_dedup = maxi(hz_max_dedup, int(ac36.get_event_memory_diagnostics().get("dedup_key_count", 0)))
+		# Проверка идентичности отмены в момент t = 0.10s (между 1-м событием t=0.08s и 2-м t=0.16s!)
+		var c_seq: Array[String] = []
+		ac36.animation_event.disconnect(hz_cb)
+		var hz_cb2 := func(info: Dictionary) -> void:
+			if String(info.get("clip", "")) == "_qa_multi_ev":
+				c_seq.append(String(info["event"]))
+		ac36.animation_event.connect(hz_cb2)
+		var cid_h: int = ac36.play_oneshot("_qa_multi_ev", "upper", 0.0, 1.0, "suppress_pending")
+		var t_c2: float = 0.0
+		var cancelled_h: bool = false
+		ui_h = 0
+		while t_c2 < 0.45 - 0.00001:
+			var dth2: float = (1.0 / float(ev_hz_list[h_i])) if h_i < ev_hz_list.size() else uneven_dts[ui_h % uneven_dts.size()]
+			dth2 = minf(dth2, 0.45 - t_c2)
+			t_c2 += dth2
+			ui_h += 1
+			ac36.step_pipeline(dth2)
+			if not cancelled_h and t_c2 >= 0.10 - 0.0001:
+				ac36.interrupt_layer("upper", "cancel_at_010", 0.02, "suppress_pending")
+				cancelled_h = true
+		hz_cancel_states.append("%s:%s" % [String(ac36.get_playback_instance_state(cid_h).get("state_name", "")), ",".join(c_seq)])
+		ac36.animation_event.disconnect(hz_cb2)
+
+	var all_sigs_match: bool = true
+	var all_cancels_match: bool = true
+	var max_hz_phase_spread: float = 0.0
+	for k42 in range(1, hz_signatures.size()):
+		if hz_signatures[k42] != hz_signatures[0]:
+			all_sigs_match = false
+		if hz_cancel_states[k42] != hz_cancel_states[0]:
+			all_cancels_match = false
+		max_hz_phase_spread = maxf(max_hz_phase_spread, absf(hz_final_phases[k42] - hz_final_phases[0]))
+	ac36.manual_step_mode = false
+	ac36.distance_sync_locomotion = true
+	ac36.auto_locomotion_enabled = true
+	ac36.play_loop("idle", "base", 0.0, 1.0)
+	_qa_check(
+		all_sigs_match and all_cancels_match and max_hz_phase_spread < 0.02 and hz_max_dedup <= 12,
+		"T42: Multi-Hz events identical across 30/60/120/144/200Hz+uneven (seq=%s, cancel=%s [%s], ph_spread=%.4f, dedup=%d)" % [
+			str(all_sigs_match), str(all_cancels_match), hz_cancel_states[0], max_hz_phase_spread, hz_max_dedup
+		]
+	)
+
 	# ------------------------------------------------------------------ T15: ЧЕСТНЫЙ ПРОФИЛИРОВЩИК (1 ПЕРСОНАЖ + 10 ПЕРСОНАЖЕЙ ОДНОВРЕМЕННО!)
 	_apply_lab_preset(LabPreset.HYBRID_PARTS)
 	hero.anim_controller.reset_profiler()

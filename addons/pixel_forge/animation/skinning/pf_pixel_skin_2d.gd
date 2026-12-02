@@ -1203,7 +1203,109 @@ func get_socket_validity(socket_name: String) -> Dictionary:
 	}
 
 
+## Read-only семплирование визуального сокета по произвольному FK-словарю суставов (для event-time geometry v4.2.1).
+## ГАРАНТИЯ: НЕ изменяет _atlas_prev_idx, diag_atlas_switch_count, _rp_* и внутреннее состояние рендерера!
+func sample_visual_socket_readonly(
+	joints_d: Dictionary,
+	socket_name: String,
+	flip_h: bool,
+	origin_world: Vector2
+) -> Dictionary:
+	if profile == null or joints_d.is_empty() or socket_name == "":
+		return {"found": false}
+	var orig: Vector2 = profile.origin_px
+	var raw_up: Vector2 = joints_d.get("upper_pelvis", orig) as Vector2
+	var snap_d: Vector2 = (PFGrid.snap_vec2(raw_up) - raw_up) if temporal_stability_enabled else Vector2.ZERO
+	var to_w := func(cpos: Vector2) -> Vector2:
+		var rel: Vector2 = cpos - orig
+		if flip_h:
+			rel.x = -rel.x
+		return origin_world + rel
+
+	var check_slot := func(slot: String, anchor: Vector2, bone_deg: float, ctx: String) -> Dictionary:
+		var cfg: PFSkinPartConfig = resolve_part_config(slot)
+		if cfg == null or (cfg.texture == null and cfg.angle_entries.is_empty()):
+			return {}
+		var clamped_deg: float = clampf(bone_deg, cfg.min_angle_deg, cfg.max_angle_deg)
+		var atlas_idx: int = -1
+		var piv: Vector2 = cfg.pivot
+		var off: Vector2 = cfg.local_offset
+		var use_rot: bool = cfg.rotate_with_bone and bool(cfg.allowed_transforms.get("rotate", true))
+		var p_flip: bool = false
+		if not cfg.angle_entries.is_empty():
+			# Без гистерезиса и без записи в _atlas_prev_idx!
+			atlas_idx = cfg.select_angle_index(clamped_deg, -1, ctx)
+			if atlas_idx >= 0:
+				var ent: Dictionary = cfg.angle_entries[atlas_idx] as Dictionary
+				piv = ent.get("pivot", piv) as Vector2
+				off += ent.get("offset", Vector2.ZERO) as Vector2
+				p_flip = bool(ent.get("flip_h", false)) and cfg.allow_flip
+				use_rot = false
+		var part_sockets: Dictionary = cfg.get_resolved_sockets(atlas_idx)
+		if not part_sockets.has(socket_name):
+			return {}
+		var draw_pos: Vector2 = PFGrid.snap_vec2(anchor + off)
+		var rot_rad: float = 0.0
+		if use_rot:
+			var q_step: float = maxf(1.0, part_angle_quantize_deg) if temporal_stability_enabled else 0.1
+			rot_rad = deg_to_rad(-roundf(clamped_deg / q_step) * q_step)
+		var lpx: Vector2 = part_sockets[socket_name] as Vector2
+		var cpos: Vector2 = PFSkinPartConfig.transform_local_point_to_canvas(lpx, draw_pos, piv, rot_rad, p_flip, true)
+		var st_s: String = cfg.get_resolved_socket_status(socket_name, atlas_idx)
+		return {
+			"found": true,
+			"world_pos": to_w.call(cpos),
+			"exact_visual": st_s == "verified",
+			"status": st_s,
+			"source": "angle_atlas_part" if atlas_idx >= 0 else "sprite_part",
+			"slot": slot,
+			"atlas_idx": atlas_idx,
+		}
+
+	# 1. Оружие
+	if joints_d.has("item_anchor"):
+		var r_w: Dictionary = check_slot.call("weapon", (joints_d["item_anchor"] as Vector2) + snap_d, float(joints_d.get("item_angle_deg", 0.0)), "")
+		if not r_w.is_empty():
+			return r_w
+	# 2. Торс и голова
+	var lean_d: float = float(joints_d.get("lean_deg", 0.0))
+	var r_t: Dictionary = check_slot.call("torso", raw_up + snap_d, lean_d, "")
+	if not r_t.is_empty():
+		return r_t
+	# 3. Кастомные части в profile.part_configs
+	for custom_slot in profile.part_configs.keys():
+		var csn: String = String(custom_slot)
+		if csn in ["weapon", "torso"]:
+			continue
+		var ccfg: PFSkinPartConfig = resolve_part_config(csn)
+		if ccfg == null:
+			continue
+		var anch_j: String = String(ccfg.allowed_transforms.get("anchor_joint", "pelvis"))
+		var anch_pt: Vector2 = (joints_d.get(anch_j, raw_up) as Vector2) + snap_d
+		var r_c: Dictionary = check_slot.call(csn, anch_pt, lean_d, "")
+		if not r_c.is_empty():
+			return r_c
+	# 4. Контакты стоп в FK (приблизительная оценка без IK!)
+	for ck in ["active_contact_n", "sole_n", "heel_n", "toe_n", "active_contact_f", "sole_f", "heel_f", "toe_f"]:
+		if socket_name == ck:
+			var j_key: String = "active_pivot_n" if ck == "active_contact_n" else ("active_pivot_f" if ck == "active_contact_f" else ck)
+			if joints_d.has(j_key):
+				return {
+					"found": true,
+					"world_pos": to_w.call(PFGrid.snap_vec2(joints_d[j_key] as Vector2)),
+					"exact_visual": false,
+					"status": "approximate",
+					"source": "fk_sampled_contact",
+					"slot": "",
+					"atlas_idx": -1,
+				}
+	return {"found": false}
+
+
 func get_rendered_pose_snapshot() -> Dictionary:
+	var vis_joints_w: Dictionary = {}
+	for k in _rp_visual_joints_canvas.keys():
+		vis_joints_w[k] = canvas_to_world_rendered(_rp_visual_joints_canvas[k] as Vector2)
 	var vis_sockets_w: Dictionary = {}
 	for k in _rp_visual_sockets_canvas.keys():
 		vis_sockets_w[k] = canvas_to_world_rendered(_rp_visual_sockets_canvas[k] as Vector2)
@@ -1232,6 +1334,7 @@ func get_rendered_pose_snapshot() -> Dictionary:
 		"override_active": _rp_override_active,
 		"selected_textures": _rp_selected_textures.duplicate(),
 		"part_transforms": part_xforms,
+		"visual_joints_world": vis_joints_w,
 		"visual_sockets_world": vis_sockets_w,
 		"visual_contacts_world": vis_contacts_w,
 		"socket_validity": _rp_socket_validity.duplicate(true),
