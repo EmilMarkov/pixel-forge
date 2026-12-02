@@ -54,7 +54,7 @@
 
 ---
 
-## Этап 5 — Продакшн-инструменты, камера, мир и звук *(5A Реализовано, 5B Запланировано)*
+## Этап 5 — Продакшн-инструменты, камера, мир и звук *(Полностью реализовано в v3.4–4.0 — 29/29 модулей!)*
 
 | № | Модуль | Каталог | Ключевые ноды и пресеты | Статус |
 |---|--------|---------|-------------------------|--------|
@@ -62,8 +62,8 @@
 | Д5 | **Advanced Parallax** | `camera/` | `PFParallaxRig2D`, `PFParallaxLayer2D` (псевдоглубина `depth_factor`, воздушная перспектива, автодрейф, pixel-snap), `PFParallaxPreset` | **Активен (v3.4)** |
 | Д6 | **Dynamic Decals** | `effects/distortion/` | `PFDecalManager2D` (кольцевой пул следов, трещин, ожогов, рун, щепы), `PFFootprintEmitter2D` (связка с влажностью погоды), `PFDecalPreset` | **Активен (v3.4)** |
 | Д7 | **Destruction 2D** | `effects/particles/` | `PFDestructible2D` (нарезка реальной текстуры на физические осколки с отскоком и декалью), `PFDestructionPreset` | **Активен (v3.4)** |
+| Д8 | **Smart TileMap** | `environment/tilemap/` | `PFSmartTileDecorator` (автодетализация `TileMapLayer` и процедурного рельефа: мох, трещины, галька, заклёпки, потёки), `PFSmartTilePreset` | **Активен (v4.0)** |
 | Д9 | **Pixel Fluid Simulation** | `effects/distortion/` | `PFGridFluid2D` (2D Stable Fluids с вихрями, Bayer-квантованием и реакцией на персонажей), `PFFluidPreset` | **Активен (v3.4)** |
-| Д8 | **Smart TileMap** | `editor/` | `PFSmartTileDecorator` | Запланировано (5B) |
-| Д10 | **Pixel UI Engine** | `editor/` | `PFAnimatedButton`, `PFTypewriterLabel` | Запланировано (5B) |
-| Д11 | **Spatial Audio 2D** | `game_feel/` | `PFAcousticZone2D`, `PFOccludedAudio2D` | Запланировано (5B) |
-| Д12 | **Sprite Generator** | `editor/` | `PFSpriteMaskTool` | Запланировано (5B) |
+| Д10 | **Pixel UI Engine** | `ui/` | `PFAnimatedButton` (пружинные пиксельные кнопки), `PFTypewriterLabel` (печатная машинка + `WAVE`/`SHAKE`/`RESONANCE_SHIMMER`), `PFUiPanelTransition`, `PFUiPreset` | **Активен (v4.0)** |
+| Д11 | **Spatial Audio 2D** | `audio/` | `PFAcousticZone2D` (шина `PF_Spatial`: реверберация + low-pass), `PFOccludedAudio2D` (дистанция + окклюзия за стенами), `PFAudioPreset` | **Активен (v4.0)** |
+| Д12 | **Sprite Generator** | `tools/` | `PFSpriteMaskTool` (1px маски контура, hit-flash силуэты, emission, palette swap, цветовые вариации, дизер-паттерны, экспорт PNG), `PFSpriteGenPreset` | **Активен (v4.0)** |

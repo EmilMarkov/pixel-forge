@@ -32,6 +32,10 @@ const IMPLEMENTED_MODULE_PATHS := [
 	"res://addons/pixel_forge/effects/distortion/decals_module.gd",
 	"res://addons/pixel_forge/effects/particles/destruction_module.gd",
 	"res://addons/pixel_forge/effects/distortion/fluid_sim_module.gd",
+	"res://addons/pixel_forge/environment/tilemap/smart_tilemap_module.gd",
+	"res://addons/pixel_forge/ui/pixel_ui_module.gd",
+	"res://addons/pixel_forge/audio/spatial_audio_module.gd",
+	"res://addons/pixel_forge/tools/sprite_gen_module.gd",
 ]
 
 var modules: Array[PFSubPlugin] = []
@@ -56,13 +60,8 @@ func build_catalog() -> void:
 			modules.append(mod)
 			_by_id[mod.module_id] = mod
 
-	# 2. Запланированные модули Этапа 5B (отображаются в Studio Dock согласно ROADMAP.md)
-	var planned_specs: Array[Array] = [
-		["smart_tilemap", "Smart TileMap", "Environment", 5, "Автодетализация тайлов, вариации и декоративные элементы"],
-		["pixel_ui", "Pixel UI Engine", "UI", 5, "Анимированный пиксельный интерфейс, переходы и эффекты текста"],
-		["spatial_audio", "Spatial Audio 2D", "Audio", 5, "Эхо, приглушение за препятствиями и акустические зоны"],
-		["sprite_gen", "Sprite Generator", "Tools", 5, "Вспомогательные текстуры, маски и цветовые вариации"],
-	]
+	# Все 29 модулей Этапов 1–5 полностью реализованы и активны!
+	var planned_specs: Array[Array] = []
 	for spec in planned_specs:
 		var m := PFSubPlugin.new()
 		m.module_id = String(spec[0])

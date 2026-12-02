@@ -42,6 +42,12 @@ func _can_handle(object: Object) -> bool:
 		or object is PFDecalManager2D
 		or object is PFDestructible2D
 		or object is PFGridFluid2D
+		or object is PFSmartTileDecorator
+		or object is PFAnimatedButton
+		or object is PFTypewriterLabel
+		or object is PFAcousticZone2D
+		or object is PFOccludedAudio2D
+		or object is PFSpriteMaskTool
 	)
 
 
@@ -277,6 +283,42 @@ func _parse_begin(object: Object) -> void:
 			["Clear Fluid", fl.clear_fluid],
 			["Apply Fluid Preset", _apply_fluid_preset.bind(fl)],
 		])
+	elif object is PFSmartTileDecorator:
+		var td: PFSmartTileDecorator = object as PFSmartTileDecorator
+		_add_action_row([
+			["Rebuild Tile Details", td.rebuild_details],
+			["Apply Tile Preset", _apply_smart_tile_preset.bind(td)],
+		])
+	elif object is PFAnimatedButton:
+		var btn: PFAnimatedButton = object as PFAnimatedButton
+		_add_action_row([
+			["Apply Pixel UI Style", btn.apply_pixel_style],
+			["Apply UI Preset", _apply_ui_preset.bind(btn)],
+		])
+	elif object is PFTypewriterLabel:
+		var twl: PFTypewriterLabel = object as PFTypewriterLabel
+		_add_action_row([
+			["Preview Typewriter", twl.play_text.bind(twl.full_text, -1)],
+			["Skip to End", twl.skip_to_end],
+			["Apply UI Preset", _apply_ui_preset.bind(twl)],
+		])
+	elif object is PFAcousticZone2D:
+		var az: PFAcousticZone2D = object as PFAcousticZone2D
+		_add_action_row([
+			["Apply Acoustic Bus", az.apply_to_spatial_bus.bind(0.0)],
+			["Apply Audio Preset", _apply_audio_preset.bind(az)],
+		])
+	elif object is PFOccludedAudio2D:
+		var oa: PFOccludedAudio2D = object as PFOccludedAudio2D
+		_add_action_row([
+			["Evaluate Acoustics", oa.evaluate_acoustics.bind(Vector2(INF, INF))],
+		])
+	elif object is PFSpriteMaskTool:
+		var smt: PFSpriteMaskTool = object as PFSpriteMaskTool
+		_add_action_row([
+			["Rebuild Masks & Variant", smt.rebuild_all_masks],
+			["Apply Variant Preset", _apply_sprite_gen_preset.bind(smt)],
+		])
 
 
 func _cycle_sprite_debug(sp: PFNormalSprite2D) -> void:
@@ -484,6 +526,26 @@ func _test_fluid_swirl(fl: PFGridFluid2D) -> void:
 func _apply_fluid_preset(fl: PFGridFluid2D) -> void:
 	if is_instance_valid(fl) and fl.preset_name != "custom":
 		PFFluidPreset.builtin(fl.preset_name).apply_to(fl)
+
+
+func _apply_smart_tile_preset(td: PFSmartTileDecorator) -> void:
+	if is_instance_valid(td) and td.preset_name != "custom":
+		PFSmartTilePreset.builtin(td.preset_name).apply_to(td)
+
+
+func _apply_ui_preset(ctrl: Control) -> void:
+	if is_instance_valid(ctrl) and "preset_name" in ctrl and String(ctrl.get("preset_name")) != "custom":
+		PFUiPreset.builtin(String(ctrl.get("preset_name"))).apply_to(ctrl)
+
+
+func _apply_audio_preset(az: PFAcousticZone2D) -> void:
+	if is_instance_valid(az) and az.preset_name != "custom":
+		PFAudioPreset.builtin(az.preset_name).apply_to(az)
+
+
+func _apply_sprite_gen_preset(smt: PFSpriteMaskTool) -> void:
+	if is_instance_valid(smt) and smt.preset_name != "custom":
+		PFSpriteGenPreset.builtin(smt.preset_name).apply_to(smt)
 
 
 func _add_action_row(buttons: Array[Array]) -> void:

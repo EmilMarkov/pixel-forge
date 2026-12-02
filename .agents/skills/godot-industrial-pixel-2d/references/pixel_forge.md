@@ -1,6 +1,6 @@
-# Pixel Forge v3.4 (`addons/pixel_forge/`) — Справочник по экосистеме
+# Pixel Forge v4.0 (`addons/pixel_forge/`) — Полный справочник экосистемы (29/29)
 
-`res://addons/pixel_forge/` — чистый универсальный плагин для 2D пиксельных игр в Godot 4 (25 активных боевых модулей, Этапы 1–5A, без `demo/` внутри аддона).
+`res://addons/pixel_forge/` — чистый универсальный плагин для 2D пиксельных игр в Godot 4 (**все 29 из 29 активных боевых модулей**, Этапы 1–5 завершены, без `demo/` внутри аддона).
 Эталонный шоукейс: `res://game/scenes/main.tscn`; интерактивный стенд сравнения и отладки анимаций: `res://game/scenes/hybrid_animation_lab.tscn`.
 
 ---
@@ -63,6 +63,15 @@
 - **Dynamic Decals (`addons/pixel_forge/effects/distortion/`):** `PFDecalManager2D` (кольцевой пул следов ног, трещин, ожогов, щепы и рун со ступенчатым пиксельным затуханием) + `PFFootprintEmitter2D` (авто-отпечатки по шагам с учётом влажности `PFWeatherController2D`).
 - **Destruction 2D (`addons/pixel_forge/effects/particles/`):** `PFDestructible2D` (нарезка реальной текстуры пропса на физические пиксельные осколки с гравитацией, отскоком от рельефа `set_ground_sampler()`, трещинами при уроне и декалью обломков).
 - **Pixel Fluid Simulation (`addons/pixel_forge/effects/distortion/`):** `PFGridFluid2D` (2D Stable Fluids с проекцией несжимаемости, вихрями от проходящих персонажей и 3-ступенчатым Bayer-рендером; пресеты `incense_smoke`, `arcane_jade_mist`, `boiler_steam`, `crimson_miasma`).
+
+---
+
+## Этап 5B — Smart TileMap, Pixel UI, Spatial Audio и Sprite Generator (v4.0 — 29/29!)
+
+- **Smart TileMap (`addons/pixel_forge/environment/tilemap/`):** `PFSmartTileDecorator` (автоматическая детализация `TileMapLayer` и процедурного рельефа `set_terrain_sampler()`: мох по кромкам, трещины, галька, заклёпки, потёки; пресеты `harbor_masonry`, `cathedral_ruins`, `mossy_cavern`, `wooden_docks`).
+- **Pixel UI Engine (`addons/pixel_forge/ui/`):** `PFAnimatedButton` (пружинный пиксельный отклик, 1px рамки, `ui_sound_requested`), `PFTypewriterLabel` (печатная машинка с паузами на пунктуации и эффектами `WAVE` / `SHAKE` / `RESONANCE_SHIMMER`), `PFUiPanelTransition` (квантованные переходы панелей), пресеты `PFUiPreset`.
+- **Spatial Audio 2D (`addons/pixel_forge/audio/`):** `PFAcousticZone2D` (автоматическая шина `PF_Spatial` с `AudioEffectReverb` и `AudioEffectLowPassFilter`; пресеты `cathedral_reverb`, `open_harbor`, `stone_corridor`, `underwater_muffled`) + `PFOccludedAudio2D` (дистанция, панорама и окклюзия звука за препятствиями через `Physics2D` или `occlusion_walls`).
+- **Sprite Generator (`addons/pixel_forge/tools/`):** `PFSpriteMaskTool` (генерация 1px масок контура `generate_outline_mask`, силуэтов `generate_flash_silhouette`, `generate_palette_swap`, сохраняющих контраст вариаций `generate_color_variation`, тайловых дизер-паттернов `generate_dither_pattern` и экспорт PNG на диск).
 
 ### Проверка и QA
 

@@ -28,6 +28,10 @@ var sway_tree: PFWindSwayTree2D = null
 var parallax_rig: PFParallaxRig2D = null
 var decal_manager: PFDecalManager2D = null
 var destructible_crate: PFDestructible2D = null
+var tile_decorator: PFSmartTileDecorator = null
+var acoustic_zone: PFAcousticZone2D = null
+var bell_audio: PFOccludedAudio2D = null
+var sprite_gen_tool: PFSpriteMaskTool = null
 var banners: Array[PFClothBanner2D] = []
 var chains: Array[PFVerletChain2D] = []
 var material_sprites: Array[PFMaterialSprite2D] = []
@@ -132,8 +136,17 @@ func build_room(hero: Node2D) -> void:
 			ember.z_index = 4
 			add_child(ember)
 
-	# 4. Деревянные ящики с материалом aged_wood (правый у колокола — разрушаемый PFDestructible2D!)
+	# 4. Деревянные ящики с материалом aged_wood (правый — PFDestructible2D, средний — вариация из Sprite Generator!)
 	var crate_tex: Texture2D = load("res://game/assets/generated/wood_crate.png") as Texture2D
+	sprite_gen_tool = PFSpriteMaskTool.new()
+	sprite_gen_tool.name = "PierSpriteGen"
+	sprite_gen_tool.preset_name = "golden_relic"
+	sprite_gen_tool.source_texture = crate_tex
+	sprite_gen_tool.tint_mix = 0.24
+	add_child(sprite_gen_tool)
+	var gen_res: Dictionary = sprite_gen_tool.rebuild_all_masks()
+	var crate_variant_tex: Texture2D = gen_res.get("variant", crate_tex) as Texture2D
+
 	var crate_specs: Array = [
 		[44.0, 200.0],
 		[69.0, 200.0],
@@ -154,12 +167,39 @@ func build_room(hero: Node2D) -> void:
 		else:
 			var crate := PFMaterialSprite2D.new()
 			crate.name = "WoodCrate%d" % idx
-			crate.albedo_texture = crate_tex
+			crate.albedo_texture = crate_variant_tex if idx == 1 else crate_tex
 			crate.material_preset = "aged_wood"
 			crate.position = Vector2(cx, cy - 12.0)
 			crate.z_index = 2
 			add_child(crate)
 			material_sprites.append(crate)
+
+	# 4d. Smart TileMap — автоматическая детализация каменных уступов причала (мох, швы, галька, заклёпки)
+	tile_decorator = PFSmartTileDecorator.new()
+	tile_decorator.name = "PierTileDetails"
+	tile_decorator.preset_name = "harbor_masonry"
+	tile_decorator.tile_size_px = 16
+	tile_decorator.detail_seed = 104
+	tile_decorator.z_index = 6
+	add_child(tile_decorator)
+	tile_decorator.set_terrain_sampler(Callable(RoomPier, "sample_terrain_y"), 16.0, 696.0)
+
+	# 4e. Spatial Audio 2D — открытая акустика причала и пространственный источник колокола
+	acoustic_zone = PFAcousticZone2D.new()
+	acoustic_zone.name = "PierAcousticZone"
+	acoustic_zone.zone_name = "OpenHarbor"
+	acoustic_zone.preset_name = "open_harbor"
+	acoustic_zone.zone_rect = Rect2(0.0, 0.0, ROOM_WIDTH, ROOM_HEIGHT)
+	add_child(acoustic_zone)
+
+	bell_audio = PFOccludedAudio2D.new()
+	bell_audio.name = "PierBellSpatialAudio"
+	bell_audio.position = Vector2(514.0, 184.0)
+	bell_audio.max_distance_px = 460.0
+	bell_audio.add_occlusion_wall(Rect2(586.0, 88.0, 34.0, 120.0))
+	add_child(bell_audio)
+	if _hero_ref != null and is_instance_valid(_hero_ref):
+		bell_audio.set_listener(_hero_ref)
 
 	# 4b. Advanced Parallax — многослойные ночные облака и дымка глубины над гаванью
 	parallax_rig = PFParallaxRig2D.new()

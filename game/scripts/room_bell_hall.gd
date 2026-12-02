@@ -25,6 +25,9 @@ var centipede: PFMultiLegCreature2D = null
 var decal_manager: PFDecalManager2D = null
 var altar_fluid: PFGridFluid2D = null
 var altar_cam_zone: PFCameraZone2D = null
+var tile_decorator: PFSmartTileDecorator = null
+var acoustic_zone: PFAcousticZone2D = null
+var bell_audio: PFOccludedAudio2D = null
 var chains: Array[PFVerletChain2D] = []
 var material_sprites: Array[PFMaterialSprite2D] = []
 var great_bell_awakened: bool = false
@@ -317,6 +320,33 @@ func build_room(hero: Node2D) -> void:
 	altar_cam_zone.focus_offset = Vector2(18.0, -14.0)
 	altar_cam_zone.letterbox_px = 0.0
 	add_child(altar_cam_zone)
+
+	# 15. Smart TileMap — детализация каменных плит и ступеней собора
+	tile_decorator = PFSmartTileDecorator.new()
+	tile_decorator.name = "HallTileDetails"
+	tile_decorator.preset_name = "cathedral_ruins"
+	tile_decorator.tile_size_px = 16
+	tile_decorator.detail_seed = 208
+	tile_decorator.z_index = 6
+	add_child(tile_decorator)
+	tile_decorator.set_terrain_sampler(Callable(RoomBellHall, "sample_terrain_y"), 20.0, 688.0)
+
+	# 16. Spatial Audio 2D — соборная реверберация и окклюзия за каменной колонной
+	acoustic_zone = PFAcousticZone2D.new()
+	acoustic_zone.name = "HallAcousticZone"
+	acoustic_zone.zone_name = "CathedralBellHall"
+	acoustic_zone.preset_name = "cathedral_reverb"
+	acoustic_zone.zone_rect = Rect2(0.0, 0.0, ROOM_WIDTH, ROOM_HEIGHT)
+	add_child(acoustic_zone)
+
+	bell_audio = PFOccludedAudio2D.new()
+	bell_audio.name = "GreatBellSpatialAudio"
+	bell_audio.position = Vector2(632.0, 128.0)
+	bell_audio.max_distance_px = 640.0
+	bell_audio.add_occlusion_wall(Rect2(436.0, 40.0, 22.0, 182.0))
+	add_child(bell_audio)
+	if _hero_ref != null and is_instance_valid(_hero_ref):
+		bell_audio.set_listener(_hero_ref)
 
 
 func get_point_of_interest(from_pos: Vector2) -> Vector2:

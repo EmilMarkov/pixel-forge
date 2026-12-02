@@ -19,7 +19,9 @@ var _transitioning: bool = false
 var _hud_layer: CanvasLayer = null
 var _hud_canvas: _ShowcaseHudCanvas = null
 var _fade_rect: ColorRect = null
+var _dev_transition: PFUiPanelTransition = null
 var _dev_panel: PanelContainer = null
+var _finale_banner: PFTypewriterLabel = null
 var _dev_visible: bool = false
 var _post_presets: Array[String] = ["industrial_night", "warm_amber", "blood_moon", "crt_clean", "gameboy_4color"]
 var _post_idx: int = 0
@@ -150,18 +152,25 @@ func _build_hud() -> void:
 	_fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_hud_layer.add_child(_fade_rect)
 
-	# Скрываемая панель студийного инспектора Pixel Forge (F1)
+	# Скрываемая панель студийного инспектора Pixel Forge (F1) на модуле Pixel UI Engine
+	_dev_transition = PFUiPanelTransition.new()
+	_dev_transition.name = "StudioBarTransition"
+	_dev_transition.mode = PFUiPanelTransition.TransitionMode.SLIDE_TOP
+	_dev_transition.slide_distance_px = 18.0
+	_dev_transition.position = Vector2(8.0, 26.0)
+	_dev_transition.visible = false
+	_hud_layer.add_child(_dev_transition)
+
 	_dev_panel = PanelContainer.new()
 	_dev_panel.name = "StudioBar"
-	_dev_panel.visible = false
-	_dev_panel.position = Vector2(8.0, 26.0)
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.07, 0.08, 0.13, 0.86)
-	style.border_color = Color(0.45, 0.56, 0.68, 0.8)
+	style.bg_color = Color(0.07, 0.08, 0.13, 0.88)
+	style.border_color = Color(0.45, 0.56, 0.68, 0.85)
 	style.set_border_width_all(1)
 	style.set_content_margin_all(4)
+	style.anti_aliasing = false
 	_dev_panel.add_theme_stylebox_override("panel", style)
-	_hud_layer.add_child(_dev_panel)
+	_dev_transition.add_child(_dev_panel)
 
 	var hbox := HBoxContainer.new()
 	hbox.add_theme_constant_override("separation", 4)
@@ -177,12 +186,24 @@ func _build_hud() -> void:
 	_add_dev_btn(hbox, "Time [F9]", _cycle_world_time)
 	_add_dev_btn(hbox, "Room [Tab]", _toggle_room_quick)
 
+	# Анимированный пиксельный баннер пробуждения Восьмого звона (PFTypewriterLabel!)
+	_finale_banner = PFTypewriterLabel.new()
+	_finale_banner.name = "FinaleTypewriterBanner"
+	_finale_banner.preset_name = "jade_resonance"
+	_finale_banner.position = Vector2(118.0, 28.0)
+	_finale_banner.size = Vector2(244.0, 22.0)
+	_finale_banner.font_size = 11
+	_finale_banner.chars_per_sec = 64.0
+	_finale_banner.text_effect = PFTypewriterLabel.TextEffect.RESONANCE_SHIMMER
+	_finale_banner.visible = false
+	_hud_layer.add_child(_finale_banner)
+
 
 func _add_dev_btn(parent: HBoxContainer, caption: String, cb: Callable) -> void:
-	var btn := Button.new()
+	var btn := PFAnimatedButton.new()
+	btn.preset_name = "jade_resonance"
+	btn.pixel_font_size = 8
 	btn.text = caption
-	btn.focus_mode = Control.FOCUS_NONE
-	btn.add_theme_font_size_override("font_size", 8)
 	btn.pressed.connect(cb)
 	parent.add_child(btn)
 
@@ -264,6 +285,8 @@ func _on_great_bell_rung() -> void:
 	_bells_rung[1] = true
 	_finale_shown = true
 	_finale_timer = 5.0
+	if _finale_banner != null:
+		_finale_banner.play_text("ВОСЬМОЙ ЗВОН ПРОБУЖДЁН", PFTypewriterLabel.TextEffect.RESONANCE_SHIMMER)
 	audio.play("great_bell", 0.01, -3.0)
 	if juice_manager != null:
 		juice_manager.add_shake(0.68, Vector2.UP, 7.0)
@@ -302,7 +325,9 @@ func _refresh_hud() -> void:
 	_hud_canvas.bell_pier_rung = _bells_rung[0]
 	_hud_canvas.bell_great_rung = _bells_rung[1]
 	_hud_canvas.room_title = "КОЛОКОЛЬНЫЙ ПРИЧАЛ" if _room_index == 0 else "ЗАЛ ВОСЬМОГО ЗВОНА"
-	_hud_canvas.finale_alpha = clampf(_finale_timer * 0.6, 0.0, 1.0) if _finale_shown else 0.0
+	_hud_canvas.finale_alpha = 0.0
+	if _finale_banner != null:
+		_finale_banner.set_fade_alpha(clampf(_finale_timer * 0.6, 0.0, 1.0) if _finale_shown else 0.0)
 	_hud_canvas.audit_active = post_fx != null and post_fx.grayscale_audit
 	_hud_canvas.queue_redraw()
 
@@ -320,8 +345,11 @@ func _unhandled_input(event: InputEvent) -> void:
 		var kc: int = (event as InputEventKey).keycode
 		if kc == KEY_F1:
 			_dev_visible = not _dev_visible
-			if _dev_panel != null:
-				_dev_panel.visible = _dev_visible
+			if _dev_transition != null:
+				if _dev_visible:
+					_dev_transition.show_panel()
+				else:
+					_dev_transition.hide_panel()
 		elif kc == KEY_F2:
 			_cycle_post_preset()
 		elif kc == KEY_F3:
@@ -457,12 +485,13 @@ func _run_qa_sequence() -> void:
 	hero.input_override_active = true
 	await _wait_frames(18)
 
-	# Проверка 1: Инициализация Pixel Forge v3.4 (25 активных модулей: Этапы 1–4 + 5A!)
+	# Проверка 1: Инициализация Pixel Forge v4.0 (ВСЕ 29/29 МОДУЛЕЙ АКТИВНЫ!)
 	var reg := PFRegistry.new()
 	reg.build_catalog()
-	_qa_check(reg.get_implemented_modules().size() == 25, "PFRegistry active modules count == 25 (Stages 1-5A)")
+	_qa_check(reg.get_implemented_modules().size() == 29 and reg.modules.size() == 29, "PFRegistry active modules == 29/29 (Full 5-stage ecosystem complete!)")
 	_qa_check(pixel_viewport != null and pixel_viewport.virtual_resolution == Vector2i(480, 270), "PFPixelViewport 480x270 active")
 	_qa_check(camera is PFCinematicCamera2D, "Cinematic Camera 2D active as main camera")
+	_qa_check(_finale_banner != null and _dev_transition != null, "Pixel UI Engine (PFTypewriterLabel, PFAnimatedButton, PFUiPanelTransition) active")
 	_qa_check(hero != null and hero.skin != null and hero.skeleton != null and hero.anim_controller != null, "Hybrid Pixel Animation Pipeline bound on Hero")
 	_qa_check(hero.dash_afterimage != null and hero.weapon_trail != null and hero.dust_vfx != null and hero.footprint_emitter != null, "3.1 VFX, 3.3 Trails & Dynamic Decals bound on Hero")
 	_qa_check(hero.skin.get_output_sprite() != null and hero.skin.get_output_sprite().texture != null, "Hero SubViewport skin texture valid")
@@ -474,6 +503,8 @@ func _run_qa_sequence() -> void:
 	_qa_check(pier.banners.size() == 2 and pier.chains.size() == 1, "2.5 PFClothBanner2D & 2.3 PFVerletChain2D active in Pier")
 	_qa_check(pier.weather != null and pier.water_body != null and pier.waterfall != null and pier.world_clock != null and pier.foliage_fields.size() == 2 and pier.sway_tree != null, "Stage 4B (Weather, Foliage, Water, WorldTime) active in Pier")
 	_qa_check(pier.parallax_rig != null and pier.parallax_rig.get_layer_count() >= 2 and pier.decal_manager != null and pier.destructible_crate != null, "Stage 5A (Parallax, Decals, Destruction 2D) active in Pier")
+	_qa_check(pier.tile_decorator != null and pier.tile_decorator.get_detail_count() >= 8, "Smart TileMap (PFSmartTileDecorator) auto-detailed Pier masonry")
+	_qa_check(pier.sprite_gen_tool != null and pier.sprite_gen_tool.preview_variant != null and pier.sprite_gen_tool.preview_outline_mask != null and PFSpriteMaskTool.generate_dither_pattern(16, "bayer4") != null, "Sprite Generator (PFSpriteMaskTool) built variant, outline, flash & dither masks")
 	_qa_check(absf(hero.global_position.y - RoomPier.sample_terrain_y(hero.global_position.x)) <= 1.5, "Hero feet grounded cleanly on Pier stone")
 
 	# Проверка 4.3 Pixel Water Engine (физическая 1D-волна и брызги) + 4.4 Dynamic World Time (автофонари день/ночь)
@@ -600,8 +631,12 @@ func _run_qa_sequence() -> void:
 	await _capture_shot("05_hall_eighth_bell_climax.png")
 	await _wait_frames(8)
 	_qa_check(hall.great_bell_awakened and _bells_rung[1], "Great Eighth Bell climax awakened")
+	_qa_check(_finale_banner != null and _finale_banner.visible and _finale_banner.get_visible_char_count() > 4, "Pixel UI Engine PFTypewriterLabel animates finale resonance banner")
 	_qa_check(hall.altar_fluid != null and hall.altar_fluid.get_total_density() > 0.5, "Pixel Fluid Simulation (PFGridFluid2D) active at altar")
 	_qa_check(camera.get_active_zone() == hall.altar_cam_zone and camera.get_current_zoom_scalar() > 1.01, "Cinematic Camera 2D zone zoom framing active at altar")
+	var ac_open: Dictionary = hall.bell_audio.evaluate_acoustics(Vector2(588.0, 198.0))
+	var ac_occ: Dictionary = hall.bell_audio.evaluate_acoustics(Vector2(300.0, 210.0))
+	_qa_check(String(ac_open["zone_name"]) == "CathedralBellHall" and float(ac_occ["occlusion"]) > 0.5 and float(ac_occ["cutoff_hz"]) < float(ac_open["cutoff_hz"]), "Spatial Audio 2D cathedral reverb zone & behind-pillar occlusion active")
 
 	# КАДР 6: Аудит светотеневой иерархии (F3 grayscale_audit)
 	post_fx.grayscale_audit = true
