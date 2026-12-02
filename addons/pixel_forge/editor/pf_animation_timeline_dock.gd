@@ -585,9 +585,33 @@ func _on_validate_clip() -> void:
 	]
 
 
+func _process(_delta: float) -> void:
+	if _updating_ui or _target == null or not is_instance_valid(_target):
+		return
+	if _target.is_paused() or _opt_layer == null or _opt_layer.item_count == 0:
+		return
+	var sel_txt: String = _opt_layer.get_item_text(maxi(0, _opt_layer.selected))
+	if sel_txt.begins_with("pose:") and _scrub_slider != null:
+		var ln: String = sel_txt.substr(5)
+		_scrub_slider.set_value_no_signal(_target.get_pose_layer_phase(ln))
+
+
 func _on_play_pressed() -> void:
-	if _target != null:
-		_target.set_paused(not _target.is_paused())
+	if _target == null:
+		return
+	var next_paused: bool = not _target.is_paused()
+	_target.set_paused(next_paused)
+	if _controller != null:
+		_controller.paused = next_paused
+		if not next_paused:
+			# Если нецикличный клип (например, strike) уже дошёл до конца — перезапускаем с начала!
+			var ln: String = _get_active_pose_layer_name()
+			var st: Dictionary = _target.get_pose_layer_state(ln)
+			var cl: PFPixelPoseClip = st.get("clip", null) as PFPixelPoseClip
+			if cl != null and not cl.loop and _target.get_pose_layer_phase(ln) >= 0.99:
+				_target.play_pose(cl.clip_name, ln, 0.0, false, "ease_out", true)
+	if _btn_play != null:
+		_btn_play.text = "Play" if next_paused else "Pause"
 
 
 func _on_onion_toggled(on: bool) -> void:

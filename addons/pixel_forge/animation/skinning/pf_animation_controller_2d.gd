@@ -72,6 +72,16 @@ const PIPELINE_STAGES: PackedStringArray = [
 @export var head_look_path: NodePath = NodePath("")
 @export var procedural_rig_path: NodePath = NodePath("")
 
+@export_group("Editor & Art Library")
+## Автоматически загружать стандартную библиотеку поз выбранного стиля (удобно в редакторе PF Animator!)
+@export var auto_load_standard_library: bool = true
+## Необязательный JSON-манифест покадровых спрайтов (прикрепляется к клипам и в редакторе, и в игре)
+@export_file("*.json") var art_manifest_path: String = ""
+## Карта соответствия клипов: pose_clip_name -> sheet_anim_name (например, {"strike": "attack"})
+@export var art_clip_map: Dictionary = {}
+## Карта событий манифеста: raw_event -> gameplay_event
+@export var art_event_map: Dictionary = {}
+
 @export_group("Diagnostics Overlay")
 @export var debug_draw_enabled: bool = false:
 	set(v):
@@ -164,8 +174,24 @@ var _connected_animator: PFLayeredAnimator2D = null
 func _ready() -> void:
 	PFGrid.apply_nearest(self)
 	_pose_buffer = PFPixelPose.new()
+	if Engine.is_editor_hint():
+		# В редакторе отключаем авто-переключение в idle по velocity=0, чтобы PF Animator мог проигрывать любой клип!
+		auto_locomotion_enabled = false
 	rebind_components()
+	if auto_load_standard_library and animator != null and animator.get_pose_clip_names().is_empty():
+		setup_standard_library(movement_style)
+	if art_manifest_path != "" and animator != null and skeleton != null and not art_clip_map.is_empty():
+		PFSpriteSheetAdapter.attach_manifest_to_animator(
+			animator,
+			art_manifest_path,
+			art_clip_map,
+			skeleton.profile,
+			art_event_map
+		)
+		animator.play_pose("idle", "base", 0.0, false, "ease_out", true)
 	_sync_skin_display_mode()
+	if Engine.is_editor_hint():
+		step_pipeline(0.016)
 
 
 ## Привязывает компоненты и переводит их в детерминированный режим manual_pipeline_mode = true!
@@ -1291,7 +1317,7 @@ func step_pipeline(dt: float) -> void:
 	_last_pipeline_order.append(PIPELINE_STAGES[6])
 	if animator != null:
 		animator.sprite_frame_authoritative_events = is_full_sprite
-		if distance_sync_locomotion and input_on_floor and current_loco_state in ["walk", "run"]:
+		if distance_sync_locomotion and not Engine.is_editor_hint() and input_on_floor and current_loco_state in ["walk", "run"]:
 			var active_clip: PFPixelPoseClip = animator.get_pose_clip(current_loco_state)
 			if active_clip != null and active_clip.stride_length_px > 4.0:
 				animator.set_pose_layer_distance_driven("base", true)

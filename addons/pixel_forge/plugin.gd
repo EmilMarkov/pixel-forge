@@ -240,6 +240,15 @@ func _on_editor_selection_changed() -> void:
 			found_anim = n as PFLayeredAnimator2D
 		elif n is PFPixelSkeleton2D and found_sk == null:
 			found_sk = n as PFPixelSkeleton2D
+	if found_ctrl == null and found_anim == null and found_sk == null:
+		for n in nodes:
+			for ch in n.get_children():
+				if ch is PFAnimationController2D and found_ctrl == null:
+					found_ctrl = ch as PFAnimationController2D
+				elif ch is PFLayeredAnimator2D and found_anim == null:
+					found_anim = ch as PFLayeredAnimator2D
+				elif ch is PFPixelSkeleton2D and found_sk == null:
+					found_sk = ch as PFPixelSkeleton2D
 	_anim_dock.bind_selection(found_ctrl, found_anim, found_sk)
 
 

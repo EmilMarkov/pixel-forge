@@ -95,6 +95,37 @@ skin_path = NodePath("../HeroSkin")
 foot_stepper_path = NodePath("../HeroFootIK")
 head_look_path = NodePath("../HeroHeadLook")
 procedural_rig_path = NodePath("../HeroProcedural")
+art_manifest_path = "res://game/assets/orig/anim/mira/mira.json"
+art_clip_map = {
+"crouch": "land_hard:2",
+"dash": "dash",
+"dash_recovery": "run_stop:1..3",
+"death": "death",
+"fall": "fall",
+"heavy_landing": "land_hard",
+"hurt": "land_hard:0..1",
+"idle": "idle",
+"interaction": "interact",
+"jump_apex": "jump:3",
+"jump_rise": "jump:1..2",
+"jump_takeoff": "jump:0",
+"run": "run",
+"soft_landing": "land",
+"start_run": "run:0..2",
+"start_walk": "run:0..2",
+"stop": "run_stop",
+"strike": "attack",
+"strike_air": "attack_air",
+"turn": "turn",
+"walk": "run"
+}
+art_event_map = {
+"dash": "dash_burst",
+"heavy_landing:land": "heavy_land",
+"hit_on": "strike_hit",
+"soft_landing:land": "land_contact",
+"step": "footstep"
+}
 
 [node name="HeroDustVfx" type="Node2D" parent="." unique_id=644881132]
 z_index = -1

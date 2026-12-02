@@ -104,6 +104,26 @@ animator_path = NodePath("../WatchmanAnimator")
 skeleton_path = NodePath("../WatchmanSkeleton")
 skin_path = NodePath("../WatchmanSkin")
 foot_stepper_path = NodePath("../WatchmanFootIK")
+art_manifest_path = "res://game/assets/orig/anim/enemies/watchman.json"
+art_clip_map = {
+"attack_action": "attack",
+"attack_anticipation": "windup",
+"attack_recovery": "recover",
+"death": "death",
+"hurt": "block",
+"idle": "idle",
+"run": "walk",
+"stagger": "block",
+"start_run": "walk:0..2",
+"start_walk": "walk:0..2",
+"stop": "idle:0..2",
+"turn": "turn",
+"walk": "walk"
+}
+art_event_map = {
+"hit": "attack_hit",
+"step": "footstep"
+}
 
 [node name="WatchmanHitSparks" type="Node2D" parent="." unique_id=1071377700]
 z_index = 4
