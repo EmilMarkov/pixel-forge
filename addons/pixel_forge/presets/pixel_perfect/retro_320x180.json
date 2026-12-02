@@ -1,0 +1,7 @@
+{
+  "preset_id": "retro_320x180",
+  "display_name": "Retro 16:9 (320×180)",
+  "virtual_resolution": [320, 180],
+  "pixel_size": 1.0,
+  "integer_scaling": true
+}

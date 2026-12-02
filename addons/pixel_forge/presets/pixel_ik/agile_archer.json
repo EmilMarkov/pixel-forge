@@ -1,0 +1,7 @@
+{
+  "preset_id": "agile_archer",
+  "display_name": "Ловкий стрелок (руки IK)",
+  "upper_length": 10,
+  "lower_length": 10,
+  "limb_thickness": 2
+}

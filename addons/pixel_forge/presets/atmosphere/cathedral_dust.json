@@ -1,0 +1,9 @@
+{
+  "preset_id": "cathedral_dust",
+  "display_name": "Пыль собора (золотой луч)",
+  "fog_color": "#dbc28f47",
+  "fog_density": 0.65,
+  "beam_color": "#ffd98e",
+  "beam_opacity": 0.28,
+  "mote_count": 48
+}

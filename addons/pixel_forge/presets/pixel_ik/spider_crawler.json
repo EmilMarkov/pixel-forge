@@ -1,0 +1,8 @@
+{
+  "preset_id": "spider_crawler",
+  "display_name": "Пещерный паук (6 лап)",
+  "leg_pairs": 3,
+  "upper_length": 12,
+  "lower_length": 14,
+  "leg_spread_px": 20
+}

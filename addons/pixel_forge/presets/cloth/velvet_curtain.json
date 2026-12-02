@@ -1,0 +1,7 @@
+{
+  "preset_id": "velvet_curtain",
+  "display_name": "Бархатная штора",
+  "pin_mode": 0,
+  "cloth_size": [28, 56],
+  "swallowtail_cut": false
+}

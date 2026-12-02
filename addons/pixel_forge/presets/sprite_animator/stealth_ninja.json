@@ -1,0 +1,7 @@
+{
+  "preset_id": "stealth_ninja",
+  "display_name": "Ниндзя (stepped + Onion Skin)",
+  "default_transition_sec": 0.04,
+  "default_ease_curve": "stepped",
+  "onion_skin_enabled": true
+}

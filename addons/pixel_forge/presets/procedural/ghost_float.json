@@ -1,0 +1,10 @@
+{
+  "preset_id": "ghost_float",
+  "display_name": "Призрачное парение",
+  "spring_freq": 7.5,
+  "spring_damping": 0.58,
+  "breath_amp": 0.045,
+  "tilt_max_deg": 13.5,
+  "jump_stretch": 0.04,
+  "land_squash": 0.06
+}

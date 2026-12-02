@@ -1,0 +1,10 @@
+{
+  "preset_id": "forged_metal",
+  "display_name": "Кованая сталь (металл)",
+  "metallic": 0.88,
+  "roughness": 0.24,
+  "wetness": 0.10,
+  "spec_intensity": 1.45,
+  "glass_alpha": 1.0,
+  "emission_enabled": false
+}

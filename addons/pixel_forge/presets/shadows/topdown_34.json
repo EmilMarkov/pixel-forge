@@ -1,0 +1,6 @@
+{
+  "preset_id": "topdown_34",
+  "display_name": "Top-Down 3/4 (псевдообъём)",
+  "sun_direction": [0.30, 0.42],
+  "silhouette_scale_y": 0.40
+}

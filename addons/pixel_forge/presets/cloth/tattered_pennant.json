@@ -1,0 +1,7 @@
+{
+  "preset_id": "tattered_pennant",
+  "display_name": "Истрёпанный вымпел",
+  "pin_mode": 0,
+  "cloth_size": [16, 52],
+  "swallowtail_cut": true
+}

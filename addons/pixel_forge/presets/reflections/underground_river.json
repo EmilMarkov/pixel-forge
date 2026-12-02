@@ -1,0 +1,11 @@
+{
+  "preset_id": "underground_river",
+  "display_name": "Подземная река (быстрое течение)",
+  "reflection_mode": 0,
+  "wave_amp_px": 3.0,
+  "wave_freq": 0.52,
+  "wave_speed": 4.8,
+  "reflection_opacity": 0.74,
+  "tint_color": "#0b1d2b",
+  "tint_mix": 0.42
+}

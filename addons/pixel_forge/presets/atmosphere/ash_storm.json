@@ -1,0 +1,9 @@
+{
+  "preset_id": "ash_storm",
+  "display_name": "Пепельная буря (угли и дым)",
+  "fog_color": "#6b5c618a",
+  "fog_density": 1.15,
+  "beam_color": "#ff8e5c",
+  "beam_opacity": 0.18,
+  "mote_count": 64
+}

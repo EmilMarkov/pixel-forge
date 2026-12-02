@@ -1,0 +1,8 @@
+{
+  "preset_id": "gameboy_4color",
+  "display_name": "Портативная консоль (4 цвета + Bayer 4x4)",
+  "bloom_intensity": 0.0,
+  "dither_strength": 0.38,
+  "palette_enabled": true,
+  "palette_colors": ["#0f380f", "#306230", "#8bac0f", "#9bbc0f"]
+}

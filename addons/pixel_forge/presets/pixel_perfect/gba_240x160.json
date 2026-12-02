@@ -1,0 +1,7 @@
+{
+  "preset_id": "gba_240x160",
+  "display_name": "Портатив 3:2 (240×160)",
+  "virtual_resolution": [240, 160],
+  "pixel_size": 1.0,
+  "integer_scaling": true
+}

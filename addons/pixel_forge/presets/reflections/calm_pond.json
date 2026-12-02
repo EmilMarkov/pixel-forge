@@ -1,0 +1,12 @@
+{
+  "preset_id": "calm_pond",
+  "display_name": "Спокойный пруд (лунная гладь)",
+  "reflection_mode": 0,
+  "wave_amp_px": 1.5,
+  "wave_freq": 0.44,
+  "wave_speed": 2.4,
+  "reflection_opacity": 0.84,
+  "brightness": 1.12,
+  "tint_color": "#112138",
+  "tint_mix": 0.28
+}

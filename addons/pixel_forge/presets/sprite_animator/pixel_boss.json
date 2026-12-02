@@ -1,0 +1,7 @@
+{
+  "preset_id": "pixel_boss",
+  "display_name": "Тяжёлый босс (ease_in)",
+  "default_transition_sec": 0.20,
+  "default_ease_curve": "ease_in",
+  "onion_skin_enabled": false
+}

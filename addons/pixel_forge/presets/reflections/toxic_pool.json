@@ -1,0 +1,12 @@
+{
+  "preset_id": "toxic_pool",
+  "display_name": "Кислотный водоём",
+  "reflection_mode": 0,
+  "wave_amp_px": 2.5,
+  "wave_freq": 0.34,
+  "wave_speed": 2.2,
+  "reflection_opacity": 0.82,
+  "brightness": 1.24,
+  "tint_color": "#133822",
+  "tint_mix": 0.48
+}

@@ -1,0 +1,9 @@
+{
+  "preset_id": "industrial_night",
+  "display_name": "Индустриальная ночь",
+  "bloom_intensity": 0.34,
+  "dither_strength": 0.14,
+  "color_levels": 24,
+  "vignette_strength": 0.28,
+  "palette_enabled": false
+}

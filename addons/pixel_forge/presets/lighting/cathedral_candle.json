@@ -1,0 +1,11 @@
+{
+  "preset_id": "cathedral_candle",
+  "display_name": "Соборная свеча (золото)",
+  "light_color": "#ffd578",
+  "energy": 1.15,
+  "radius_px": 88,
+  "falloff_steps": 5,
+  "flicker_mode": "candle",
+  "bounce_tint": "#d48c46",
+  "bounce_strength": 0.28
+}

@@ -1,0 +1,9 @@
+{
+  "preset_id": "moonlit_fog",
+  "display_name": "Лунный туман (серебро-индиго)",
+  "fog_color": "#8cb8f070",
+  "fog_density": 0.88,
+  "beam_color": "#9cc6ff",
+  "beam_opacity": 0.24,
+  "mote_count": 36
+}

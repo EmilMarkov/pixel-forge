@@ -1,0 +1,69 @@
+# Pixel Forge — Дорожная карта экосистемы (5 этапов, 29 модулей)
+
+`addons/pixel_forge/` — модульная экосистема независимых плагинов для 2D пиксельных игр в Godot 4 (без встроенных демо-сцен внутри аддона).
+Единый игровой шоукейс всех активных систем расположен в корне проекта: `res://game/scenes/main.tscn` (**«Ниже звона: Испытание колоколов»**).
+
+---
+
+## Этап 1 — Фундамент и базовая отдача *(Реализовано и отрефакторено в v2.0)*
+
+| № | Модуль | Каталог | Ключевые ноды и ресурсы | Статус |
+|---|--------|---------|-------------------------|--------|
+| 0 | **Pixel Forge Core & Studio** | `core/`, `editor/` | `PFGrid` (`damp_float`/`damp_vec2`), `PFPreset`, `PFSubPlugin`, `PFRegistry`, `PFShaderUtil`, `PFTextureUtil` (Bayer 4×4), `PFStudioDock`, `PFInspectorPlugin` | Активен |
+| 1.1 | **Pixel Lighting Engine** | `rendering/lighting/` | `PFLight2D` (Bayer-dithered falloff), `PFLightEnvironment`, `PFNormalSprite2D`, `PFShadowCaster2D`, `PFLightPreset`, `pf_pixel_lit.gdshader` | Активен |
+| 2.1 | **Procedural Animation Engine** | `animation/procedural/` | `PFProceduralRig2D` (sub-stepped пружины + `skeleton_path`), `PFProceduralPreset` | Активен |
+| 3.2 | **Game Juice Engine** | `game_feel/` | `PFJuiceManager` (нативный flash для `PFPixelSkin2D`), `PFJuiceCamera2D` (дробная инерция + `look_ahead_px`), `PFJuicePreset` | Активен |
+
+---
+
+## Этап 2 — Рендеринг, материалы, тени и атмосфера *(Реализовано и отрефакторено в v2.0)*
+
+| № | Модуль | Каталог | Ключевые ноды и шейдеры | Статус |
+|---|--------|---------|-------------------------|--------|
+| 1.2 | **Pixel Reflection System** | `rendering/reflections/` | `PFReflectionSurface2D`, `PFReflectionPreset`, `pf_reflection.gdshader` | Активен |
+| 1.3 | **Atmospheric Engine 2D** | `environment/atmosphere/` | `PFAtmosphere2D`, `PFVolumetricFog2D`, `PFLightShaft2D`, `PFAtmospherePreset`, `pf_fog_2d.gdshader` | Активен |
+| 1.4 | **Pixel Post Processing** | `rendering/post_processing/` | `PFPostProcessLayer`, `PFPostPreset`, `pf_post_process.gdshader` | Активен |
+| 1.5 | **Pixel Material Studio** | `rendering/materials/` | `PFMaterialSprite2D`, `PFMaterialPreset`, `pf_pixel_material.gdshader` | Активен |
+| Д1 | **Pixel Shadow Engine** | `rendering/shadows/` | `PFDropShadow2D`, `PFHeightShadow2D`, `PFShadowPreset`, `pf_shadow_silhouette.gdshader` | Активен |
+| Д2 | **Pixel Perfect Renderer** | `camera/` | `PFPixelViewport`, `PFPixelSnapper`, `PFPixelPreset` | Активен |
+
+---
+
+## Этап 3 — Скиннинг, скелетная анимация и вторичная физика *(Реализовано в v2.0)*
+
+| № | Модуль | Каталог | Ключевые ноды и ресурсы | Статус |
+|---|--------|---------|-------------------------|--------|
+| **2.0** | **Pixel Skinning System** | `animation/skinning/` | `PFPixelSkin2D`, `PFPixelSkeleton2D`, `PFPixelPose`, `PFPixelPoseClip`, `PFRigProfile`, `PFSkinPreset`, `pf_pixel_skin.gdshader` — 1:1 SubViewport, единый selout + relight, 3-ракурсные головы, динамический плащ, серп-смаз, телеграф, hit-flash, Onion Skin | **Активен (Флагман v2.0)** |
+| 2.2 | **Pixel IK System** | `animation/inverse_kinematics/` | `PFIKSolver2D`, `PFFootStepper2D` (`skeleton_path`), `PFHeadLook2D` (`skeleton_path`), `PFMultiLegCreature2D`, `PFIKPreset` | Активен |
+| 2.3 | **Secondary Motion 2D** | `animation/secondary_motion/` | `PFVerletChain2D` (fixed-step `1/60s`), `PFSecondaryAttach2D`, `PFSecondaryPreset` | Активен |
+| 2.4 | **Advanced Sprite Animator** | `animation/sprite_animator/`, `editor/` | `PFLayeredAnimator2D` (слои `PFPixelPoseClip` + `PFSpriteClip`, интервальные события, сокеты), `PFSpriteClip`, `PFAnimationTimelineDock` | Активен |
+| 2.5 | **Dynamic Cloth 2D** | `animation/cloth/` | `PFClothBanner2D` (fixed-step `1/60s`, мягкое взаимодействие по торсу), `PFClothCurtain2D`, `PFClothPreset` | Активен |
+
+---
+
+## Этап 4 — Визуальные эффекты и живое окружение *(Запланировано)*
+
+| № | Модуль | Каталог | Планируемые ноды |
+|---|--------|---------|------------------|
+| 3.1 | **Pixel VFX Studio** | `effects/particles/` | `PFVfxEmitter2D`, `PFVfxTimeline`, `PFShockwave2D` |
+| 3.3 | **Advanced Trails 2D** | `effects/trails/` | `PFAfterimageEmitter2D`, `PFMotionTrail2D` |
+| 4.1 | **Dynamic Weather System** | `environment/weather/` | `PFWeatherController2D`, `PFWeatherPreset` |
+| 4.2 | **Interactive Foliage** | `environment/foliage/` | `PFFoliageField2D`, `PFWindSwayTree2D` |
+| 4.3 | **Pixel Water Engine** | `environment/water/` | `PFWaterBody2D`, `PFWaterfall2D` |
+| 4.4 | **Dynamic World Time** | `environment/atmosphere/` | `PFWorldClock2D` |
+
+---
+
+## Этап 5 — Продакшн-инструменты, камера, мир и звук *(Запланировано)*
+
+| № | Модуль | Каталог | Планируемые ноды |
+|---|--------|---------|------------------|
+| Д4 | **Cinematic Camera 2D** | `camera/` | `PFCinematicCamera2D`, `PFCameraZone2D` |
+| Д5 | **Advanced Parallax** | `camera/` | `PFParallaxRig2D` |
+| Д6 | **Dynamic Decals** | `effects/distortion/` | `PFDecalManager2D`, `PFFootprintEmitter2D` |
+| Д7 | **Destruction 2D** | `effects/particles/` | `PFDestructible2D` |
+| Д8 | **Smart TileMap** | `editor/` | `PFSmartTileDecorator` |
+| Д9 | **Pixel Fluid Simulation** | `effects/distortion/` | `PFGridFluid2D` |
+| Д10 | **Pixel UI Engine** | `editor/` | `PFAnimatedButton`, `PFTypewriterLabel` |
+| Д11 | **Spatial Audio 2D** | `game_feel/` | `PFAcousticZone2D`, `PFOccludedAudio2D` |
+| Д12 | **Sprite Generator** | `editor/` | `PFSpriteMaskTool` |

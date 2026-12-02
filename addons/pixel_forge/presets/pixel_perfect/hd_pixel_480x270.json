@@ -1,0 +1,7 @@
+{
+  "preset_id": "hd_pixel_480x270",
+  "display_name": "HD Pixel 16:9 (480×270)",
+  "virtual_resolution": [480, 270],
+  "pixel_size": 1.0,
+  "integer_scaling": true
+}

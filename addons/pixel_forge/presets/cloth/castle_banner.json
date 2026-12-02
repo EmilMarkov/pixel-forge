@@ -1,0 +1,7 @@
+{
+  "preset_id": "castle_banner",
+  "display_name": "Замковое знамя",
+  "pin_mode": 0,
+  "cloth_size": [24, 48],
+  "swallowtail_cut": true
+}

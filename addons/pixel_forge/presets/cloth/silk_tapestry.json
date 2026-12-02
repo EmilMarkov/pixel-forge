@@ -1,0 +1,7 @@
+{
+  "preset_id": "silk_tapestry",
+  "display_name": "Шёлковый гобелен (2 угла)",
+  "pin_mode": 2,
+  "cloth_size": [36, 28],
+  "swallowtail_cut": false
+}

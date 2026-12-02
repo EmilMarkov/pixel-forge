@@ -1,0 +1,7 @@
+{
+  "preset_id": "bell_tuner",
+  "display_name": "Настройщик колоколов",
+  "head_style": 0,
+  "weapon_style": 0,
+  "has_coat_tail": true
+}

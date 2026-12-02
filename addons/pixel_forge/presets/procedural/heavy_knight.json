@@ -1,0 +1,10 @@
+{
+  "preset_id": "heavy_knight",
+  "display_name": "Тяжёлый рыцарь / босс",
+  "spring_freq": 11.5,
+  "spring_damping": 0.62,
+  "breath_amp": 0.025,
+  "tilt_max_deg": 4.5,
+  "jump_stretch": 0.08,
+  "land_squash": 0.3
+}

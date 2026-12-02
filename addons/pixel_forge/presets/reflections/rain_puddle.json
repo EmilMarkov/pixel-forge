@@ -1,0 +1,12 @@
+{
+  "preset_id": "rain_puddle",
+  "display_name": "Дождевая лужа на камне",
+  "reflection_mode": 0,
+  "puddle_mask": true,
+  "wave_amp_px": 2.0,
+  "wave_freq": 0.85,
+  "wave_speed": 5.4,
+  "reflection_opacity": 0.78,
+  "tint_color": "#182538",
+  "tint_mix": 0.24
+}

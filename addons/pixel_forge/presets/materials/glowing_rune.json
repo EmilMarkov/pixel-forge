@@ -1,0 +1,10 @@
+{
+  "preset_id": "glowing_rune",
+  "display_name": "Светящаяся руна",
+  "metallic": 0.18,
+  "roughness": 0.62,
+  "wetness": 0.18,
+  "spec_intensity": 0.80,
+  "emission_enabled": true,
+  "emission_pulse_speed": 2.8
+}

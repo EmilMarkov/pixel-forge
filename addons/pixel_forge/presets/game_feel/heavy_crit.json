@@ -1,0 +1,9 @@
+{
+  "preset_id": "heavy_crit",
+  "display_name": "Тяжёлый крит",
+  "shake_trauma": 0.62,
+  "shake_max_px": 7.0,
+  "hit_stop_sec": 0.065,
+  "flash_color": "#fff4c4",
+  "recoil_px": 7.0
+}

@@ -1,0 +1,8 @@
+{
+  "preset_id": "blood_moon",
+  "display_name": "Кровавая луна (8 оттенков)",
+  "bloom_intensity": 0.38,
+  "dither_strength": 0.26,
+  "palette_enabled": true,
+  "palette_colors": ["#09060e", "#1c1026", "#4a152c", "#8a1e38", "#c93b4b", "#e87a5d", "#f5c28b", "#fff0d4"]
+}

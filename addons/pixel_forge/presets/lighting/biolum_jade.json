@@ -1,0 +1,11 @@
+{
+  "preset_id": "biolum_jade",
+  "display_name": "Биолюминесцентный кристалл",
+  "light_color": "#5ae8cf",
+  "energy": 1.25,
+  "radius_px": 112,
+  "falloff_steps": 4,
+  "flicker_mode": "pulse",
+  "bounce_tint": "#2d8f85",
+  "bounce_strength": 0.4
+}

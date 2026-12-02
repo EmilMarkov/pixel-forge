@@ -1,0 +1,11 @@
+{
+  "preset_id": "gothic_mirror",
+  "display_name": "Готическое зеркало",
+  "reflection_mode": 1,
+  "wave_amp_px": 0.5,
+  "wave_speed": 1.0,
+  "reflection_opacity": 0.92,
+  "brightness": 1.18,
+  "tint_color": "#2b3648",
+  "tint_mix": 0.14
+}

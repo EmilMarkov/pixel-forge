@@ -1,0 +1,9 @@
+{
+  "preset_id": "parry_clang",
+  "display_name": "Звон парирования",
+  "shake_trauma": 0.55,
+  "shake_max_px": 6.0,
+  "hit_stop_sec": 0.08,
+  "flash_color": "#9ef7e8",
+  "recoil_px": 4.0
+}

@@ -1,0 +1,7 @@
+{
+  "preset_id": "classic_256x144",
+  "display_name": "Classic Micro 16:9 (256×144)",
+  "virtual_resolution": [256, 144],
+  "pixel_size": 1.0,
+  "integer_scaling": true
+}

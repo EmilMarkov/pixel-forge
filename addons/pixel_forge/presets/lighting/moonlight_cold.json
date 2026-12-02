@@ -1,0 +1,11 @@
+{
+  "preset_id": "moonlight_cold",
+  "display_name": "Лунный просвет (серебро-индиго)",
+  "light_color": "#98c2f0",
+  "energy": 0.95,
+  "radius_px": 180,
+  "falloff_steps": 4,
+  "flicker_mode": "none",
+  "bounce_tint": "#4a6694",
+  "bounce_strength": 0.22
+}

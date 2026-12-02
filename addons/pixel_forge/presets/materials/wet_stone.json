@@ -1,0 +1,10 @@
+{
+  "preset_id": "wet_stone",
+  "display_name": "Мокрый камень",
+  "metallic": 0.04,
+  "roughness": 0.56,
+  "wetness": 0.85,
+  "spec_intensity": 1.25,
+  "glass_alpha": 1.0,
+  "emission_enabled": false
+}

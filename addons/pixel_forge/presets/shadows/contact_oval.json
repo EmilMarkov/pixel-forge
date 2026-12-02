@@ -1,0 +1,6 @@
+{
+  "preset_id": "contact_oval",
+  "display_name": "Контактный овал (платформер)",
+  "contact_radius": [10, 3],
+  "cast_silhouette": false
+}

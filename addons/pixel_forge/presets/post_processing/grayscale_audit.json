@@ -1,0 +1,7 @@
+{
+  "preset_id": "grayscale_audit",
+  "display_name": "Ч/Б аудит силуэтов",
+  "grayscale_audit": true,
+  "bloom_intensity": 0.0,
+  "vignette_strength": 0.0
+}

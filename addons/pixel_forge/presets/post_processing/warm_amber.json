@@ -1,0 +1,8 @@
+{
+  "preset_id": "warm_amber",
+  "display_name": "Янтарная кузница (8 оттенков)",
+  "bloom_intensity": 0.34,
+  "dither_strength": 0.22,
+  "palette_enabled": true,
+  "palette_colors": ["#0d090a", "#261714", "#4f2a1d", "#854524", "#bd6b2d", "#e69c45", "#ffd37a", "#fff4cf"]
+}

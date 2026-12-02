@@ -1,0 +1,11 @@
+{
+  "preset_id": "torch_warm",
+  "display_name": "Факел (тёплый янтарь)",
+  "light_color": "#ffae52",
+  "energy": 1.45,
+  "radius_px": 128,
+  "falloff_steps": 5,
+  "flicker_mode": "torch",
+  "bounce_tint": "#cc5830",
+  "bounce_strength": 0.36
+}

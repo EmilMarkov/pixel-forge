@@ -1,0 +1,8 @@
+{
+  "preset_id": "crt_clean",
+  "display_name": "Чистый CRT (Scanlines + Chroma)",
+  "bloom_intensity": 0.30,
+  "chromatic_px": 1.0,
+  "scanline_strength": 0.18,
+  "vignette_strength": 0.34
+}

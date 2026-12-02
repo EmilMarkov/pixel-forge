@@ -1,0 +1,8 @@
+{
+  "preset_id": "side_drop",
+  "display_name": "Боковая тень с силуэтом",
+  "contact_radius": [10, 3],
+  "sun_direction": [0.45, 0.16],
+  "cast_silhouette": true,
+  "silhouette_skew": 0.38
+}

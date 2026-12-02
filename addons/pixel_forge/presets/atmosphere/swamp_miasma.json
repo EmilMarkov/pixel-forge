@@ -1,0 +1,9 @@
+{
+  "preset_id": "swamp_miasma",
+  "display_name": "Болотная мгла (нефрит)",
+  "fog_color": "#61cc9e80",
+  "fog_density": 1.10,
+  "beam_color": "#6be8a8",
+  "beam_opacity": 0.20,
+  "mote_count": 42
+}

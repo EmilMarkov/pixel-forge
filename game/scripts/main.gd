@@ -1,0 +1,558 @@
+extends Node2D
+## «Ниже звона: Испытание колоколов» — лаконичный 2-комнатный игровой шоукейс Pixel Forge v2.
+## Использует все 14 активных модулей addons/pixel_forge/ органично, в едином художественном стиле 480×270.
+
+var pixel_viewport: PFPixelViewport = null
+var juice_manager: PFJuiceManager = null
+var camera: PFJuiceCamera2D = null
+var post_fx: PFPostProcessLayer = null
+var audio: ShowcaseAudio = null
+var hero: HeroController = null
+
+var _room_holder: Node2D = null
+var _current_room: Node2D = null
+var _room_index: int = 0  # 0 = Причал, 1 = Зал Восьмого Звона
+var _bells_rung: Array[bool] = [false, false]
+var _transitioning: bool = false
+
+# Лаконичный HUD строго в верхней полосе y = 6..20 (никогда не закрывает полосу пола/ног!)
+var _hud_layer: CanvasLayer = null
+var _hud_canvas: _ShowcaseHudCanvas = null
+var _fade_rect: ColorRect = null
+var _dev_panel: PanelContainer = null
+var _dev_visible: bool = false
+var _post_presets: Array[String] = ["industrial_night", "warm_amber", "blood_moon", "crt_clean", "gameboy_4color"]
+var _post_idx: int = 0
+var _mat_debug_mode: int = 0
+var _finale_shown: bool = false
+var _finale_timer: float = 0.0
+
+# QA & Screenshot Harness
+var _qa_mode: bool = false
+var _shot_dir: String = ""
+var _quit_when_done: bool = false
+var _qa_pass: int = 0
+var _qa_fail: int = 0
+
+
+func _ready() -> void:
+	PFGrid.apply_nearest(self)
+	_parse_args()
+	_build_core_systems()
+	_build_hud()
+	_load_room(0, 88.0, false)
+
+	if _qa_mode:
+		call_deferred("_run_qa_sequence")
+
+
+func _parse_args() -> void:
+	var args: PackedStringArray = OS.get_cmdline_user_args()
+	for a in args:
+		if a == "--qa":
+			_qa_mode = true
+		elif a == "--quit-when-done":
+			_quit_when_done = true
+		elif a.begins_with("--shotdir="):
+			_shot_dir = a.substr("--shotdir=".length())
+
+
+func _build_core_systems() -> void:
+	# 1. Pixel Perfect Viewport Controller (480x270, integer scaling, NEAREST)
+	pixel_viewport = PFPixelViewport.new()
+	pixel_viewport.name = "PixelViewport"
+	pixel_viewport.preset_name = "hd_pixel_480x270"
+	pixel_viewport.virtual_resolution = Vector2i(480, 270)
+	pixel_viewport.integer_scaling = true
+	pixel_viewport.apply_to_window = false
+	add_child(pixel_viewport)
+
+	# 2. Процедурный звук
+	audio = ShowcaseAudio.new()
+	audio.name = "ShowcaseAudio"
+	add_child(audio)
+
+	# 3. Контейнер текущей комнаты
+	_room_holder = Node2D.new()
+	_room_holder.name = "RoomHolder"
+	add_child(_room_holder)
+
+	# 4. Герой (Настройщик колоколов)
+	hero = HeroController.new()
+	hero.name = "Hero"
+	hero.z_index = 8
+	add_child(hero)
+	hero.strike_impact.connect(_on_hero_strike)
+	hero.step_sound_requested.connect(func(heavy: bool) -> void: audio.play("land" if heavy else "step", 0.08, -10.0))
+	hero.dash_sound_requested.connect(func() -> void: audio.play("dash", 0.06, -9.0))
+	hero.swing_sound_requested.connect(func() -> void: audio.play("fork_swing", 0.08, -9.0))
+	hero.hp_changed.connect(func(_hp: int, _mhp: int) -> void: _refresh_hud())
+
+	# 5. Камера Pixel Forge с упреждением, дробной инерцией и pixel-snap
+	camera = PFJuiceCamera2D.new()
+	camera.name = "ShowcaseCamera"
+	camera.enabled = true
+	camera.follow_smooth = 8.0
+	camera.follow_offset = Vector2(0.0, -36.0)
+	camera.look_ahead_px = 24.0
+	camera.look_ahead_smooth = 4.5
+	camera.pixel_snap = true
+	camera.limit_left = 0
+	camera.limit_right = 720
+	camera.limit_top = 0
+	camera.limit_bottom = 270
+	add_child(camera)
+	camera.set_target(hero, true)
+
+	# 6. Центральный менеджер отдачи Game Juice Engine
+	juice_manager = PFJuiceManager.new()
+	juice_manager.name = "JuiceManager"
+	juice_manager.default_shake_max_px = 6.0
+	add_child(juice_manager)
+	juice_manager.register_camera(camera)
+
+	# 7. Стек пиксельной постобработки (тонкий bloom + Bayer dither + мягкая виньетка)
+	post_fx = PFPostProcessLayer.new()
+	post_fx.name = "PostProcess"
+	post_fx.layer = 20
+	post_fx.preset_name = "industrial_night"
+	post_fx.virtual_resolution = Vector2(480.0, 270.0)
+	post_fx.bloom_intensity = 0.24
+	post_fx.bloom_threshold = 0.70
+	post_fx.dither_strength = 0.08
+	post_fx.vignette_strength = 0.22
+	post_fx.split_tone_strength = 0.08
+	add_child(post_fx)
+
+
+func _build_hud() -> void:
+	_hud_layer = CanvasLayer.new()
+	_hud_layer.name = "HudLayer"
+	_hud_layer.layer = 40
+	add_child(_hud_layer)
+
+	_hud_canvas = _ShowcaseHudCanvas.new()
+	_hud_canvas.name = "HudCanvas"
+	_hud_layer.add_child(_hud_canvas)
+
+	# Переход между комнатами
+	_fade_rect = ColorRect.new()
+	_fade_rect.name = "RoomFade"
+	_fade_rect.color = Color(0.04, 0.05, 0.09, 0.0)
+	_fade_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	_fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_hud_layer.add_child(_fade_rect)
+
+	# Скрываемая панель студийного инспектора Pixel Forge (F1)
+	_dev_panel = PanelContainer.new()
+	_dev_panel.name = "StudioBar"
+	_dev_panel.visible = false
+	_dev_panel.position = Vector2(8.0, 26.0)
+	var style := StyleBoxFlat.new()
+	style.bg_color = Color(0.07, 0.08, 0.13, 0.86)
+	style.border_color = Color(0.45, 0.56, 0.68, 0.8)
+	style.set_border_width_all(1)
+	style.set_content_margin_all(4)
+	_dev_panel.add_theme_stylebox_override("panel", style)
+	_hud_layer.add_child(_dev_panel)
+
+	var hbox := HBoxContainer.new()
+	hbox.add_theme_constant_override("separation", 4)
+	_dev_panel.add_child(hbox)
+
+	_add_dev_btn(hbox, "PostFX [F2]", _cycle_post_preset)
+	_add_dev_btn(hbox, "Audit [F3]", _toggle_grayscale_audit)
+	_add_dev_btn(hbox, "Onion [F4]", _toggle_onion_skin)
+	_add_dev_btn(hbox, "MatDbg [F5]", _cycle_material_debug)
+	_add_dev_btn(hbox, "Room [Tab]", _toggle_room_quick)
+
+
+func _add_dev_btn(parent: HBoxContainer, caption: String, cb: Callable) -> void:
+	var btn := Button.new()
+	btn.text = caption
+	btn.focus_mode = Control.FOCUS_NONE
+	btn.add_theme_font_size_override("font_size", 8)
+	btn.pressed.connect(cb)
+	parent.add_child(btn)
+
+
+func _load_room(idx: int, spawn_x: float, face_left: bool) -> void:
+	if _current_room != null and is_instance_valid(_current_room):
+		_current_room.queue_free()
+		_current_room = null
+
+	_room_index = idx
+	if idx == 0:
+		var pier := RoomPier.new()
+		pier.name = "RoomPier"
+		_room_holder.add_child(pier)
+		pier.build_room(hero)
+		pier.pier_bell_rung.connect(_on_pier_bell_rung)
+		pier.exit_gate_entered.connect(_on_enter_bell_hall)
+		_current_room = pier
+		hero.configure_room(Callable(RoomPier, "sample_terrain_y"), 22.0, pier.get_walk_max_x(), spawn_x, face_left)
+		hero.set_look_target_provider(Callable(pier, "get_point_of_interest"))
+	else:
+		var hall := RoomBellHall.new()
+		hall.name = "RoomBellHall"
+		_room_holder.add_child(hall)
+		hall.build_room(hero)
+		hall.great_bell_rung.connect(_on_great_bell_rung)
+		hall.watchman_defeated.connect(_on_watchman_defeated)
+		hall.back_door_entered.connect(_on_return_to_pier)
+		if hall.watchman != null:
+			hall.watchman.attack_hit_check.connect(_on_watchman_attack)
+			hall.watchman.swing_sound_requested.connect(func() -> void: audio.play("watchman_swing", 0.06, -7.0))
+		_current_room = hall
+		hero.configure_room(Callable(RoomBellHall, "sample_terrain_y"), 20.0, 686.0, spawn_x, face_left)
+		hero.set_look_target_provider(Callable(hall, "get_point_of_interest"))
+
+	if camera != null:
+		camera.set_target(hero, true)
+	_apply_material_debug_to_room()
+	_refresh_hud()
+
+
+func _transition_to_room(idx: int, spawn_x: float, face_left: bool) -> void:
+	if _transitioning:
+		return
+	_transitioning = true
+	var tw: Tween = create_tween()
+	tw.tween_property(_fade_rect, "color:a", 1.0, 0.22)
+	tw.tween_callback(func() -> void: _load_room(idx, spawn_x, face_left))
+	tw.tween_property(_fade_rect, "color:a", 0.0, 0.26)
+	tw.tween_callback(func() -> void: _transitioning = false)
+
+
+func _on_pier_bell_rung() -> void:
+	_bells_rung[0] = true
+	audio.play("pier_bell", 0.02, -5.0)
+	audio.play("gate_open", 0.03, -8.0)
+	if juice_manager != null:
+		juice_manager.add_shake(0.38, Vector2.RIGHT, 5.0)
+		juice_manager.hit_stop(0.045, 0.08)
+	if _current_room is RoomPier:
+		hero.bounds_max_x = (_current_room as RoomPier).get_walk_max_x()
+	_refresh_hud()
+
+
+func _on_enter_bell_hall() -> void:
+	_transition_to_room(1, 46.0, false)
+
+
+func _on_return_to_pier() -> void:
+	_transition_to_room(0, 628.0, true)
+
+
+func _on_watchman_defeated() -> void:
+	audio.play("hit_clang", 0.04, -4.0)
+	_refresh_hud()
+
+
+func _on_great_bell_rung() -> void:
+	_bells_rung[1] = true
+	_finale_shown = true
+	_finale_timer = 5.0
+	audio.play("great_bell", 0.01, -3.0)
+	if juice_manager != null:
+		juice_manager.add_shake(0.68, Vector2.UP, 7.0)
+		juice_manager.hit_stop(0.065, 0.05)
+		juice_manager.slow_mo(0.35, 0.28, 0.35)
+	_refresh_hud()
+
+
+func _on_hero_strike(hit_world: Vector2, facing_dir: float, reach_px: float) -> void:
+	if _current_room is RoomPier:
+		var hit_bell: bool = (_current_room as RoomPier).check_hero_strike(hit_world, facing_dir, reach_px)
+		if hit_bell and juice_manager != null:
+			juice_manager.add_shake(0.28, Vector2(facing_dir, 0.0), 4.0)
+	elif _current_room is RoomBellHall:
+		var res: String = (_current_room as RoomBellHall).check_hero_strike(hit_world, facing_dir, reach_px)
+		if res == "watchman":
+			audio.play("hit_clang", 0.07, -5.0)
+		elif res == "great_bell":
+			audio.play("great_bell", 0.01, -3.0)
+
+
+func _on_watchman_attack(hit_world: Vector2, _facing_dir: float, reach_px: float) -> void:
+	if hero == null:
+		return
+	var hcenter: Vector2 = hero.global_position + Vector2(0.0, -22.0)
+	if hit_world.distance_to(hcenter) <= reach_px:
+		audio.play("hurt", 0.05, -6.0)
+		hero.take_damage(1, hit_world.x)
+
+
+func _refresh_hud() -> void:
+	if _hud_canvas == null or hero == null:
+		return
+	_hud_canvas.hp = hero.hp
+	_hud_canvas.max_hp = hero.max_hp
+	_hud_canvas.bell_pier_rung = _bells_rung[0]
+	_hud_canvas.bell_great_rung = _bells_rung[1]
+	_hud_canvas.room_title = "КОЛОКОЛЬНЫЙ ПРИЧАЛ" if _room_index == 0 else "ЗАЛ ВОСЬМОГО ЗВОНА"
+	_hud_canvas.finale_alpha = clampf(_finale_timer * 0.6, 0.0, 1.0) if _finale_shown else 0.0
+	_hud_canvas.audit_active = post_fx != null and post_fx.grayscale_audit
+	_hud_canvas.queue_redraw()
+
+
+func _process(delta: float) -> void:
+	if hero != null and camera != null:
+		camera.set_facing_dir(-1.0 if hero.facing_left else 1.0)
+	if _finale_shown and _finale_timer > 0.0:
+		_finale_timer = maxf(0.0, _finale_timer - delta)
+		_refresh_hud()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventKey and event.pressed and not event.echo:
+		var kc: int = (event as InputEventKey).keycode
+		if kc == KEY_F1:
+			_dev_visible = not _dev_visible
+			if _dev_panel != null:
+				_dev_panel.visible = _dev_visible
+		elif kc == KEY_F2:
+			_cycle_post_preset()
+		elif kc == KEY_F3:
+			_toggle_grayscale_audit()
+		elif kc == KEY_F4:
+			_toggle_onion_skin()
+		elif kc == KEY_F5:
+			_cycle_material_debug()
+		elif kc == KEY_TAB:
+			_toggle_room_quick()
+
+
+func _cycle_post_preset() -> void:
+	_post_idx = (_post_idx + 1) % _post_presets.size()
+	if post_fx != null:
+		post_fx.grayscale_audit = false
+		post_fx.preset_name = _post_presets[_post_idx]
+		if _post_presets[_post_idx] == "industrial_night":
+			post_fx.bloom_intensity = 0.24
+			post_fx.dither_strength = 0.08
+			post_fx.vignette_strength = 0.22
+	_refresh_hud()
+
+
+func _toggle_grayscale_audit() -> void:
+	if post_fx != null:
+		post_fx.grayscale_audit = not post_fx.grayscale_audit
+	_refresh_hud()
+
+
+func _toggle_onion_skin() -> void:
+	if hero != null and hero.skin != null:
+		hero.skin.onion_skin_enabled = not hero.skin.onion_skin_enabled
+
+
+func _cycle_material_debug() -> void:
+	_mat_debug_mode = (_mat_debug_mode + 1) % 5
+	_apply_material_debug_to_room()
+
+
+func _apply_material_debug_to_room() -> void:
+	if _current_room == null:
+		return
+	var list: Array = []
+	if _current_room is RoomPier:
+		list = (_current_room as RoomPier).material_sprites
+	elif _current_room is RoomBellHall:
+		list = (_current_room as RoomBellHall).material_sprites
+	for sp in list:
+		if sp is PFMaterialSprite2D:
+			(sp as PFMaterialSprite2D).material_debug_view = _mat_debug_mode
+
+
+func _toggle_room_quick() -> void:
+	if _room_index == 0:
+		_load_room(1, 56.0, false)
+	else:
+		_load_room(0, 88.0, false)
+
+
+# ============================================================================== АВТОМАТИЧЕСКИЙ QA И СЪЁМКА 6 КАДРОВ 480×270
+func _qa_check(cond: bool, msg: String) -> void:
+	if cond:
+		_qa_pass += 1
+		print("[QA PASS] ", msg)
+	else:
+		_qa_fail += 1
+		push_error("[QA FAIL] " + msg)
+		print("[QA FAIL] ", msg)
+
+
+func _wait_frames(n: int) -> void:
+	for _i in n:
+		await get_tree().process_frame
+
+
+func _capture_shot(filename: String) -> void:
+	if _shot_dir == "":
+		return
+	DirAccess.make_dir_recursive_absolute(_shot_dir)
+	await RenderingServer.frame_post_draw
+	var img: Image = get_viewport().get_texture().get_image()
+	if img == null or img.is_empty():
+		return
+	var full_p: String = _shot_dir.path_join(filename)
+	img.save_png(full_p)
+	print("[QA SHOT] Saved %dx%d -> %s" % [img.get_width(), img.get_height(), full_p])
+
+
+func _run_qa_sequence() -> void:
+	hero.input_override_active = true
+	await _wait_frames(18)
+
+	# Проверка 1: Инициализация Pixel Forge v2 и комнаты 1
+	_qa_check(pixel_viewport != null and pixel_viewport.virtual_resolution == Vector2i(480, 270), "PFPixelViewport 480x270 active")
+	_qa_check(hero != null and hero.skin != null and hero.skeleton != null, "2.0 Pixel Skinning System bound on Hero")
+	_qa_check(hero.skin.get_output_sprite() != null and hero.skin.get_output_sprite().texture != null, "Hero SubViewport skin texture valid")
+	_qa_check(_current_room is RoomPier, "Room 1 (Pier) loaded cleanly")
+	var pier: RoomPier = _current_room as RoomPier
+	_qa_check(pier.reflection_surface != null and pier.reflection_surface.has_back_buffer_copy(), "1.2 PFReflectionSurface2D active on canal")
+	_qa_check(pier.banners.size() == 2 and pier.chains.size() == 1, "2.5 PFClothBanner2D & 2.3 PFVerletChain2D active in Pier")
+	_qa_check(absf(hero.global_position.y - RoomPier.sample_terrain_y(hero.global_position.x)) <= 1.5, "Hero feet grounded cleanly on Pier stone")
+
+	# КАДР 1: Открывающий кадр «Колокольный причал» (башня, фонари, отражения, знамя, герой на камне)
+	hero.global_position = Vector2(216.0, RoomPier.sample_terrain_y(216.0))
+	hero.facing_left = false
+	hero.foot_stepper.snap_feet_to_ground()
+	camera.set_target(hero, true)
+	await _wait_frames(14)
+	await _capture_shot("01_pier_opening.png")
+
+	# Движение к Колоколу Причала через ступени и удар камертоном!
+	hero.override_move_x = 1.0
+	await _wait_frames(40)
+	hero.override_move_x = 0.0
+	hero.global_position = Vector2(486.0, RoomPier.sample_terrain_y(486.0))
+	hero.facing_left = false
+	hero.foot_stepper.snap_feet_to_ground()
+	camera.set_target(hero, true)
+	await _wait_frames(10)
+	hero.trigger_attack()
+	await _wait_frames(13)
+	# КАДР 2: Удар камертоном по Колоколу Причала (резонансное кольцо, искры, подъём ворот!)
+	await _capture_shot("02_pier_run_and_strike.png")
+	await _wait_frames(18)
+	_qa_check(pier.gate_open and _bells_rung[0], "Pier Bell struck -> resonance ring & Iron Gate opened")
+
+	# Переход в Комнату 2 — «Зал Восьмого Звона»
+	_load_room(1, 56.0, false)
+	await _wait_frames(12)
+	_qa_check(_current_room is RoomBellHall, "Room 2 (Bell Hall) loaded cleanly")
+	var hall: RoomBellHall = _current_room as RoomBellHall
+	_qa_check(hall.curtain != null and hall.spider != null and hall.watchman != null, "Curtain, Multi-Leg IK Spider & Watchman active")
+
+	# Проход через бархатную занавеску для физического взаимодействия ткани
+	hero.override_move_x = 1.0
+	await _wait_frames(22)
+	hero.override_move_x = 0.0
+	camera.set_target(hero, true)
+	await _wait_frames(8)
+	# КАДР 3: Вход в Зал Восьмого Звона (расходящаяся бархатная занавеска, витражные лучи god-rays, цепи, Дозорный)
+	await _capture_shot("03_hall_entrance_curtain.png")
+
+	# Боевая стычка с Дозорным колокольни (красный телеграф + удар камертоном + искры + hit flash!)
+	hero.global_position = Vector2(304.0, RoomBellHall.sample_terrain_y(304.0))
+	hero.facing_left = false
+	hero.foot_stepper.snap_feet_to_ground()
+	hall.watchman.global_position = Vector2(354.0, RoomBellHall.sample_terrain_y(354.0))
+	hall.watchman.facing_left = true
+	hall.watchman.force_telegraph_pose()
+	camera.set_target(hero, true)
+	await _wait_frames(12)
+	hero.trigger_attack()
+	await _wait_frames(8)
+	# КАДР 4: Бой с Дозорным колокольни (телеграф, замах/удар, скиннинг обоих персонажей!)
+	await _capture_shot("04_hall_watchman_combat.png")
+	await _wait_frames(22)
+	_qa_check(hall.watchman.hp < hall.watchman.max_hp, "Watchman hit detection & Game Juice feedback working")
+
+	# Добиваем Дозорного и поднимаемся по ступеням к Великому Восьмому Колоколу
+	hall.watchman.take_hit(hero.global_position.x, 5)
+	await _wait_frames(18)
+	# Дожидаемся окончания slow-motion от boss_finisher перед финальным ударом по Колоколу
+	var wait_guard: int = 0
+	while Engine.time_scale < 0.95 and wait_guard < 90:
+		await get_tree().process_frame
+		wait_guard += 1
+	_qa_check(not hall.watchman.is_alive(), "Watchman defeated cleanly")
+
+	hero.global_position = Vector2(588.0, RoomBellHall.sample_terrain_y(588.0))
+	hero.facing_left = false
+	hero.foot_stepper.snap_feet_to_ground()
+	camera.set_target(hero, true)
+	await _wait_frames(22)
+	hero.trigger_attack()
+	await _wait_frames(14)
+	# КАДР 5: Кульминация у Великого Восьмого Колокола (паук с IK-лапами на ступенях, удар, двойная волна, финал!)
+	await _capture_shot("05_hall_eighth_bell_climax.png")
+	await _wait_frames(14)
+	_qa_check(hall.great_bell_awakened and _bells_rung[1], "Great Eighth Bell climax awakened")
+
+	# КАДР 6: Аудит светотеневой иерархии (F3 grayscale_audit)
+	post_fx.grayscale_audit = true
+	_refresh_hud()
+	await _wait_frames(8)
+	await _capture_shot("06_grayscale_value_audit.png")
+	post_fx.grayscale_audit = false
+	_refresh_hud()
+
+	print("[QA SUMMARY] PASS=%d FAIL=%d" % [_qa_pass, _qa_fail])
+	if _quit_when_done:
+		get_tree().quit(0 if _qa_fail == 0 else 1)
+
+
+# ============================================================================== ЛАКОНИЧНЫЙ ВЕРХНИЙ HUD (y = 6..20, не заслоняет сцену!)
+class _ShowcaseHudCanvas extends Node2D:
+	var hp: int = 3
+	var max_hp: int = 3
+	var bell_pier_rung: bool = false
+	var bell_great_rung: bool = false
+	var room_title: String = "КОЛОКОЛЬНЫЙ ПРИЧАЛ"
+	var finale_alpha: float = 0.0
+	var audit_active: bool = false
+
+	func _draw() -> void:
+		var font: Font = ThemeDB.fallback_font
+		# Тонкая полупрозрачная верхняя плашка y = 4..20 (всего 16px, никогда не трогает сцену и ноги!)
+		draw_rect(Rect2(Vector2(0.0, 0.0), Vector2(480.0, 20.0)), Color(0.04, 0.05, 0.09, 0.42))
+		draw_line(Vector2(0.0, 20.0), Vector2(480.0, 20.0), Color(0.32, 0.40, 0.50, 0.35), 1.0)
+
+		# Слева: 3 ячейки стойкости (латунь/бирюза) + 2 ромба резонанса колоколов
+		for i in max_hp:
+			var px: float = 10.0 + float(i) * 11.0
+			draw_rect(Rect2(Vector2(px - 1.0, 6.0), Vector2(9.0, 8.0)), Color("#14121b"))
+			var col: Color = Color("#e3bc68") if i < hp else Color("#282e3b")
+			draw_rect(Rect2(Vector2(px, 7.0), Vector2(7.0, 6.0)), col)
+			if i < hp:
+				draw_rect(Rect2(Vector2(px, 7.0), Vector2(7.0, 2.0)), Color("#fff2cc"))
+
+		# Ромбы двух колоколов
+		for b in 2:
+			var bx: float = 54.0 + float(b) * 14.0
+			var by: float = 10.0
+			var rung: bool = bell_pier_rung if b == 0 else bell_great_rung
+			var pts := PackedVector2Array([
+				Vector2(bx, by - 4.0),
+				Vector2(bx + 4.0, by),
+				Vector2(bx, by + 4.0),
+				Vector2(bx - 4.0, by),
+			])
+			draw_colored_polygon(pts, Color("#7ff0e6") if rung else Color("#2a3444"))
+			draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]]), Color("#12161e"), 1.0)
+
+		# Центр: лаконичное название комнаты
+		if font != null:
+			var title_str: String = room_title + (" [AUDIT]" if audit_active else "")
+			draw_string(font, Vector2(180.0, 14.0), title_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("#dce6f2"))
+			draw_string(font, Vector2(354.0, 14.0), "A/D · SPACE · J · F1", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(0.68, 0.76, 0.86, 0.78))
+
+		# Лаконичная финальная строка пробуждения Восьмого звона (по центру вверху, y = 34)
+		if finale_alpha > 0.02 and font != null:
+			var a: float = finale_alpha
+			draw_rect(Rect2(Vector2(118.0, 28.0), Vector2(244.0, 22.0)), Color(0.05, 0.07, 0.12, 0.78 * a))
+			draw_rect(Rect2(Vector2(118.0, 28.0), Vector2(244.0, 22.0)), Color(0.55, 0.90, 0.85, 0.85 * a), false, 1.0)
+			draw_string(font, Vector2(146.0, 42.0), "ВОСЬМОЙ ЗВОН ПРОБУЖДЁН", HORIZONTAL_ALIGNMENT_LEFT, -1, 11, Color(0.96, 0.92, 0.78, a))

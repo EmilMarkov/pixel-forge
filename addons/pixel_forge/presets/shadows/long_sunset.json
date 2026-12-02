@@ -1,0 +1,7 @@
+{
+  "preset_id": "long_sunset",
+  "display_name": "Длинная тень (низкое солнце)",
+  "sun_direction": [0.85, 0.24],
+  "silhouette_skew": 0.72,
+  "silhouette_scale_y": 0.44
+}

@@ -1,0 +1,313 @@
+class_name RoomPier
+extends Node2D
+## Комната 1 — «КОЛОКОЛЬНЫЙ ПРИЧАЛ» (720×270):
+## Органично задействует:
+## - PFLightEnvironment + Bayer-dithered PFLight2D (3 уличных фонаря + маяк колокола);
+## - PFMaterialSprite2D (мокрый камень причала, состаренное дерево ящиков, кованые ворота, бронзовый колокол);
+## - PFReflectionSurface2D (живые пиксельные отражения башни, фонарей, знамён и героя в канале);
+## - PFClothBanner2D (знамя колокольни и портовый флаг, реагирующие на ветер и героя);
+## - PFVerletChain2D (тяжёлая железная цепь на кране слева);
+## - PFVolumetricFog2D + PFAtmosphere2D (стелющийся ночной туман над водой и искры-мотыльки).
+
+signal pier_bell_rung()
+signal exit_gate_entered()
+
+const ROOM_WIDTH := 720.0
+const ROOM_HEIGHT := 270.0
+const EXIT_X := 664.0
+
+var gate_open: bool = false
+var pier_bell: BellMechanism = null
+var reflection_surface: PFReflectionSurface2D = null
+var banners: Array[PFClothBanner2D] = []
+var chains: Array[PFVerletChain2D] = []
+var material_sprites: Array[PFMaterialSprite2D] = []
+
+var _gate_sprite: PFMaterialSprite2D = null
+var _gate_light: PFLight2D = null
+var _gate_y_closed: float = 164.0
+var _gate_y_open: float = 104.0
+var _hero_ref: Node2D = null
+var _exit_triggered: bool = false
+
+
+static func sample_terrain_y(wx: float) -> float:
+	if wx < 128.0:
+		return 200.0
+	if wx < 164.0:
+		return 208.0
+	if wx < 468.0:
+		return 216.0
+	if wx < 580.0:
+		return 208.0
+	return 200.0
+
+
+func build_room(hero: Node2D) -> void:
+	_hero_ref = hero
+	PFGrid.apply_nearest(self)
+
+	# 1. Глобальный контроллер ночного освещения
+	var env := PFLightEnvironment.new()
+	env.name = "PierLightEnv"
+	env.mood = "custom"
+	env.ambient_color = Color("#546282")
+	env.global_energy_mult = 1.05
+	env.bounce_light_mult = 1.0
+	add_child(env)
+
+	# 2. Дальний многоплановый фон (небо, луна, колокольня, поручни, канал)
+	var bg := Sprite2D.new()
+	bg.name = "PierBg"
+	bg.centered = false
+	bg.texture = load("res://game/assets/generated/room_pier_bg.png") as Texture2D
+	bg.z_index = 0
+	PFGrid.apply_nearest(bg)
+	add_child(bg)
+
+	# 3. Уличные кованые фонари + тёплые Bayer-dithered PFLight2D
+	var lantern_tex: Texture2D = load("res://game/assets/generated/lantern_post.png") as Texture2D
+	var lantern_xs: Array[float] = [96.0, 318.0, 608.0]
+	for i in lantern_xs.size():
+		var lx: float = lantern_xs[i]
+		var floor_y: float = sample_terrain_y(lx)
+		var post := PFMaterialSprite2D.new()
+		post.name = "LanternPost%d" % i
+		post.albedo_texture = lantern_tex
+		post.material_preset = "forged_metal"
+		post.emission_enabled = true
+		post.auto_emission_map = true
+		post.emission_luma_threshold = 0.72
+		post.emission_color = Color("#ffe09a")
+		post.emission_energy = 1.15
+		post.position = Vector2(lx, floor_y - 27.0)
+		post.z_index = 2
+		add_child(post)
+		material_sprites.append(post)
+
+		var lt := PFLight2D.new()
+		lt.name = "LanternLight%d" % i
+		lt.preset_name = "torch_warm"
+		lt.light_color = Color("#ffbd66")
+		lt.energy = 1.25 if i != 1 else 1.38
+		lt.radius_px = 128
+		lt.falloff_steps = 8
+		lt.dither_falloff = true
+		lt.cast_shadows = false
+		lt.bounce_enabled = true
+		lt.bounce_tint = Color("#cc6836")
+		lt.bounce_strength = 0.24
+		lt.position = Vector2(lx, floor_y - 44.0)
+		lt.z_index = 3
+		add_child(lt)
+
+	# 4. Деревянные ящики с материалом aged_wood (жёстко прижаты к полу!)
+	var crate_tex: Texture2D = load("res://game/assets/generated/wood_crate.png") as Texture2D
+	var crate_specs: Array = [
+		[44.0, 200.0],
+		[69.0, 200.0],
+		[552.0, 208.0],
+	]
+	for idx in crate_specs.size():
+		var cx: float = float(crate_specs[idx][0])
+		var cy: float = float(crate_specs[idx][1])
+		var crate := PFMaterialSprite2D.new()
+		crate.name = "WoodCrate%d" % idx
+		crate.albedo_texture = crate_tex
+		crate.material_preset = "aged_wood"
+		crate.position = Vector2(cx, cy - 12.0)
+		crate.z_index = 2
+		add_child(crate)
+		material_sprites.append(crate)
+
+	# 5. Развевающиеся знамёна (PFClothBanner2D) на кирпичных фасадах (без парения в воздухе!)
+	var banner1 := PFClothBanner2D.new()
+	banner1.name = "TowerBanner"
+	banner1.preset_name = "castle_banner"
+	banner1.cloth_size = Vector2(20.0, 44.0)
+	banner1.cloth_color = Color("#8f2c3a")
+	banner1.shade_color = Color("#4d1620")
+	banner1.highlight_color = Color("#bf4352")
+	banner1.accent_color = Color("#e3be68")
+	banner1.wind_velocity = Vector2(18.0, -2.0)
+	banner1.wind_turbulence = 20.0
+	banner1.position = Vector2(128.0, 102.0)
+	banner1.z_index = 3
+	add_child(banner1)
+	banners.append(banner1)
+
+	var flag2 := PFClothBanner2D.new()
+	flag2.name = "PierFlag"
+	flag2.preset_name = "battle_flag"
+	flag2.cloth_size = Vector2(28.0, 18.0)
+	flag2.cloth_color = Color("#345966")
+	flag2.shade_color = Color("#1c323b")
+	flag2.highlight_color = Color("#548594")
+	flag2.accent_color = Color("#8ae6d8")
+	flag2.wind_velocity = Vector2(30.0, -2.0)
+	flag2.wind_turbulence = 22.0
+	flag2.position = Vector2(578.0, 86.0)
+	flag2.z_index = 3
+	add_child(flag2)
+	banners.append(flag2)
+
+	# 6. Тяжёлая кованая цепь строго на конце стрелы портового крана (x=291, y=72)
+	var chain := PFVerletChain2D.new()
+	chain.name = "CraneChain"
+	chain.preset_name = "iron_chain"
+	chain.node_count = 13
+	chain.segment_length = 4.5
+	chain.gravity = Vector2(0.0, 260.0)
+	chain.wind_velocity = Vector2(5.0, 0.0)
+	chain.wind_turbulence = 8.0
+	chain.position = Vector2(291.0, 72.0)
+	chain.z_index = 3
+	add_child(chain)
+	chains.append(chain)
+
+	# 7. Интерактивный Резонансный Колокол причала (y_floor = 208)
+	pier_bell = BellMechanism.new()
+	pier_bell.name = "PierBell"
+	pier_bell.position = Vector2(514.0, 208.0)
+	pier_bell.z_index = 4
+	add_child(pier_bell)
+	pier_bell.setup(
+		"pier_bell",
+		load("res://game/assets/generated/pier_bell.png") as Texture2D,
+		-24.0,
+		false
+	)
+	pier_bell.bell_rung.connect(_on_pier_bell_rung)
+
+	# 8. Железные ворота строго в центре арки сторожки (x = 651, floor_y = 200)
+	_gate_sprite = PFMaterialSprite2D.new()
+	_gate_sprite.name = "IronGate"
+	_gate_sprite.albedo_texture = load("res://game/assets/generated/iron_gate.png") as Texture2D
+	_gate_sprite.material_preset = "forged_metal"
+	_gate_sprite.position = Vector2(651.0, _gate_y_closed)
+	_gate_sprite.z_index = 3
+	add_child(_gate_sprite)
+	material_sprites.append(_gate_sprite)
+
+	_gate_light = PFLight2D.new()
+	_gate_light.name = "GateSealLight"
+	_gate_light.preset_name = "biolum_jade"
+	_gate_light.light_color = Color("#6be8dc")
+	_gate_light.energy = 0.25
+	_gate_light.radius_px = 96
+	_gate_light.cast_shadows = false
+	_gate_light.position = Vector2(666.0, 170.0)
+	_gate_light.z_index = 4
+	add_child(_gate_light)
+
+	# 9. Передний твёрдый рельеф (мокрый камень причала с читаемой кладкой и мягким блеском)
+	var ground := PFMaterialSprite2D.new()
+	ground.name = "PierGround"
+	ground.centered = false
+	ground.albedo_texture = load("res://game/assets/generated/room_pier_ground.png") as Texture2D
+	ground.material_preset = "wet_stone"
+	ground.wetness = 0.22
+	ground.roughness = 0.54
+	ground.spec_intensity = 0.65
+	ground.z_index = 5
+	add_child(ground)
+	material_sprites.append(ground)
+
+	# 10. Отражение в воде канала (z=9 -> отражает башню, фонари, знамёна И героя на мостике!)
+	reflection_surface = PFReflectionSurface2D.new()
+	reflection_surface.name = "CanalReflection"
+	reflection_surface.preset_name = "calm_pond"
+	reflection_surface.surface_size = Vector2(258.0, 46.0)
+	reflection_surface.position = Vector2(188.0, 224.0)
+	reflection_surface.reflection_opacity = 0.78
+	reflection_surface.brightness = 1.15
+	reflection_surface.wave_amp_px = 1.75
+	reflection_surface.wave_freq = 0.38
+	reflection_surface.wave_speed = 2.4
+	reflection_surface.tint_color = Color("#122436")
+	reflection_surface.tint_mix = 0.32
+	reflection_surface.shoreline_color = Color(0.56, 0.80, 0.96, 0.65)
+	reflection_surface.shoreline_px = 1.0
+	reflection_surface.z_index = 9
+	add_child(reflection_surface)
+
+	# 11. Каменные сваи поверх отражения (чтобы вода была физически под арками моста!)
+	var pilings := _BridgePilings.new()
+	pilings.name = "BridgePilings"
+	pilings.z_index = 10
+	add_child(pilings)
+
+	# 12. Объёмный стелющийся туман и взвешенные ночные частицы
+	var fog := PFVolumetricFog2D.new()
+	fog.name = "CanalFog"
+	fog.preset_name = "moonlit_fog"
+	fog.area_size = Vector2(720.0, 74.0)
+	fog.position = Vector2(0.0, 196.0)
+	fog.fog_color = Color(0.48, 0.68, 0.84, 0.24)
+	fog.fog_shadow_color = Color(0.12, 0.20, 0.34, 0.16)
+	fog.density = 0.72
+	fog.z_index = 11
+	add_child(fog)
+
+	var atmo := PFAtmosphere2D.new()
+	atmo.name = "PierAtmosphere"
+	atmo.preset_name = "moonlit_fog"
+	atmo.bounds_size = Vector2(720.0, 240.0)
+	atmo.mote_count = 36
+	atmo.mote_color = Color(0.76, 0.88, 0.98, 0.58)
+	atmo.cloud_shadows_enabled = false
+	atmo.z_index = 12
+	add_child(atmo)
+
+	# Подключаем героя к интерактивным знамёнам (после add_child!)
+	if _hero_ref != null and is_instance_valid(_hero_ref):
+		for b in banners:
+			b.interactor_paths = [b.get_path_to(_hero_ref)]
+
+
+func get_walk_max_x() -> float:
+	return 696.0 if gate_open else 634.0
+
+
+func get_point_of_interest(from_pos: Vector2) -> Vector2:
+	if not gate_open and pier_bell != null:
+		return pier_bell.get_hit_center_world()
+	return Vector2(674.0, 174.0)
+
+
+func check_hero_strike(hit_world: Vector2, facing_dir: float, reach_px: float) -> bool:
+	if pier_bell == null:
+		return false
+	var bc: Vector2 = pier_bell.get_hit_center_world()
+	if hit_world.distance_to(bc) <= reach_px + pier_bell.hit_radius * 0.55:
+		pier_bell.ring(facing_dir)
+		return true
+	return false
+
+
+func _on_pier_bell_rung(_id: String, _wpos: Vector2) -> void:
+	if not gate_open:
+		gate_open = true
+		var tw: Tween = create_tween()
+		tw.tween_property(_gate_sprite, "position:y", _gate_y_open, 0.85).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		if _gate_light != null:
+			var tw_l: Tween = create_tween()
+			tw_l.tween_property(_gate_light, "energy", 1.55, 0.65)
+	pier_bell_rung.emit()
+
+
+func _process(_delta: float) -> void:
+	if gate_open and not _exit_triggered and _hero_ref != null and is_instance_valid(_hero_ref):
+		if _hero_ref.global_position.x >= EXIT_X:
+			_exit_triggered = true
+			exit_gate_entered.emit()
+
+
+class _BridgePilings extends Node2D:
+	func _draw() -> void:
+		for px in [208, 280, 352, 424]:
+			draw_rect(Rect2(Vector2(float(px), 224.0), Vector2(14.0, 46.0)), Color("#18212b"))
+			draw_rect(Rect2(Vector2(float(px), 224.0), Vector2(3.0, 46.0)), Color("#344554"))
+			draw_rect(Rect2(Vector2(float(px) + 12.0, 224.0), Vector2(2.0, 46.0)), Color("#0c1118"))
+			for ry in [234, 248, 262]:
+				draw_line(Vector2(float(px), float(ry)), Vector2(float(px) + 14.0, float(ry)), Color("#0e151e"), 1.0)

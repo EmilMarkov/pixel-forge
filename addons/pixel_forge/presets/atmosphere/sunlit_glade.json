@@ -1,0 +1,9 @@
+{
+  "preset_id": "sunlit_glade",
+  "display_name": "Солнечная поляна (пыльца)",
+  "fog_color": "#f2ebc738",
+  "fog_density": 0.50,
+  "beam_color": "#fff1b8",
+  "beam_opacity": 0.26,
+  "mote_count": 32
+}

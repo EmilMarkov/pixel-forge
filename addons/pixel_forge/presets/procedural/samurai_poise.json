@@ -1,0 +1,10 @@
+{
+  "preset_id": "samurai_poise",
+  "display_name": "Выдержка самурая",
+  "spring_freq": 22.0,
+  "spring_damping": 0.72,
+  "breath_amp": 0.022,
+  "tilt_max_deg": 7.0,
+  "jump_stretch": 0.12,
+  "land_squash": 0.16
+}

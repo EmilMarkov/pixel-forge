@@ -1,0 +1,241 @@
+@tool
+class_name PFInspectorPlugin
+extends EditorInspectorPlugin
+## Контекстные кнопки и быстрые действия в инспекторе Godot для всех нод Pixel Forge.
+
+
+func _can_handle(object: Object) -> bool:
+	return (
+		object is PFLight2D
+		or object is PFMaterialSprite2D
+		or object is PFNormalSprite2D
+		or object is PFReflectionSurface2D
+		or object is PFAtmosphere2D
+		or object is PFPostProcessLayer
+		or object is PFDropShadow2D
+		or object is PFPixelViewport
+		or object is PFPixelSkin2D
+		or object is PFPixelSkeleton2D
+		or object is PFProceduralRig2D
+		or object is PFMultiLegCreature2D
+		or object is PFFootStepper2D
+		or object is PFIKSolver2D
+		or object is PFVerletChain2D
+		or object is PFLayeredAnimator2D
+		or object is PFClothBanner2D
+		or object is PFJuiceManager
+	)
+
+
+func _parse_begin(object: Object) -> void:
+	if object is PFMaterialSprite2D:
+		var ms: PFMaterialSprite2D = object as PFMaterialSprite2D
+		_add_action_row([
+			["Rebuild Maps & Emission", ms.rebuild_maps],
+			["Cycle View (Lit/Norm/Depth/Em/Wet)", _cycle_material_debug.bind(ms)],
+			["Apply Material Preset", _apply_material_preset.bind(ms)],
+		])
+	elif object is PFNormalSprite2D:
+		var sp: PFNormalSprite2D = object as PFNormalSprite2D
+		_add_action_row([
+			["Rebuild Normal & Depth Maps", sp.rebuild_maps],
+			["Cycle View (Lit / Normal / Depth)", _cycle_sprite_debug.bind(sp)],
+		])
+	elif object is PFLight2D:
+		var lt: PFLight2D = object as PFLight2D
+		_add_action_row([
+			["Rebuild Quantized Light", lt.rebuild_lights],
+			["Apply Selected Preset", _apply_light_preset.bind(lt)],
+		])
+	elif object is PFReflectionSurface2D:
+		var rs: PFReflectionSurface2D = object as PFReflectionSurface2D
+		_add_action_row([
+			["Rebuild Surface", rs.rebuild_surface],
+			["Apply Reflection Preset", _apply_reflection_preset.bind(rs)],
+		])
+	elif object is PFAtmosphere2D:
+		var atmo: PFAtmosphere2D = object as PFAtmosphere2D
+		_add_action_row([
+			["Rebuild Motes", atmo.rebuild_motes],
+			["Apply Atmosphere Preset", _apply_atmo_preset.bind(atmo)],
+		])
+	elif object is PFPostProcessLayer:
+		var pp: PFPostProcessLayer = object as PFPostProcessLayer
+		_add_action_row([
+			["Apply Post Preset", _apply_post_preset.bind(pp)],
+			["Toggle Grayscale Audit", _toggle_grayscale_audit.bind(pp)],
+		])
+	elif object is PFDropShadow2D:
+		var ds: PFDropShadow2D = object as PFDropShadow2D
+		_add_action_row([
+			["Rebuild Shadow", ds.rebuild_shadow],
+			["Apply Shadow Preset", _apply_shadow_preset.bind(ds)],
+		])
+	elif object is PFPixelViewport:
+		var pv: PFPixelViewport = object as PFPixelViewport
+		_add_action_row([
+			["Apply Viewport Settings", pv.apply_settings],
+			["Apply Pixel Preset", _apply_pixel_preset.bind(pv)],
+		])
+	elif object is PFPixelSkin2D:
+		var skin: PFPixelSkin2D = object as PFPixelSkin2D
+		_add_action_row([
+			["Toggle Onion Skin", _toggle_skin_onion.bind(skin)],
+			["Test Hit Flash", _test_skin_flash.bind(skin)],
+		])
+	elif object is PFPixelSkeleton2D:
+		var sk: PFPixelSkeleton2D = object as PFPixelSkeleton2D
+		_add_action_row([
+			["Solve Skeleton", sk.solve],
+		])
+	elif object is PFProceduralRig2D:
+		var rig: PFProceduralRig2D = object as PFProceduralRig2D
+		_add_action_row([
+			["Preview Land Squash", rig.trigger_land.bind(1.1)],
+			["Preview Impact Bump", rig.trigger_bump.bind(Vector2.LEFT, 1.2)],
+			["Reset Rest Pose", rig.reset_rest_pose],
+		])
+	elif object is PFMultiLegCreature2D:
+		var mc: PFMultiLegCreature2D = object as PFMultiLegCreature2D
+		_add_action_row([
+			["Rebuild Legs", mc.rebuild_legs],
+			["Apply Creature Preset", _apply_ik_creature_preset.bind(mc)],
+		])
+	elif object is PFFootStepper2D:
+		var fs: PFFootStepper2D = object as PFFootStepper2D
+		_add_action_row([
+			["Snap Feet to Ground", fs.snap_feet_to_ground],
+		])
+	elif object is PFIKSolver2D:
+		var ik: PFIKSolver2D = object as PFIKSolver2D
+		_add_action_row([
+			["Solve Two-Bone IK", ik.solve],
+		])
+	elif object is PFVerletChain2D:
+		var vc: PFVerletChain2D = object as PFVerletChain2D
+		_add_action_row([
+			["Reset Chain", vc.reset_chain],
+			["Test Wind Impulse", vc.add_impulse.bind(Vector2(240.0, -90.0))],
+			["Apply Chain Preset", _apply_chain_preset.bind(vc)],
+		])
+	elif object is PFLayeredAnimator2D:
+		var la: PFLayeredAnimator2D = object as PFLayeredAnimator2D
+		_add_action_row([
+			["Toggle Onion Skin", _toggle_onion_skin.bind(la)],
+			["Toggle Pause", _toggle_anim_pause.bind(la)],
+		])
+	elif object is PFClothBanner2D:
+		var cb: PFClothBanner2D = object as PFClothBanner2D
+		_add_action_row([
+			["Rebuild Cloth", cb.rebuild_cloth],
+			["Trigger Wind Gust", cb.trigger_wind_gust.bind(Vector2(280.0, -60.0))],
+			["Apply Cloth Preset", _apply_cloth_preset.bind(cb)],
+		])
+	elif object is PFJuiceManager:
+		var jm: PFJuiceManager = object as PFJuiceManager
+		_add_action_row([
+			["Test Default Preset", jm.play_preset.bind(jm.default_preset_id, null, Vector2.RIGHT, null)],
+		])
+
+
+func _cycle_sprite_debug(sp: PFNormalSprite2D) -> void:
+	if is_instance_valid(sp):
+		sp.debug_view = (sp.debug_view + 1) % 3
+		sp.notify_property_list_changed()
+
+
+func _cycle_material_debug(ms: PFMaterialSprite2D) -> void:
+	if is_instance_valid(ms):
+		ms.material_debug_view = (ms.material_debug_view + 1) % 5
+		ms.notify_property_list_changed()
+
+
+func _apply_material_preset(ms: PFMaterialSprite2D) -> void:
+	if is_instance_valid(ms) and ms.material_preset != "custom":
+		PFMaterialPreset.builtin(ms.material_preset).apply_to(ms)
+
+
+func _apply_light_preset(lt: PFLight2D) -> void:
+	if is_instance_valid(lt) and lt.preset_name != "custom":
+		PFLightPreset.builtin(lt.preset_name).apply_to(lt)
+
+
+func _apply_reflection_preset(rs: PFReflectionSurface2D) -> void:
+	if is_instance_valid(rs) and rs.preset_name != "custom":
+		PFReflectionPreset.builtin(rs.preset_name).apply_to(rs)
+
+
+func _apply_atmo_preset(atmo: PFAtmosphere2D) -> void:
+	if is_instance_valid(atmo) and atmo.preset_name != "custom":
+		PFAtmospherePreset.builtin(atmo.preset_name).apply_to(atmo)
+
+
+func _apply_post_preset(pp: PFPostProcessLayer) -> void:
+	if is_instance_valid(pp) and pp.preset_name != "custom":
+		PFPostPreset.builtin(pp.preset_name).apply_to(pp)
+
+
+func _toggle_grayscale_audit(pp: PFPostProcessLayer) -> void:
+	if is_instance_valid(pp):
+		pp.grayscale_audit = not pp.grayscale_audit
+		pp.notify_property_list_changed()
+
+
+func _apply_shadow_preset(ds: PFDropShadow2D) -> void:
+	if is_instance_valid(ds) and ds.preset_name != "custom":
+		PFShadowPreset.builtin(ds.preset_name).apply_to(ds)
+
+
+func _apply_pixel_preset(pv: PFPixelViewport) -> void:
+	if is_instance_valid(pv) and pv.preset_name != "custom":
+		PFPixelPreset.builtin(pv.preset_name).apply_to(pv)
+
+
+func _apply_ik_creature_preset(mc: PFMultiLegCreature2D) -> void:
+	if is_instance_valid(mc) and mc.preset_name != "custom":
+		PFIKPreset.builtin(mc.preset_name).apply_to(mc)
+
+
+func _apply_chain_preset(vc: PFVerletChain2D) -> void:
+	if is_instance_valid(vc) and vc.preset_name != "custom":
+		PFSecondaryPreset.builtin(vc.preset_name).apply_to(vc)
+
+
+func _toggle_onion_skin(la: PFLayeredAnimator2D) -> void:
+	if is_instance_valid(la):
+		la.onion_skin_enabled = not la.onion_skin_enabled
+		la.notify_property_list_changed()
+
+
+func _toggle_anim_pause(la: PFLayeredAnimator2D) -> void:
+	if is_instance_valid(la):
+		la.set_paused(not la.is_paused())
+
+
+func _apply_cloth_preset(cb: PFClothBanner2D) -> void:
+	if is_instance_valid(cb) and cb.preset_name != "custom":
+		PFClothPreset.builtin(cb.preset_name).apply_to(cb)
+
+
+func _toggle_skin_onion(skin: PFPixelSkin2D) -> void:
+	if is_instance_valid(skin):
+		skin.onion_skin_enabled = not skin.onion_skin_enabled
+		skin.notify_property_list_changed()
+
+
+func _test_skin_flash(skin: PFPixelSkin2D) -> void:
+	if is_instance_valid(skin):
+		skin.set_flash(1.0, Color("#fff5db"))
+
+
+func _add_action_row(buttons: Array[Array]) -> void:
+	var box := HBoxContainer.new()
+	for spec in buttons:
+		var txt: String = String(spec[0])
+		var cb: Callable = spec[1] as Callable
+		var btn := Button.new()
+		btn.text = txt
+		btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		btn.pressed.connect(cb)
+		box.add_child(btn)
+	add_custom_control(box)

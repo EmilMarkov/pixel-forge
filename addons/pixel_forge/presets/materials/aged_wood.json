@@ -1,0 +1,10 @@
+{
+  "preset_id": "aged_wood",
+  "display_name": "Старое дерево",
+  "metallic": 0.0,
+  "roughness": 0.88,
+  "wetness": 0.05,
+  "spec_intensity": 0.32,
+  "glass_alpha": 1.0,
+  "emission_enabled": false
+}

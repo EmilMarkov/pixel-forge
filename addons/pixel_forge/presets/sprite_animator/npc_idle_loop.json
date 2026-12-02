@@ -1,0 +1,7 @@
+{
+  "preset_id": "npc_idle_loop",
+  "display_name": "Спокойный NPC (ease_in_out)",
+  "default_transition_sec": 0.16,
+  "default_ease_curve": "ease_in_out",
+  "onion_skin_enabled": false
+}

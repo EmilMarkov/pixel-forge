@@ -1,0 +1,10 @@
+{
+  "preset_id": "stained_glass",
+  "display_name": "Витражное стекло",
+  "metallic": 0.08,
+  "roughness": 0.14,
+  "wetness": 0.15,
+  "spec_intensity": 1.30,
+  "glass_alpha": 0.90,
+  "emission_enabled": true
+}

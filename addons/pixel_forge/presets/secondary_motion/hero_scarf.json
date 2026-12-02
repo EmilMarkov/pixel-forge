@@ -1,0 +1,7 @@
+{
+  "preset_id": "hero_scarf",
+  "display_name": "Шарф героя",
+  "render_style": 0,
+  "node_count": 10,
+  "base_color": "#cf344a"
+}

@@ -1,0 +1,7 @@
+{
+  "preset_id": "action_hero",
+  "display_name": "Экшн-герой (snappy_overshoot)",
+  "default_transition_sec": 0.08,
+  "default_ease_curve": "snappy_overshoot",
+  "onion_skin_enabled": false
+}

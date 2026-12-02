@@ -1,0 +1,11 @@
+{
+  "preset_id": "cyber_neon",
+  "display_name": "Неоновая вывеска (разряды)",
+  "light_color": "#ff4fa8",
+  "energy": 1.55,
+  "radius_px": 104,
+  "falloff_steps": 6,
+  "flicker_mode": "neon",
+  "bounce_tint": "#5472ff",
+  "bounce_strength": 0.42
+}

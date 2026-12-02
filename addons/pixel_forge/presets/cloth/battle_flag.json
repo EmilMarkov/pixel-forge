@@ -1,0 +1,7 @@
+{
+  "preset_id": "battle_flag",
+  "display_name": "Боевой флаг",
+  "pin_mode": 1,
+  "cloth_size": [36, 22],
+  "swallowtail_cut": false
+}

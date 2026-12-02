@@ -1,0 +1,10 @@
+{
+  "preset_id": "snappy_platformer",
+  "display_name": "Отзывчивый платформер",
+  "spring_freq": 18.0,
+  "spring_damping": 0.5,
+  "breath_amp": 0.032,
+  "tilt_max_deg": 8.5,
+  "jump_stretch": 0.17,
+  "land_squash": 0.24
+}
