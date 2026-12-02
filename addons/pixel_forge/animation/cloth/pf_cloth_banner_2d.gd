@@ -97,8 +97,7 @@ var _time: float = 0.0
 var _accum: float = 0.0
 var _gust_impulse: Vector2 = Vector2.ZERO
 var _prev_interactors: Dictionary = {}
-var _interactor_accum_dt: Dictionary = {}
-var _prev_anchor_origin: Vector2 = Vector2.ZERO
+var _prev_anchor_xf: Transform2D = Transform2D.IDENTITY
 var _has_prev_anchor: bool = false
 var _applying_preset: bool = false
 var _preset_applied: bool = false
@@ -165,7 +164,7 @@ func reset_diagnostics() -> void:
 
 
 func reset_simulation_history() -> void:
-	var xf: Transform2D = get_global_transform() if is_inside_tree() else Transform2D(0.0, position)
+	var xf: Transform2D = get_global_transform() if is_inside_tree() else Transform2D(rotation, position)
 	for i in _pos.size():
 		var wp: Vector2 = xf * _rest[i]
 		_pos[i] = wp
@@ -177,8 +176,7 @@ func reset_simulation_history() -> void:
 	_accum = 0.0
 	_gust_impulse = Vector2.ZERO
 	_prev_interactors.clear()
-	_interactor_accum_dt.clear()
-	_prev_anchor_origin = xf.origin
+	_prev_anchor_xf = xf
 	_has_prev_anchor = true
 	queue_redraw()
 
@@ -245,7 +243,7 @@ func rebuild_cloth() -> void:
 	var dx: float = cloth_size.x / float(maxi(1, grid_cols - 1))
 	var dy: float = cloth_size.y / float(maxi(1, grid_rows - 1))
 	var xf: Transform2D = get_global_transform() if is_inside_tree() else Transform2D(0.0, position)
-	_prev_anchor_origin = xf.origin
+	_prev_anchor_xf = xf
 	_has_prev_anchor = true
 
 	for r in grid_rows:
@@ -302,7 +300,6 @@ func rebuild_cloth() -> void:
 
 	_accum = 0.0
 	_prev_interactors.clear()
-	_interactor_accum_dt.clear()
 	queue_redraw()
 
 
@@ -312,10 +309,12 @@ func _process(delta: float) -> void:
 	step_simulation(delta)
 
 
-## ЧИСТЫЙ FIXED-TIMESTEP АККУМУЛЯТОР (Часть V.28–V.29):
+## ЧИСТЫЙ FIXED-TIMESTEP АККУМУЛЯТОР С ТОЧНЫМИ ВРЕМЕННЫМИ ОТМЕТКАМИ ПОДШАГОВ (v4.2 Раздел 10):
 ## - НИКАКОГО смешивания фиксированного и переменного dt (100% независимость физики от 30/60/120/144/200 FPS!);
-## - Интерполяция траектории интеракторов по всем подшагам (равномерная скорость, защита от телепортации);
-## - Интерполяция рендера _render_pos по остатку аккумулятора alpha для плавной отрисовки на 120–200 Гц!
+## - Точное семплирование движущихся/вращающихся креплений (Transform2D) и интеракторов в истинный момент
+##   каждого физического подшага с учётом остатка аккумулятора prev_accum: frac = ((s+1)*FIXED_DT - prev_accum) / dt;
+## - Защита от телепортации креплений и интеракторов;
+## - Интерполяция рендера _render_pos по остатку аккумулятора alpha (закреплённые вершины без 1-кадрового отставания!).
 func step_simulation(delta: float) -> void:
 	var dt: float = maxf(0.0, minf(delta, 0.12))
 	if dt <= 0.000001:
@@ -324,81 +323,89 @@ func step_simulation(delta: float) -> void:
 	if _pos.size() != total:
 		rebuild_cloth()
 
-	var xf: Transform2D = get_global_transform() if is_inside_tree() else Transform2D(0.0, position)
-	if _has_prev_anchor and xf.origin.distance_to(_prev_anchor_origin) > _TELEPORT_THRESHOLD_PX:
+	var cur_xf: Transform2D = get_global_transform() if is_inside_tree() else Transform2D(rotation, position)
+	if not _has_prev_anchor:
+		_prev_anchor_xf = cur_xf
+		_has_prev_anchor = true
+	if cur_xf.origin.distance_to(_prev_anchor_xf.origin) > _TELEPORT_THRESHOLD_PX:
 		reset_simulation_history()
 		return
-	_prev_anchor_origin = xf.origin
-	_has_prev_anchor = true
+	var prev_xf: Transform2D = _prev_anchor_xf
+	_prev_anchor_xf = cur_xf
 
-	# Накапливаем реальный интервал для каждого интерактора (чтобы при 120/200 FPS скорость не завышалась и не обнулялась!)
-	for np in interactor_paths:
-		_interactor_accum_dt[np] = float(_interactor_accum_dt.get(np, 0.0)) + dt
+	# Обновляем текущее и предыдущее положение интеракторов КАЖДЫЙ кадр (для точной интерполяции по frame_frac!)
+	var interactor_batch: Array[Dictionary] = []
+	if is_inside_tree() and not interactor_paths.is_empty():
+		for np in interactor_paths:
+			var node: Node2D = get_node_or_null(np) as Node2D
+			if node == null:
+				continue
+			var cur_p: Vector2 = node.global_position + interactor_offset
+			var prev_p: Vector2 = _prev_interactors.get(np, cur_p) as Vector2
+			var move_dist: float = cur_p.distance_to(prev_p)
+			var bvel: Vector2 = Vector2.ZERO
+			if move_dist > _TELEPORT_THRESHOLD_PX:
+				prev_p = cur_p
+			else:
+				bvel = (cur_p - prev_p) / maxf(dt, 0.0005)
+			interactor_batch.append({
+				"prev": prev_p,
+				"cur": cur_p,
+				"vel": bvel,
+			})
+			_prev_interactors[np] = cur_p
 
+	var prev_accum: float = _accum
 	_accum += dt
-	var steps: int = int(floorf(_accum / _FIXED_DT))
+	var raw_steps: int = int(floorf((_accum + 0.000001) / _FIXED_DT))
+	var steps: int = raw_steps
+	var overflowed: bool = false
 	if steps > max_substeps_per_frame:
 		diag_substep_overflows += 1
 		steps = max_substeps_per_frame
+		overflowed = true
 		_accum = fmod(_accum, _FIXED_DT)
 	else:
-		_accum -= float(steps) * _FIXED_DT
+		_accum = maxf(0.0, _accum - float(steps) * _FIXED_DT)
 
 	if steps > 0:
-		# Собираем согласованный буфер движения интеракторов на весь интервал (интерполируем по подшагам 1..steps!)
-		var interactor_batch: Array[Dictionary] = []
-		if is_inside_tree():
-			for np in interactor_paths:
-				var node: Node2D = get_node_or_null(np) as Node2D
-				if node == null:
-					continue
-				var cur_p: Vector2 = node.global_position + interactor_offset
-				var prev_p: Vector2 = _prev_interactors.get(np, cur_p) as Vector2
-				var span_dt: float = maxf(_FIXED_DT * 0.5, float(_interactor_accum_dt.get(np, dt)))
-				var move_dist: float = cur_p.distance_to(prev_p)
-				var bvel: Vector2 = Vector2.ZERO
-				if move_dist > _TELEPORT_THRESHOLD_PX:
-					# Телепортация интерактора: сбрасываем историю без взрыва импульса!
-					prev_p = cur_p
-				else:
-					bvel = (cur_p - prev_p) / span_dt
-				interactor_batch.append({
-					"prev": prev_p,
-					"cur": cur_p,
-					"vel": bvel,
-				})
-				_prev_interactors[np] = cur_p
-				_interactor_accum_dt[np] = 0.0
-
 		for s in steps:
 			for i in total:
 				_prev_step_pos[i] = _pos[i]
-			var frac: float = float(s + 1) / float(steps)
-			_step_cloth(_FIXED_DT, interactor_batch, frac)
+			var frame_frac: float
+			if overflowed:
+				frame_frac = float(s + 1) / float(steps)
+			else:
+				frame_frac = clampf((float(s + 1) * _FIXED_DT - prev_accum) / dt, 0.0, 1.0)
+			var sub_xf: Transform2D = prev_xf.interpolate_with(cur_xf, frame_frac)
+			_step_cloth(_FIXED_DT, sub_xf, interactor_batch, frame_frac)
 			diag_fixed_steps_total += 1
 
-	# Интерполяция отображаемых вершин по остатку аккумулятора (alpha in [0, 1))
+	# Интерполяция отображаемых вершин по остатку аккумулятора alpha in [0, 1)
+	# (закреплённые вершины привязываются к cur_xf без визуального отставания от персонажа!)
 	var alpha: float = clampf(_accum / _FIXED_DT, 0.0, 1.0)
 	diag_last_alpha = alpha
 	if interpolate_render:
 		for i in total:
-			_render_pos[i] = _prev_step_pos[i].lerp(_pos[i], alpha)
+			if _pinned[i] == 1:
+				_render_pos[i] = cur_xf * _rest[i]
+			else:
+				_render_pos[i] = _prev_step_pos[i].lerp(_pos[i], alpha)
 	else:
 		for i in total:
-			_render_pos[i] = _pos[i]
+			_render_pos[i] = (cur_xf * _rest[i]) if _pinned[i] == 1 else _pos[i]
 
 	queue_redraw()
 
 
-func _step_cloth(dt: float, interactor_batch: Array[Dictionary] = [], sub_frac: float = 1.0) -> void:
+func _step_cloth(dt: float, sub_xf: Transform2D, interactor_batch: Array[Dictionary] = [], sub_frac: float = 1.0) -> void:
 	_time += dt
 	var total: int = grid_cols * grid_rows
-	var xf: Transform2D = get_global_transform() if is_inside_tree() else Transform2D(0.0, position)
 	var dt2: float = dt * dt
 
 	for i in total:
 		if _pinned[i] == 1:
-			var wp: Vector2 = xf * _rest[i]
+			var wp: Vector2 = sub_xf * _rest[i]
 			_pos[i] = wp
 			_prev[i] = wp
 			continue
@@ -456,7 +463,7 @@ func _step_cloth(dt: float, interactor_batch: Array[Dictionary] = [], sub_frac: 
 				_pos[ib] = pb - corr * 0.5
 		for i in total:
 			if _pinned[i] == 1:
-				_pos[i] = xf * _rest[i]
+				_pos[i] = sub_xf * _rest[i]
 
 	# Честный замер максимального растяжения структурных связей (для диагностики стабильности!)
 	var max_ratio: float = 1.0

@@ -11,6 +11,13 @@ extends Node2D
 ## + Нулевой readback Onion Skin по кешу суставов + Animation LOD.
 
 const SKIN_SHADER := "res://addons/pixel_forge/shaders/pf_pixel_skin.gdshader"
+const _BUILTIN_PART_SLOTS := {
+	"head": true, "torso": true, "pelvis": true, "weapon": true,
+	"boot_near": true, "boot_far": true,
+	"upper_arm_near": true, "upper_arm_far": true, "forearm_near": true, "forearm_far": true,
+	"hand_near": true, "hand_far": true, "thigh_near": true, "thigh_far": true,
+	"shin_near": true, "shin_far": true,
+}
 
 enum SkinRenderMode {
 	PROCEDURAL_GEOMETRY,
@@ -107,11 +114,38 @@ var _live_override_origin: Vector2 = Vector2.ZERO
 var _eff_canvas_size: Vector2i = Vector2i(56, 64)
 var _eff_origin_px: Vector2 = Vector2(28.0, 56.0)
 
-# Честные диагностические счётчики (для профилирования и тестов Angle Atlas!)
+# Честные диагностические счётчики (для профилирования, Angle Atlas и Visual Contacts!)
 var diag_selected_atlas_indices: Dictionary = {}
 var diag_atlas_switch_count: int = 0
 var diag_redraw_count: int = 0
 var diag_skipped_lod_frames: int = 0
+var diag_draw_atlas_resolves: int = 0
+var diag_near_visual_contact_error_px: float = 0.0
+var diag_near_atlas_geometry_error_px: float = 0.0
+var diag_far_visual_contact_error_px: float = 0.0
+var diag_far_atlas_geometry_error_px: float = 0.0
+
+# Предрендерный буфер финальной позы (Rendered Pose, Pixel Forge v4.2 — реиспользуется без лишних аллокаций!)
+var _rendered_pose_pass_id: int = 0
+var _rendered_pose_valid: bool = false
+var _rp_parts: Dictionary = {}
+var _rp_selected_textures: Dictionary = {}
+var _rp_visual_joints_canvas: Dictionary = {}
+var _rp_visual_sockets_canvas: Dictionary = {}
+var _rp_visual_contacts_canvas: Dictionary = {}
+var _rp_socket_validity: Dictionary = {}
+var _rp_boot_metrics: Dictionary = {}
+var _rp_override_active: bool = false
+var _rp_override_tex: Texture2D = null
+var _rp_override_dst: Vector2 = Vector2.ZERO
+var _rp_override_origin: Vector2 = Vector2.ZERO
+var _rp_snap_delta: Vector2 = Vector2.ZERO
+var _rp_head_key: String = "fwd"
+var _rp_head_draw_pos: Vector2 = Vector2.ZERO
+var _rp_head_tex_fallback: ImageTexture = null
+var _rp_weapon_tip_canvas: Vector2 = Vector2.ZERO
+var _rp_weapon_angle_deg: float = 0.0
+var _rp_facing_left: bool = false
 
 var _flash_amount: float = 0.0
 var _flash_color: Color = Color("#fff5db")
@@ -389,6 +423,11 @@ func reset_diagnostics() -> void:
 	diag_atlas_switch_count = 0
 	diag_redraw_count = 0
 	diag_skipped_lod_frames = 0
+	diag_draw_atlas_resolves = 0
+	diag_near_visual_contact_error_px = 0.0
+	diag_near_atlas_geometry_error_px = 0.0
+	diag_far_visual_contact_error_px = 0.0
+	diag_far_atlas_geometry_error_px = 0.0
 
 
 func _apply_profile() -> void:
@@ -464,10 +503,13 @@ func _process(_delta: float) -> void:
 
 
 ## ЭТАП 14 КОНВЕЙЕРА: синхронизирует отражение, LOD, историю Onion Skin и запускает перерисовку SubViewport.
-func sync_and_redraw() -> void:
+## Если prepare_rendered_pose() ещё не вызывался (автономный режим без контроллера), подготавливает Rendered Pose.
+func sync_and_redraw(already_prepared: bool = false) -> void:
 	var sk: PFPixelSkeleton2D = get_skeleton()
 	if sk == null or _canvas == null or _out_sprite == null:
 		return
+	if not already_prepared:
+		prepare_rendered_pose(sk, null)
 	_out_sprite.flip_h = sk.facing_left
 	if _mat != null:
 		_mat.set_shader_parameter("facing_sign", -1.0 if sk.facing_left else 1.0)
@@ -563,17 +605,639 @@ func resolve_part_config(slot_name: String) -> PFSkinPartConfig:
 
 
 func resolve_atlas_entry(slot_name: String, cfg: PFSkinPartConfig, bone_angle_deg: float, context_tag: String = "") -> Dictionary:
+	var pair: Dictionary = _resolve_atlas_entry_with_index(slot_name, cfg, bone_angle_deg, context_tag)
+	return pair.get("entry", {}) as Dictionary
+
+
+func _resolve_atlas_entry_with_index(slot_name: String, cfg: PFSkinPartConfig, bone_angle_deg: float, context_tag: String = "") -> Dictionary:
 	if cfg == null or cfg.angle_entries.is_empty():
-		return {}
+		return {"index": -1, "entry": {}}
 	var prev_i: int = int(_atlas_prev_idx.get(slot_name, -1))
 	var idx: int = cfg.select_angle_index(bone_angle_deg, prev_i if temporal_stability_enabled else -1, context_tag)
 	if idx < 0:
-		return {}
+		return {"index": -1, "entry": {}}
 	if prev_i >= 0 and idx != prev_i:
 		diag_atlas_switch_count += 1
 	_atlas_prev_idx[slot_name] = idx
 	diag_selected_atlas_indices[slot_name] = idx
-	return cfg.angle_entries[idx] as Dictionary
+	return {"index": idx, "entry": cfg.angle_entries[idx] as Dictionary}
+
+
+# ============================================================================== ПРЕДРЕНДЕРНЫЙ БУФЕР RENDERED POSE & VISUAL SOCKETS (v4.2)
+## Вычисляет выбор всех художественных кадров, Angle Atlas, квантизацию, визуальные трансформации,
+## визуальные сокеты и контактные метрики ДО отправки событий и ДО _draw()!
+func prepare_rendered_pose(sk: PFPixelSkeleton2D = null, active_sprite_frame: PFSpriteFrameMeta = null) -> void:
+	if sk == null:
+		sk = get_skeleton()
+	if sk == null or profile == null:
+		_rendered_pose_valid = false
+		return
+
+	_rendered_pose_pass_id += 1
+	_rp_parts.clear()
+	_rp_selected_textures.clear()
+	_rp_visual_joints_canvas.clear()
+	_rp_visual_sockets_canvas.clear()
+	_rp_visual_contacts_canvas.clear()
+	_rp_socket_validity.clear()
+	_rp_boot_metrics.clear()
+	_rp_override_active = false
+	_rp_override_tex = null
+	_rp_override_dst = Vector2.ZERO
+	_rp_override_origin = _eff_origin_px
+	_rp_snap_delta = Vector2.ZERO
+	_rp_facing_left = sk.facing_left
+	diag_near_visual_contact_error_px = 0.0
+	diag_near_atlas_geometry_error_px = 0.0
+	diag_far_visual_contact_error_px = 0.0
+	diag_far_atlas_geometry_error_px = 0.0
+
+	var p: PFPixelPose = sk.current_pose if sk.current_pose != null else PFPixelPose.new()
+	var j: Dictionary = sk.joints
+
+	# 1. РЕЖИМ FULL_FRAME_OVERRIDE (цельный художественный кадр + метаданные PFSpriteFrameMeta)
+	if render_mode == SkinRenderMode.FULL_FRAME_OVERRIDE and _live_override_tex != null:
+		_rp_override_active = true
+		_rp_override_tex = _live_override_tex
+		_rp_override_origin = _live_override_origin
+		_rp_override_dst = PFGrid.snap_vec2(_eff_origin_px - _live_override_origin)
+		_rp_selected_textures["full_frame"] = _live_override_tex
+		_populate_override_visual_metadata(active_sprite_frame, _rp_override_dst, _live_override_origin)
+		_rendered_pose_valid = true
+		return
+
+	var full_tex: Texture2D = p.override_frame_tex
+	if full_tex == null and render_mode == SkinRenderMode.FULL_FRAME_OVERRIDE:
+		full_tex = profile.full_frame_fallback_tex if profile.full_frame_fallback_tex != null else _demo_full_frame
+	if full_tex != null:
+		var fsz: Vector2 = full_tex.get_size()
+		_rp_override_active = true
+		_rp_override_tex = full_tex
+		_rp_override_origin = Vector2(fsz.x * 0.5, fsz.y)
+		_rp_override_dst = PFGrid.snap_vec2(Vector2(_eff_origin_px.x - fsz.x * 0.5, _eff_origin_px.y - fsz.y - 1.0) + p.override_frame_offset)
+		_rp_selected_textures["full_frame"] = full_tex
+		_populate_override_visual_metadata(active_sprite_frame, _rp_override_dst, _rp_override_origin)
+		_rendered_pose_valid = true
+		return
+
+	if j.is_empty():
+		_rendered_pose_valid = false
+		return
+
+	# 2. Согласованный root-relative pixel snap для верхней части тела (единый для рендера и сокетов!)
+	var raw_up_pelvis: Vector2 = j["upper_pelvis"] as Vector2
+	var snap_d: Vector2 = (PFGrid.snap_vec2(raw_up_pelvis) - raw_up_pelvis) if temporal_stability_enabled else Vector2.ZERO
+	_rp_snap_delta = snap_d
+
+	var up_pelvis: Vector2 = raw_up_pelvis + snap_d
+	var pelvis_c: Vector2 = (j["pelvis"] as Vector2) + snap_d
+	var neck: Vector2 = (j["neck"] as Vector2) + snap_d
+	var sh_n: Vector2 = (j["shoulder_n"] as Vector2) + snap_d
+	var el_n: Vector2 = (j["elbow_n"] as Vector2) + snap_d
+	var ha_n: Vector2 = (j["hand_n"] as Vector2) + snap_d
+	var sh_f: Vector2 = (j["shoulder_f"] as Vector2) + snap_d
+	var el_f: Vector2 = (j["elbow_f"] as Vector2) + snap_d
+	var ha_f: Vector2 = (j["hand_f"] as Vector2) + snap_d
+	var hip_n: Vector2 = j["hip_n"] as Vector2
+	var kn_n: Vector2 = j["knee_n"] as Vector2
+	var an_n: Vector2 = j["ankle_n"] as Vector2
+	var hip_f: Vector2 = j["hip_f"] as Vector2
+	var kn_f: Vector2 = j["knee_f"] as Vector2
+	var an_f: Vector2 = j["ankle_f"] as Vector2
+	var is_proc_mode: bool = (render_mode == SkinRenderMode.PROCEDURAL_GEOMETRY)
+
+	# Заполняем базовые визуальные суставы in-place (без 16 лишних Dictionary-аллокаций каждый кадр!)
+	_rp_visual_joints_canvas["pelvis"] = PFGrid.snap_vec2(pelvis_c)
+	_rp_visual_joints_canvas["upper_pelvis"] = PFGrid.snap_vec2(up_pelvis)
+	_rp_visual_joints_canvas["neck"] = PFGrid.snap_vec2(neck)
+	_rp_visual_joints_canvas["head"] = PFGrid.snap_vec2(neck + Vector2(0.0, -5.0))
+	_rp_visual_joints_canvas["shoulder_n"] = PFGrid.snap_vec2(sh_n)
+	_rp_visual_joints_canvas["elbow_n"] = PFGrid.snap_vec2(el_n)
+	_rp_visual_joints_canvas["hand_n"] = PFGrid.snap_vec2(ha_n)
+	_rp_visual_joints_canvas["shoulder_f"] = PFGrid.snap_vec2(sh_f)
+	_rp_visual_joints_canvas["elbow_f"] = PFGrid.snap_vec2(el_f)
+	_rp_visual_joints_canvas["hand_f"] = PFGrid.snap_vec2(ha_f)
+	_rp_visual_joints_canvas["hip_n"] = PFGrid.snap_vec2(hip_n)
+	_rp_visual_joints_canvas["knee_n"] = PFGrid.snap_vec2(kn_n)
+	_rp_visual_joints_canvas["ankle_n"] = PFGrid.snap_vec2(an_n)
+	_rp_visual_joints_canvas["hip_f"] = PFGrid.snap_vec2(hip_f)
+	_rp_visual_joints_canvas["knee_f"] = PFGrid.snap_vec2(kn_f)
+	_rp_visual_joints_canvas["ankle_f"] = PFGrid.snap_vec2(an_f)
+
+	# 3. Конечности (пропускаем полностью в PROCEDURAL_GEOMETRY!)
+	if not is_proc_mode and not profile.part_configs.is_empty():
+		_prepare_limb_slot("upper_arm_far", sh_f, el_f)
+		_prepare_limb_slot("forearm_far", el_f, ha_f)
+		_prepare_limb_slot("hand_far", ha_f, ha_f + (ha_f - el_f).normalized() * 3.0)
+		_prepare_limb_slot("thigh_far", hip_f, kn_f)
+		_prepare_limb_slot("shin_far", kn_f, an_f)
+		_prepare_limb_slot("thigh_near", hip_n, kn_n)
+		_prepare_limb_slot("shin_near", kn_n, an_n)
+		_prepare_limb_slot("upper_arm_near", sh_n, el_n)
+		_prepare_limb_slot("forearm_near", el_n, ha_n)
+		_prepare_limb_slot("hand_near", ha_n, ha_n + (ha_n - el_n).normalized() * 3.0)
+
+	# 4. Таз и торс
+	var lean_deg: float = float(j["lean_deg"])
+	if not is_proc_mode:
+		if profile.part_configs.has("pelvis"):
+			_prepare_configured_slot("pelvis", pelvis_c, lean_deg * 0.45, "")
+		var torso_rec: Dictionary = _prepare_configured_slot("torso", up_pelvis, lean_deg, "")
+		if not torso_rec.is_empty():
+			var torso_cfg: PFSkinPartConfig = torso_rec["cfg"] as PFSkinPartConfig
+			if torso_cfg != null and torso_cfg.joint_cap_texture != null:
+				torso_rec["joint_cap_tex"] = torso_cfg.joint_cap_texture
+				torso_rec["joint_cap_pos"] = PFGrid.snap_vec2(sh_n - torso_cfg.joint_cap_pivot)
+
+	# 5. Голова (с гистерезисом Temporal Pixel Stability — больше НЕ мутируется внутри _draw!)
+	var rel_head: float = lean_deg - float(j["head_deg"])
+	var h_key: String = resolve_head_angle_key(rel_head)
+	_rp_head_key = h_key
+	var head_cfg: PFSkinPartConfig = resolve_part_config("head")
+	if head_cfg != null and (head_cfg.texture != null or not head_cfg.angle_entries.is_empty()):
+		var stable_neck: Vector2 = neck
+		if temporal_stability_enabled:
+			if not _has_stable_head:
+				_stable_head_origin = PFGrid.snap_vec2(neck)
+				_has_stable_head = true
+			else:
+				if absf(neck.x - _stable_head_origin.x) > 0.65:
+					_stable_head_origin.x = roundf(neck.x)
+				if absf(neck.y - _stable_head_origin.y) > 0.65:
+					_stable_head_origin.y = roundf(neck.y)
+			stable_neck = _stable_head_origin
+		var h_ctx: String = "blink" if (p.blink and h_key == "fwd") else h_key
+		_prepare_configured_slot("head", stable_neck, rel_head, h_ctx)
+		_rp_visual_joints_canvas["head"] = PFGrid.snap_vec2(stable_neck + Vector2(0.0, -5.0))
+	else:
+		_rp_head_tex_fallback = get_head_texture(h_key, p.blink)
+		_rp_selected_textures["head"] = _rp_head_tex_fallback
+		var raw_head: Vector2 = neck - Vector2(6.0, 9.5)
+		var head_origin: Vector2 = PFGrid.snap_vec2(raw_head)
+		if temporal_stability_enabled:
+			if not _has_stable_head:
+				_stable_head_origin = head_origin
+				_has_stable_head = true
+			else:
+				if absf(raw_head.x - _stable_head_origin.x) > 0.68:
+					_stable_head_origin.x = roundf(raw_head.x)
+				if absf(raw_head.y - _stable_head_origin.y) > 0.68:
+					_stable_head_origin.y = roundf(raw_head.y)
+			head_origin = _stable_head_origin
+		_rp_head_draw_pos = head_origin
+		_rp_visual_joints_canvas["head"] = head_origin + Vector2(5.5, 4.5)
+
+	# 6. Сапоги (Motion-Aware Boot Atlas + раздельный расчёт Logical / Visual Contact / Atlas Geometry Error!)
+	_prepare_boot_slot("boot_far", false, sk, p, an_f, j.get("heel_f", an_f) as Vector2, j.get("sole_f", an_f) as Vector2, j.get("toe_f", an_f) as Vector2, float(j["foot_deg_f"]), p.foot_pivot_far, p.contact_far)
+	_prepare_boot_slot("boot_near", true, sk, p, an_n, j.get("heel_n", an_n) as Vector2, j.get("sole_n", an_n) as Vector2, j.get("toe_n", an_n) as Vector2, float(j["foot_deg_n"]), p.foot_pivot_near, p.contact_near)
+
+	# 7. Оружие (8-ракурсный Angle Atlas -> точные визуальные сокеты item_root / item_tip / weapon_fx / grip / trail_start / trail_end!)
+	var w_anchor: Vector2 = (j["item_anchor"] as Vector2) + snap_d
+	var w_math_deg: float = float(j["item_angle_deg"])
+	var w_rec: Dictionary = _prepare_configured_slot("weapon", w_anchor, w_math_deg, "")
+	if not w_rec.is_empty():
+		_rp_weapon_angle_deg = float(w_rec["atlas_angle_deg"]) if int(w_rec["atlas_idx"]) >= 0 else float(w_rec["quantized_deg"])
+		if _rp_visual_sockets_canvas.has("item_tip"):
+			_rp_weapon_tip_canvas = _rp_visual_sockets_canvas["item_tip"] as Vector2
+		else:
+			# У текстуры оружия отсутствуют метаданные сокетов — честный fallback с флагом exact_visual = false!
+			var fallback_root: Vector2 = PFGrid.snap_vec2((j["item_root"] as Vector2) + snap_d)
+			var fallback_tip: Vector2 = PFGrid.snap_vec2((j["item_tip"] as Vector2) + snap_d)
+			_rp_weapon_tip_canvas = fallback_tip
+			for pair in [["item_root", fallback_root], ["item_tip", fallback_tip], ["weapon_fx", fallback_tip], ["grip", PFGrid.snap_vec2(w_anchor)], ["trail_start", fallback_root.lerp(fallback_tip, 0.5)], ["trail_end", fallback_tip]]:
+				var skey: String = String(pair[0])
+				_rp_visual_sockets_canvas[skey] = pair[1]
+				_rp_socket_validity[skey] = {
+					"valid": true,
+					"exact_visual": false,
+					"source": "logical_fallback",
+					"status": "missing",
+					"slot": "weapon",
+					"atlas_idx": int(w_rec["atlas_idx"]),
+				}
+	else:
+		# Процедурное оружие: рисуется напрямую по item_root -> item_tip
+		var proc_root: Vector2 = PFGrid.snap_vec2((j["item_root"] as Vector2) + snap_d)
+		var proc_tip: Vector2 = PFGrid.snap_vec2((j["item_tip"] as Vector2) + snap_d)
+		_rp_weapon_tip_canvas = proc_tip
+		_rp_weapon_angle_deg = w_math_deg
+		for pair in [["item_root", proc_root], ["item_tip", proc_tip], ["weapon_fx", proc_tip], ["grip", PFGrid.snap_vec2(w_anchor)], ["trail_start", proc_root.lerp(proc_tip, 0.56)], ["trail_end", proc_tip]]:
+			var skey: String = String(pair[0])
+			_rp_visual_sockets_canvas[skey] = pair[1]
+			_rp_socket_validity[skey] = {
+				"valid": true,
+				"exact_visual": is_proc_mode,
+				"source": "procedural_geometry" if is_proc_mode else "logical_fallback",
+				"status": "procedural" if is_proc_mode else "missing",
+				"slot": "weapon",
+				"atlas_idx": -1,
+			}
+
+	# 8. Произвольные пользовательские части/сокеты из profile.part_configs (аксессуары, свет, интеракции)
+	if not is_proc_mode and profile != null and not profile.part_configs.is_empty():
+		for custom_slot in profile.part_configs.keys():
+			var csn: String = String(custom_slot)
+			if _BUILTIN_PART_SLOTS.has(csn):
+				continue
+			var ccfg: PFSkinPartConfig = resolve_part_config(csn)
+			if ccfg == null:
+				continue
+			var anchor_j: String = String(ccfg.allowed_transforms.get("anchor_joint", "pelvis"))
+			var anchor_pt: Vector2 = (_rp_visual_joints_canvas.get(anchor_j, pelvis_c) as Vector2)
+			_prepare_configured_slot(csn, anchor_pt, lean_deg, "")
+
+	_rendered_pose_valid = true
+
+
+func _populate_override_visual_metadata(fm: PFSpriteFrameMeta, dst_tl: Vector2, orig_px: Vector2) -> void:
+	if fm == null:
+		return
+	var base_origin: Vector2 = dst_tl + orig_px
+	for jn in fm.joints.keys():
+		var k: String = String(jn)
+		var loc: Vector2 = fm.joints[jn] as Vector2
+		var st: String = fm.get_annotation_status(k)
+		_rp_visual_joints_canvas[k] = base_origin + loc
+		_rp_socket_validity[k] = {
+			"valid": true,
+			"exact_visual": st == "verified",
+			"source": "sprite_frame_meta",
+			"status": st,
+			"slot": "full_frame",
+			"atlas_idx": fm.frame_index,
+		}
+		if k in ["heel_n", "sole_n", "toe_n", "ankle_n", "heel_f", "sole_f", "toe_f", "ankle_f"]:
+			_rp_visual_contacts_canvas[k] = base_origin + loc
+	if _rp_visual_contacts_canvas.has("sole_n"):
+		_rp_visual_contacts_canvas["active_contact_n"] = _rp_visual_contacts_canvas["sole_n"]
+	if _rp_visual_contacts_canvas.has("sole_f"):
+		_rp_visual_contacts_canvas["active_contact_f"] = _rp_visual_contacts_canvas["sole_f"]
+	for sn in fm.sockets.keys():
+		var skey: String = String(sn)
+		var sloc: Vector2 = fm.sockets[sn] as Vector2
+		var sst: String = fm.get_annotation_status(skey)
+		_rp_visual_sockets_canvas[skey] = base_origin + sloc
+		_rp_socket_validity[skey] = {
+			"valid": true,
+			"exact_visual": sst == "verified",
+			"source": "sprite_frame_meta",
+			"status": sst,
+			"slot": "full_frame",
+			"atlas_idx": fm.frame_index,
+		}
+	for cn in fm.cloth_anchors.keys():
+		var ckey: String = String(cn)
+		var cloc: Vector2 = fm.cloth_anchors[cn] as Vector2
+		var cst: String = fm.get_annotation_status(ckey)
+		_rp_visual_sockets_canvas[ckey] = base_origin + cloc
+		_rp_socket_validity[ckey] = {
+			"valid": true,
+			"exact_visual": cst == "verified",
+			"source": "sprite_frame_meta",
+			"status": cst,
+			"slot": "full_frame",
+			"atlas_idx": fm.frame_index,
+		}
+
+
+func _prepare_limb_slot(slot: String, a: Vector2, b: Vector2) -> Dictionary:
+	var cfg: PFSkinPartConfig = resolve_part_config(slot)
+	if cfg == null or (cfg.texture == null and cfg.angle_entries.is_empty()):
+		return {}
+	var ang: float = rad_to_deg(atan2(b.x - a.x, b.y - a.y))
+	var rec: Dictionary = _prepare_configured_slot(slot, a, ang, "")
+	if not rec.is_empty():
+		if cfg.joint_cap_texture != null:
+			rec["joint_cap_tex"] = cfg.joint_cap_texture
+			rec["joint_cap_pos"] = PFGrid.snap_vec2(a - cfg.joint_cap_pivot)
+		if cfg.joint_cap_end_texture != null:
+			rec["joint_cap_end_tex"] = cfg.joint_cap_end_texture
+			rec["joint_cap_end_pos"] = PFGrid.snap_vec2(b - cfg.joint_cap_end_pivot)
+	return rec
+
+
+func _prepare_configured_slot(slot: String, anchor: Vector2, bone_deg: float, context_tag: String = "", extra_offset: Vector2 = Vector2.ZERO) -> Dictionary:
+	var cfg: PFSkinPartConfig = resolve_part_config(slot)
+	if cfg == null or (cfg.texture == null and cfg.angle_entries.is_empty()):
+		return {}
+	var tex: Texture2D = cfg.texture
+	var piv: Vector2 = cfg.pivot
+	var off: Vector2 = cfg.local_offset + extra_offset
+	var use_rot: bool = cfg.rotate_with_bone and bool(cfg.allowed_transforms.get("rotate", true))
+	var flip_h: bool = false
+	var clamped_deg: float = clampf(bone_deg, cfg.min_angle_deg, cfg.max_angle_deg)
+	var atlas_idx: int = -1
+	var atlas_ang: float = clamped_deg
+
+	if not cfg.angle_entries.is_empty():
+		var pair: Dictionary = _resolve_atlas_entry_with_index(slot, cfg, clamped_deg, context_tag)
+		atlas_idx = int(pair.get("index", -1))
+		var ent: Dictionary = pair.get("entry", {}) as Dictionary
+		if not ent.is_empty():
+			tex = ent.get("texture", tex) as Texture2D
+			piv = ent.get("pivot", piv) as Vector2
+			off += ent.get("offset", Vector2.ZERO) as Vector2
+			flip_h = bool(ent.get("flip_h", false)) and cfg.allow_flip
+			atlas_ang = float(ent.get("angle_deg", clamped_deg))
+			use_rot = false
+
+	if tex == null:
+		return {}
+	var draw_pos: Vector2 = PFGrid.snap_vec2(anchor + off)
+	var rot_rad: float = 0.0
+	var q_deg: float = clamped_deg
+	if use_rot:
+		var q_step: float = maxf(1.0, part_angle_quantize_deg) if temporal_stability_enabled else 0.1
+		q_deg = roundf(clamped_deg / q_step) * q_step
+		rot_rad = deg_to_rad(-q_deg)
+	var draw_tl: Vector2 = PFGrid.snap_vec2(draw_pos - piv)
+
+	var rec: Dictionary = {
+		"slot": slot,
+		"cfg": cfg,
+		"tex": tex,
+		"anchor": anchor,
+		"draw_pos": draw_pos,
+		"draw_tl": draw_tl,
+		"piv": piv,
+		"off": off,
+		"use_rot": use_rot,
+		"rot_rad": rot_rad,
+		"flip_h": flip_h,
+		"math_deg": clamped_deg,
+		"quantized_deg": q_deg,
+		"atlas_idx": atlas_idx,
+		"atlas_angle_deg": atlas_ang,
+		"context_tag": context_tag,
+		"visual_offset": extra_offset,
+		"joint_cap_tex": null,
+		"joint_cap_pos": Vector2.ZERO,
+		"joint_cap_end_tex": null,
+		"joint_cap_end_pos": Vector2.ZERO,
+	}
+	_rp_parts[slot] = rec
+	_rp_selected_textures[slot] = tex
+
+	# Регистрируем все визуальные сокеты этой части (произвольные имена + сегменты!)
+	var src_kind: String = "angle_atlas_part" if atlas_idx >= 0 else "sprite_part"
+	var part_sockets: Dictionary = cfg.get_resolved_sockets(atlas_idx)
+	for sk_name in part_sockets.keys():
+		var sn: String = String(sk_name)
+		var lpx: Vector2 = part_sockets[sk_name] as Vector2
+		var cpos: Vector2 = PFSkinPartConfig.transform_local_point_to_canvas(lpx, draw_pos, piv, rot_rad, flip_h, true)
+		var st_str: String = cfg.get_resolved_socket_status(sn, atlas_idx)
+		_rp_visual_sockets_canvas[sn] = cpos
+		_rp_socket_validity[sn] = {
+			"valid": true,
+			"exact_visual": st_str == "verified",
+			"source": src_kind,
+			"status": st_str,
+			"slot": slot,
+			"atlas_idx": atlas_idx,
+		}
+	return rec
+
+
+func _prepare_boot_slot(
+	slot: String,
+	is_near: bool,
+	sk: PFPixelSkeleton2D,
+	_p: PFPixelPose,
+	ankle_c: Vector2,
+	heel_c: Vector2,
+	sole_c: Vector2,
+	toe_c: Vector2,
+	foot_deg: float,
+	pivot_val: float,
+	contact_val: float
+) -> void:
+	var sfx: String = "_n" if is_near else "_f"
+	var ik_active: bool = sk.near_ik_enabled if is_near else sk.far_ik_enabled
+	var ground_c: Vector2 = sk.diag_near_ground_canvas if is_near else sk.diag_far_ground_canvas
+	var logical_active_c: Vector2 = sk.joints.get("active_pivot" + sfx, sole_c) as Vector2
+	var logical_err: float = sk.diag_near_sole_error_px if is_near else sk.diag_far_sole_error_px
+
+	var ctx: String = "swing"
+	var active_key: String = "sole"
+	if contact_val >= 0.40:
+		if pivot_val <= -0.35:
+			ctx = "heel"
+			active_key = "heel"
+		elif pivot_val >= 0.35:
+			ctx = "toe"
+			active_key = "toe"
+		else:
+			ctx = "flat"
+			active_key = "sole"
+
+	var cfg: PFSkinPartConfig = resolve_part_config(slot)
+	if cfg == null or (cfg.texture == null and cfg.angle_entries.is_empty()):
+		# Процедурный геометрический сапог Heel/Toe
+		var vis_heel: Vector2 = PFGrid.snap_vec2(heel_c)
+		var vis_sole: Vector2 = PFGrid.snap_vec2(sole_c)
+		var vis_toe: Vector2 = PFGrid.snap_vec2(toe_c)
+		var vis_act: Vector2 = PFGrid.snap_vec2(logical_active_c)
+		_rp_visual_contacts_canvas["ankle" + sfx] = PFGrid.snap_vec2(ankle_c)
+		_rp_visual_contacts_canvas["heel" + sfx] = vis_heel
+		_rp_visual_contacts_canvas["sole" + sfx] = vis_sole
+		_rp_visual_contacts_canvas["toe" + sfx] = vis_toe
+		_rp_visual_contacts_canvas["active_contact" + sfx] = vis_act
+		var vis_err: float = vis_act.distance_to(ground_c) if ik_active else 0.0
+		_store_boot_metrics(is_near, logical_err, vis_err, 0.0, Vector2.ZERO)
+		return
+
+	# Сначала вычисляем сырой выбор Boot Atlas (без коррекции), чтобы честно измерить Atlas Geometry Error!
+	var rec: Dictionary = _prepare_configured_slot(slot, ankle_c, foot_deg, ctx)
+	if rec.is_empty():
+		return
+	var a_idx: int = int(rec["atlas_idx"])
+	var contacts: Dictionary = cfg.get_resolved_contacts(a_idx)
+	var has_meta: bool = contacts.has(active_key) or contacts.has("sole")
+	var src_kind: String = "angle_atlas_part" if a_idx >= 0 else "sprite_part"
+
+	if has_meta:
+		var raw_dp: Vector2 = rec["draw_pos"] as Vector2
+		var piv: Vector2 = rec["piv"] as Vector2
+		var rot_r: float = float(rec["rot_rad"])
+		var fl_h: bool = bool(rec["flip_h"])
+		var act_lpx: Vector2 = contacts.get(active_key, contacts.get("sole", piv)) as Vector2
+		var raw_act_c: Vector2 = PFSkinPartConfig.transform_local_point_to_canvas(act_lpx, raw_dp, piv, rot_r, fl_h, true)
+		var atlas_geom_err: float = raw_act_c.distance_to(logical_active_c)
+
+		# Ограниченное визуальное выравнивание подошвы (НИКОГДА не меняет математическую длину костей скелета!)
+		var vis_off := Vector2.ZERO
+		if ik_active and contact_val >= 0.40:
+			var max_off: float = cfg.get_max_visual_offset_px(a_idx)
+			var dy_need: float = ground_c.y - raw_act_c.y
+			var corr_y: float = clampf(dy_need, -max_off, max_off)
+			if absf(corr_y) >= 0.25:
+				vis_off = Vector2(0.0, roundf(corr_y))
+				rec["draw_pos"] = PFGrid.snap_vec2(raw_dp + vis_off)
+				rec["draw_tl"] = PFGrid.snap_vec2((rec["draw_pos"] as Vector2) - piv)
+				rec["visual_offset"] = vis_off
+				_rp_parts[slot] = rec
+
+		var fin_dp: Vector2 = rec["draw_pos"] as Vector2
+		for ck in ["ankle", "heel", "sole", "toe"]:
+			if contacts.has(ck):
+				var c_lpx: Vector2 = contacts[ck] as Vector2
+				var c_canv: Vector2 = PFSkinPartConfig.transform_local_point_to_canvas(c_lpx, fin_dp, piv, rot_r, fl_h, true)
+				var full_k: String = ck + sfx
+				_rp_visual_contacts_canvas[full_k] = c_canv
+				_rp_visual_joints_canvas[full_k] = c_canv
+				var st_c: String = cfg.get_resolved_socket_status(ck, a_idx)
+				_rp_socket_validity[full_k] = {
+					"valid": true,
+					"exact_visual": st_c == "verified",
+					"source": src_kind,
+					"status": st_c,
+					"slot": slot,
+					"atlas_idx": a_idx,
+				}
+		var fin_act_c: Vector2 = PFSkinPartConfig.transform_local_point_to_canvas(act_lpx, fin_dp, piv, rot_r, fl_h, true)
+		_rp_visual_contacts_canvas["active_contact" + sfx] = fin_act_c
+		_rp_socket_validity["active_contact" + sfx] = {
+			"valid": true,
+			"exact_visual": true,
+			"source": src_kind,
+			"status": cfg.get_resolved_socket_status(active_key, a_idx),
+			"slot": slot,
+			"atlas_idx": a_idx,
+		}
+		var vis_contact_err: float = fin_act_c.distance_to(ground_c) if ik_active else 0.0
+		_store_boot_metrics(is_near, logical_err, vis_contact_err, atlas_geom_err, vis_off)
+	else:
+		# Нет контактных метаданных на текстуре сапога -> честный fallback с exact_visual = false!
+		var vis_act_fb: Vector2 = PFGrid.snap_vec2(logical_active_c)
+		_rp_visual_contacts_canvas["ankle" + sfx] = PFGrid.snap_vec2(ankle_c)
+		_rp_visual_contacts_canvas["heel" + sfx] = PFGrid.snap_vec2(heel_c)
+		_rp_visual_contacts_canvas["sole" + sfx] = PFGrid.snap_vec2(sole_c)
+		_rp_visual_contacts_canvas["toe" + sfx] = PFGrid.snap_vec2(toe_c)
+		_rp_visual_contacts_canvas["active_contact" + sfx] = vis_act_fb
+		for ck2 in ["ankle", "heel", "sole", "toe", "active_contact"]:
+			_rp_socket_validity[ck2 + sfx] = {
+				"valid": true,
+				"exact_visual": false,
+				"source": "logical_fallback",
+				"status": "missing",
+				"slot": slot,
+				"atlas_idx": a_idx,
+			}
+		var vis_err_fb: float = vis_act_fb.distance_to(ground_c) if ik_active else 0.0
+		_store_boot_metrics(is_near, logical_err, vis_err_fb, 0.0, Vector2.ZERO)
+
+
+func _store_boot_metrics(is_near: bool, logical_err: float, visual_contact_err: float, atlas_geom_err: float, vis_off: Vector2) -> void:
+	if is_near:
+		diag_near_visual_contact_error_px = visual_contact_err
+		diag_near_atlas_geometry_error_px = atlas_geom_err
+		_rp_boot_metrics["near_logical_error_px"] = logical_err
+		_rp_boot_metrics["near_visual_contact_error_px"] = visual_contact_err
+		_rp_boot_metrics["near_atlas_geometry_error_px"] = atlas_geom_err
+		_rp_boot_metrics["near_visual_offset"] = vis_off
+	else:
+		diag_far_visual_contact_error_px = visual_contact_err
+		diag_far_atlas_geometry_error_px = atlas_geom_err
+		_rp_boot_metrics["far_logical_error_px"] = logical_err
+		_rp_boot_metrics["far_visual_contact_error_px"] = visual_contact_err
+		_rp_boot_metrics["far_atlas_geometry_error_px"] = atlas_geom_err
+		_rp_boot_metrics["far_visual_offset"] = vis_off
+
+
+## Преобразует координату предрендерного SubViewport-холста в мировые координаты с учётом flip_h!
+func canvas_to_world_rendered(canvas_pos: Vector2) -> Vector2:
+	var rel: Vector2 = canvas_pos - _eff_origin_px
+	if _rp_facing_left:
+		rel.x = -rel.x
+	var base_w: Vector2 = global_position if is_inside_tree() else position
+	return base_w + rel
+
+
+func has_visual_socket(socket_name: String) -> bool:
+	return _rendered_pose_valid and (_rp_visual_sockets_canvas.has(socket_name) or _rp_visual_contacts_canvas.has(socket_name) or _rp_visual_joints_canvas.has(socket_name))
+
+
+func get_visual_socket_world(socket_name: String, fallback: Vector2 = Vector2.ZERO) -> Vector2:
+	if _rendered_pose_valid:
+		if _rp_visual_sockets_canvas.has(socket_name):
+			return canvas_to_world_rendered(_rp_visual_sockets_canvas[socket_name] as Vector2)
+		if _rp_visual_contacts_canvas.has(socket_name):
+			return canvas_to_world_rendered(_rp_visual_contacts_canvas[socket_name] as Vector2)
+		if _rp_visual_joints_canvas.has(socket_name):
+			return canvas_to_world_rendered(_rp_visual_joints_canvas[socket_name] as Vector2)
+	return fallback
+
+
+func get_visual_joint_world(joint_name: String, fallback: Vector2 = Vector2.ZERO) -> Vector2:
+	if _rendered_pose_valid and _rp_visual_joints_canvas.has(joint_name):
+		return canvas_to_world_rendered(_rp_visual_joints_canvas[joint_name] as Vector2)
+	return fallback
+
+
+func get_visual_contact_world(contact_name: String, fallback: Vector2 = Vector2.ZERO) -> Vector2:
+	if _rendered_pose_valid and _rp_visual_contacts_canvas.has(contact_name):
+		return canvas_to_world_rendered(_rp_visual_contacts_canvas[contact_name] as Vector2)
+	return fallback
+
+
+func get_socket_validity(socket_name: String) -> Dictionary:
+	if _rp_socket_validity.has(socket_name):
+		return (_rp_socket_validity[socket_name] as Dictionary).duplicate()
+	if _rendered_pose_valid and (_rp_visual_joints_canvas.has(socket_name) or _rp_visual_contacts_canvas.has(socket_name)):
+		var is_proc: bool = (render_mode == SkinRenderMode.PROCEDURAL_GEOMETRY)
+		return {
+			"valid": true,
+			"exact_visual": is_proc,
+			"source": "procedural_geometry" if is_proc else "logical_snapped",
+			"status": "procedural" if is_proc else "approximate",
+			"slot": "",
+			"atlas_idx": -1,
+		}
+	return {
+		"valid": false,
+		"exact_visual": false,
+		"source": "none",
+		"status": "missing",
+		"slot": "",
+		"atlas_idx": -1,
+	}
+
+
+func get_rendered_pose_snapshot() -> Dictionary:
+	var vis_sockets_w: Dictionary = {}
+	for k in _rp_visual_sockets_canvas.keys():
+		vis_sockets_w[k] = canvas_to_world_rendered(_rp_visual_sockets_canvas[k] as Vector2)
+	var vis_contacts_w: Dictionary = {}
+	for k in _rp_visual_contacts_canvas.keys():
+		vis_contacts_w[k] = canvas_to_world_rendered(_rp_visual_contacts_canvas[k] as Vector2)
+	var part_xforms: Dictionary = {}
+	for slot in _rp_parts.keys():
+		var r: Dictionary = _rp_parts[slot] as Dictionary
+		part_xforms[slot] = {
+			"draw_pos": r["draw_pos"],
+			"draw_tl": r["draw_tl"],
+			"rot_rad": r["rot_rad"],
+			"flip_h": r["flip_h"],
+			"atlas_idx": r["atlas_idx"],
+			"atlas_angle_deg": r["atlas_angle_deg"],
+			"math_deg": r["math_deg"],
+			"context_tag": r["context_tag"],
+			"visual_offset": r["visual_offset"],
+		}
+	return {
+		"valid": _rendered_pose_valid,
+		"pass_id": _rendered_pose_pass_id,
+		"render_mode": render_mode,
+		"facing_left": _rp_facing_left,
+		"override_active": _rp_override_active,
+		"selected_textures": _rp_selected_textures.duplicate(),
+		"part_transforms": part_xforms,
+		"visual_sockets_world": vis_sockets_w,
+		"visual_contacts_world": vis_contacts_w,
+		"socket_validity": _rp_socket_validity.duplicate(true),
+		"boot_metrics": _rp_boot_metrics.duplicate(),
+		"draw_atlas_resolves": diag_draw_atlas_resolves,
+	}
 
 
 # ============================================================================== 3-РАКУРСНЫЕ ПИКСЕЛЬНЫЕ ГОЛОВЫ (без искажения поворотом!)
@@ -765,7 +1429,7 @@ class _PFOnionCanvas extends Node2D:
 			draw_line(to_l.call(snap["root"] as Vector2), to_l.call(snap["tip"] as Vector2), col, 1.5)
 
 
-# ============================================================================== ВНУТРЕННИЙ ХОЛСТ СКИННИНГА (1:1 В SUBVIEWPORT)
+# ============================================================================== ВНУТРЕННИЙ ХОЛСТ СКИННИНГА (1:1 В SUBVIEWPORT — ЧИТАЕТ ТОЛЬКО ПРЕДРЕНДЕРНЫЙ БУФЕР!)
 class _PFSkinCanvas extends Node2D:
 	var owner_skin: PFPixelSkin2D = null
 
@@ -773,30 +1437,26 @@ class _PFSkinCanvas extends Node2D:
 		if owner_skin == null or owner_skin.profile == null:
 			return
 		var sk: PFPixelSkeleton2D = owner_skin.get_skeleton()
-		if sk == null or sk.joints.is_empty():
+		if sk == null:
 			return
+		if not owner_skin._rendered_pose_valid:
+			owner_skin.diag_draw_atlas_resolves += 1
+			owner_skin.prepare_rendered_pose(sk, null)
+			if not owner_skin._rendered_pose_valid:
+				return
 		var prof: PFRigProfile = owner_skin.profile
+
+		# РЕЖИМ 4: FULL FRAME OVERRIDE (читается строго из предрендерного буфера!)
+		if owner_skin._rp_override_active and owner_skin._rp_override_tex != null:
+			draw_texture(owner_skin._rp_override_tex, owner_skin._rp_override_dst)
+			return
+
+		if sk.joints.is_empty():
+			return
 		var p: PFPixelPose = sk.current_pose if sk.current_pose != null else PFPixelPose.new()
 		var j: Dictionary = sk.joints
-
-		# РЕЖИМ 4: FULL FRAME OVERRIDE (живой покадровый спрайт или цельный кадр из позы/профиля!)
-		if owner_skin.render_mode == PFPixelSkin2D.SkinRenderMode.FULL_FRAME_OVERRIDE and owner_skin._live_override_tex != null:
-			var dst_live: Vector2 = PFGrid.snap_vec2(owner_skin._eff_origin_px - owner_skin._live_override_origin)
-			draw_texture(owner_skin._live_override_tex, dst_live)
-			return
-		var full_tex: Texture2D = p.override_frame_tex
-		if full_tex == null and owner_skin.render_mode == PFPixelSkin2D.SkinRenderMode.FULL_FRAME_OVERRIDE:
-			full_tex = prof.full_frame_fallback_tex if prof.full_frame_fallback_tex != null else owner_skin._demo_full_frame
-		if full_tex != null:
-			var fsz: Vector2 = full_tex.get_size()
-			var dst_pos: Vector2 = PFGrid.snap_vec2(Vector2(owner_skin._eff_origin_px.x - fsz.x * 0.5, owner_skin._eff_origin_px.y - fsz.y - 1.0) + p.override_frame_offset)
-			draw_texture(full_tex, dst_pos)
-			return
-
-		# Согласованный root-relative pixel snap для верхней части тела (устраняет 1px разрывы между сегментами!)
-		var raw_up_pelvis: Vector2 = j["upper_pelvis"] as Vector2
-		var snap_d: Vector2 = (PFGrid.snap_vec2(raw_up_pelvis) - raw_up_pelvis) if owner_skin.temporal_stability_enabled else Vector2.ZERO
-		var up_pelvis: Vector2 = raw_up_pelvis + snap_d
+		var snap_d: Vector2 = owner_skin._rp_snap_delta
+		var up_pelvis: Vector2 = (j["upper_pelvis"] as Vector2) + snap_d
 		var neck: Vector2 = (j["neck"] as Vector2) + snap_d
 		var fw: Vector2 = j["fw"] as Vector2
 		var up: Vector2 = j["up"] as Vector2
@@ -813,9 +1473,10 @@ class _PFSkinCanvas extends Node2D:
 		var kn_f: Vector2 = j["knee_f"] as Vector2
 		var an_f: Vector2 = j["ankle_f"] as Vector2
 
-		# 1. Дальняя рука
-		_draw_limb_or_part("upper_arm_far", sh_f, el_f, prof.r_upper_arm, prof.r_forearm, prof.coat_far, prof.coat_dark)
-		_draw_limb_or_part("forearm_far", el_f, ha_f, prof.r_forearm, prof.r_forearm * 0.9, prof.leather_dark, prof.leather_mid)
+		# 1. Дальняя рука (+ кисть, если задана в Rendered Pose!)
+		_draw_prepared_limb("upper_arm_far", sh_f, el_f, prof.r_upper_arm, prof.r_forearm, prof.coat_far, prof.coat_dark)
+		_draw_prepared_limb("forearm_far", el_f, ha_f, prof.r_forearm, prof.r_forearm * 0.9, prof.leather_dark, prof.leather_mid)
+		_draw_prepared_part_only("hand_far")
 		if prof.has_bracelet and p.accent_glow > 0.05:
 			var glow_col: Color = prof.accent_color.lightened(clampf(p.accent_glow * 0.28, 0.0, 0.5))
 			draw_rect(Rect2(PFGrid.snap_vec2(ha_f) - Vector2(1.0, 1.0), Vector2(2.0, 2.0)), glow_col)
@@ -824,141 +1485,103 @@ class _PFSkinCanvas extends Node2D:
 		if p.item_hand != 3 and not p.item_front:
 			_draw_weapon(j, p, prof, snap_d)
 
-		# 3. Дальняя нога + геометрически точный сапог Heel/Sole/Toe (или Motion-Aware Boot Atlas!)
-		_draw_limb_or_part("thigh_far", hip_f, kn_f, prof.r_thigh, prof.r_shin, prof.cloth_dark, prof.cloth_mid)
-		_draw_limb_or_part("shin_far", kn_f, an_f, prof.r_shin, prof.r_boot * 0.85, prof.leather_dark, prof.leather_mid)
-		_draw_boot_resolved("boot_far", an_f, j.get("heel_f", an_f) as Vector2, j.get("toe_f", an_f) as Vector2, float(j["foot_deg_f"]), p.foot_pivot_far, p.contact_far, prof.leather_dark, prof.leather_mid)
+		# 3. Дальняя нога + сапог (строго из предрендерного буфера!)
+		_draw_prepared_limb("thigh_far", hip_f, kn_f, prof.r_thigh, prof.r_shin, prof.cloth_dark, prof.cloth_mid)
+		_draw_prepared_limb("shin_far", kn_f, an_f, prof.r_shin, prof.r_boot * 0.85, prof.leather_dark, prof.leather_mid)
+		_draw_prepared_boot("boot_far", an_f, j.get("heel_f", an_f) as Vector2, j.get("toe_f", an_f) as Vector2, float(j["foot_deg_f"]), prof.leather_dark, prof.leather_mid)
 
 		# 4. Развевающаяся задняя пола плаща
 		if prof.has_coat_tail:
 			_draw_coat_tail(sk.get_coat_points_canvas(), prof)
 
-		# 5. Ближняя нога + геометрически точный сапог Heel/Sole/Toe (или Motion-Aware Boot Atlas!)
-		_draw_limb_or_part("thigh_near", hip_n, kn_n, prof.r_thigh, prof.r_shin, prof.cloth_mid, prof.cloth_light)
-		_draw_limb_or_part("shin_near", kn_n, an_n, prof.r_shin, prof.r_boot * 0.88, prof.leather_mid, prof.leather_light)
-		_draw_boot_resolved("boot_near", an_n, j.get("heel_n", an_n) as Vector2, j.get("toe_n", an_n) as Vector2, float(j["foot_deg_n"]), p.foot_pivot_near, p.contact_near, prof.leather_mid, prof.leather_light)
+		# 5. Ближняя нога + сапог + накладка таза (pelvis)
+		_draw_prepared_limb("thigh_near", hip_n, kn_n, prof.r_thigh, prof.r_shin, prof.cloth_mid, prof.cloth_light)
+		_draw_prepared_limb("shin_near", kn_n, an_n, prof.r_shin, prof.r_boot * 0.88, prof.leather_mid, prof.leather_light)
+		_draw_prepared_boot("boot_near", an_n, j.get("heel_n", an_n) as Vector2, j.get("toe_n", an_n) as Vector2, float(j["foot_deg_n"]), prof.leather_mid, prof.leather_light)
+		_draw_prepared_part_only("pelvis")
 
-		# 6. Торс (поддерживает Sprite Parts / Angle Atlas + joint cap или процедурный вощёный плащ!)
-		var torso_cfg: PFSkinPartConfig = owner_skin.resolve_part_config("torso")
-		if torso_cfg != null and (torso_cfg.texture != null or not torso_cfg.angle_entries.is_empty()):
-			_draw_configured_part("torso", torso_cfg, up_pelvis, float(j["lean_deg"]))
-		else:
+		# 6. Торс (из предрендерного буфера или процедурный вощёный плащ)
+		if not _draw_prepared_part_only("torso"):
 			_draw_torso(up_pelvis, fw, up, prof)
 
-		# 7. Голова (3-ракурсная с гистерезисом Temporal Stability или художественный Head Angle Atlas!)
-		var rel_head: float = float(j["lean_deg"]) - float(j["head_deg"])
-		var h_key: String = owner_skin.resolve_head_angle_key(rel_head)
-		var head_cfg: PFSkinPartConfig = owner_skin.resolve_part_config("head")
-		if head_cfg != null and (head_cfg.texture != null or not head_cfg.angle_entries.is_empty()):
-			var stable_neck: Vector2 = neck
-			if owner_skin.temporal_stability_enabled:
-				if not owner_skin._has_stable_head:
-					owner_skin._stable_head_origin = PFGrid.snap_vec2(neck)
-					owner_skin._has_stable_head = true
-				else:
-					if absf(neck.x - owner_skin._stable_head_origin.x) > 0.65:
-						owner_skin._stable_head_origin.x = roundf(neck.x)
-					if absf(neck.y - owner_skin._stable_head_origin.y) > 0.65:
-						owner_skin._stable_head_origin.y = roundf(neck.y)
-				stable_neck = owner_skin._stable_head_origin
-			var h_ctx: String = "blink" if (p.blink and h_key == "fwd") else h_key
-			_draw_configured_part("head", head_cfg, stable_neck, rel_head, h_ctx)
-		else:
-			var h_tex: ImageTexture = owner_skin.get_head_texture(h_key, p.blink)
-			var raw_head: Vector2 = neck - Vector2(6.0, 9.5)
-			var head_origin: Vector2 = PFGrid.snap_vec2(raw_head)
-			if owner_skin.temporal_stability_enabled:
-				if not owner_skin._has_stable_head:
-					owner_skin._stable_head_origin = head_origin
-					owner_skin._has_stable_head = true
-				else:
-					if absf(raw_head.x - owner_skin._stable_head_origin.x) > 0.68:
-						owner_skin._stable_head_origin.x = roundf(raw_head.x)
-					if absf(raw_head.y - owner_skin._stable_head_origin.y) > 0.68:
-						owner_skin._stable_head_origin.y = roundf(raw_head.y)
-				head_origin = owner_skin._stable_head_origin
-			draw_texture(h_tex, head_origin)
+		# 7. Голова (из предрендерного буфера без пересчёта гистерезиса в _draw!)
+		if not _draw_prepared_part_only("head"):
+			if owner_skin._rp_head_tex_fallback != null:
+				draw_texture(owner_skin._rp_head_tex_fallback, owner_skin._rp_head_draw_pos)
 			if prof.head_style == 0:
 				var hlag: Vector2 = j["hair_lag"] as Vector2
 				var bun_p: Vector2 = PFGrid.snap_vec2(neck + Vector2(-5.5 - hlag.x * 0.6, -7.2 + hlag.y * 0.5))
 				draw_circle(bun_p, 2.4, prof.hair_mid)
 				draw_rect(Rect2(bun_p + Vector2(-1.0, -2.0), Vector2(2.0, 1.0)), prof.hair_light)
 
-		# 8. Ближняя рука + разделитель + joint cap на плече + нефритовый браслет (в режиме Sprite Parts!)
-		_draw_capsule(sh_n + Vector2(0.0, 0.8), el_n + Vector2(0.0, 0.8), prof.r_upper_arm + 0.35, prof.r_forearm + 0.35, prof.coat_far, prof.coat_far)
-		_draw_limb_or_part("upper_arm_near", sh_n, el_n, prof.r_upper_arm, prof.r_forearm, prof.coat_mid, prof.coat_light)
-		_draw_limb_or_part("forearm_near", el_n, ha_n, prof.r_forearm, prof.r_forearm * 0.92, prof.leather_mid, prof.leather_light)
+		# 8. Ближняя рука + разделитель + joint cap на плече + кисть + нефритовый браслет
+		if not owner_skin._rp_parts.has("upper_arm_near"):
+			_draw_capsule(sh_n + Vector2(0.0, 0.8), el_n + Vector2(0.0, 0.8), prof.r_upper_arm + 0.35, prof.r_forearm + 0.35, prof.coat_far, prof.coat_far)
+		_draw_prepared_limb("upper_arm_near", sh_n, el_n, prof.r_upper_arm, prof.r_forearm, prof.coat_mid, prof.coat_light)
+		_draw_prepared_limb("forearm_near", el_n, ha_n, prof.r_forearm, prof.r_forearm * 0.92, prof.leather_mid, prof.leather_light)
+		_draw_prepared_part_only("hand_near")
 		if prof.has_bracelet and p.accent_glow > 0.05:
 			var wrist_n: Vector2 = el_n.lerp(ha_n, 0.72)
 			var br_col: Color = prof.accent_color.lightened(clampf(p.accent_glow * 0.28, 0.0, 0.45))
 			draw_rect(Rect2(PFGrid.snap_vec2(wrist_n) - Vector2(1.0, 1.0), Vector2(2.0, 2.0)), br_col)
-		if torso_cfg != null and torso_cfg.joint_cap_texture != null:
-			draw_texture(torso_cfg.joint_cap_texture, PFGrid.snap_vec2(sh_n - torso_cfg.joint_cap_pivot))
+		if owner_skin._rp_parts.has("torso"):
+			var t_rec: Dictionary = owner_skin._rp_parts["torso"] as Dictionary
+			var cap_t: Texture2D = t_rec.get("joint_cap_tex", null) as Texture2D
+			if cap_t != null:
+				draw_texture(cap_t, t_rec["joint_cap_pos"] as Vector2)
 
-		# 9. Предмет (поддерживает 8-ракурсный Angle Atlas / Sprite Parts / процедурное оружие!) и серп-смаз
+		# 9. Предмет (строго из предрендерного буфера!) и серп-смаз, синхронизированный с фактическим сокетом оружия
 		if p.item_hand != 3 and p.item_front:
 			_draw_weapon(j, p, prof, snap_d)
 			if p.smear_alpha > 0.08:
 				_draw_smear_arc(j, p, prof)
 
-	func _draw_limb_or_part(slot: String, a: Vector2, b: Vector2, r0: float, r1: float, base_col: Color, lit_col: Color) -> void:
-		var cfg: PFSkinPartConfig = owner_skin.resolve_part_config(slot)
-		if cfg != null and (cfg.texture != null or not cfg.angle_entries.is_empty()):
-			var ang: float = rad_to_deg(atan2(b.x - a.x, b.y - a.y))
-			_draw_configured_part(slot, cfg, a, ang)
-			return
-		_draw_capsule(a, b, r0, r1, base_col, lit_col)
-
-	func _draw_configured_part(slot: String, cfg: PFSkinPartConfig, anchor: Vector2, bone_deg: float, context_tag: String = "") -> void:
-		var tex: Texture2D = cfg.texture
-		var piv: Vector2 = cfg.pivot
-		var off: Vector2 = cfg.local_offset
-		var use_rot: bool = cfg.rotate_with_bone
-		var clamped_deg: float = clampf(bone_deg, cfg.min_angle_deg, cfg.max_angle_deg)
-
-		# ANGLE ATLAS + Motion-Aware Context: выбираем заранее нарисованный спрайт с гистерезисом!
-		if not cfg.angle_entries.is_empty():
-			var ent: Dictionary = owner_skin.resolve_atlas_entry(slot, cfg, clamped_deg, context_tag)
-			if not ent.is_empty():
-				tex = ent.get("texture", tex) as Texture2D
-				piv = ent.get("pivot", piv) as Vector2
-				off += ent.get("offset", Vector2.ZERO) as Vector2
-				use_rot = false
-
+	func _draw_prepared_record(rec: Dictionary) -> void:
+		var tex: Texture2D = rec.get("tex", null) as Texture2D
 		if tex == null:
 			return
-		var pos: Vector2 = PFGrid.snap_vec2(anchor + off)
-		if use_rot:
-			var q_step: float = maxf(1.0, owner_skin.part_angle_quantize_deg) if owner_skin.temporal_stability_enabled else 0.1
-			var q_deg: float = roundf(clamped_deg / q_step) * q_step
-			draw_set_transform(pos, deg_to_rad(-q_deg), Vector2.ONE)
+		var use_rot: bool = bool(rec.get("use_rot", false))
+		var flip_h: bool = bool(rec.get("flip_h", false))
+		if use_rot or flip_h:
+			var dp: Vector2 = rec["draw_pos"] as Vector2
+			var piv: Vector2 = rec["piv"] as Vector2
+			var rot_r: float = float(rec.get("rot_rad", 0.0))
+			draw_set_transform(dp, rot_r, Vector2(-1.0 if flip_h else 1.0, 1.0))
 			draw_texture(tex, -piv)
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		else:
-			draw_texture(tex, PFGrid.snap_vec2(pos - piv))
+			draw_texture(tex, rec["draw_tl"] as Vector2)
 
-	func _draw_boot_resolved(
+	func _draw_prepared_part_only(slot: String) -> bool:
+		if not owner_skin._rp_parts.has(slot):
+			return false
+		var rec: Dictionary = owner_skin._rp_parts[slot] as Dictionary
+		_draw_prepared_record(rec)
+		return true
+
+	func _draw_prepared_limb(slot: String, a: Vector2, b: Vector2, r0: float, r1: float, base_col: Color, lit_col: Color) -> void:
+		if owner_skin._rp_parts.has(slot):
+			var rec: Dictionary = owner_skin._rp_parts[slot] as Dictionary
+			_draw_prepared_record(rec)
+			var c_start: Texture2D = rec.get("joint_cap_tex", null) as Texture2D
+			if c_start != null:
+				draw_texture(c_start, rec["joint_cap_pos"] as Vector2)
+			var c_end: Texture2D = rec.get("joint_cap_end_tex", null) as Texture2D
+			if c_end != null:
+				draw_texture(c_end, rec["joint_cap_end_pos"] as Vector2)
+			return
+		_draw_capsule(a, b, r0, r1, base_col, lit_col)
+
+	func _draw_prepared_boot(
 		slot: String,
 		ankle: Vector2,
 		heel: Vector2,
 		toe: Vector2,
 		foot_deg: float,
-		pivot_val: float,
-		contact_val: float,
 		dark_c: Color,
 		mid_c: Color
 	) -> void:
-		var b_cfg: PFSkinPartConfig = owner_skin.resolve_part_config(slot)
-		if b_cfg != null and (b_cfg.texture != null or not b_cfg.angle_entries.is_empty()):
-			var ctx: String = "swing"
-			if contact_val >= 0.40:
-				if pivot_val <= -0.35:
-					ctx = "heel"
-				elif pivot_val >= 0.35:
-					ctx = "toe"
-				else:
-					ctx = "flat"
-			_draw_configured_part(slot, b_cfg, ankle, foot_deg, ctx)
+		if _draw_prepared_part_only(slot):
 			return
 		_draw_boot_from_heel_toe(ankle, heel, toe, foot_deg, dark_c, mid_c)
 
@@ -1102,9 +1725,7 @@ class _PFSkinCanvas extends Node2D:
 		draw_rect(Rect2(PFGrid.snap_vec2(pouch) - Vector2(2.0, 2.0), Vector2(4.0, 4.0)), prof.leather_mid)
 
 	func _draw_weapon(j: Dictionary, p: PFPixelPose, prof: PFRigProfile, snap_d: Vector2 = Vector2.ZERO) -> void:
-		var w_cfg: PFSkinPartConfig = owner_skin.resolve_part_config("weapon")
-		if w_cfg != null and (w_cfg.texture != null or not w_cfg.angle_entries.is_empty()):
-			_draw_configured_part("weapon", w_cfg, (j["item_anchor"] as Vector2) + snap_d, float(j["item_angle_deg"]))
+		if _draw_prepared_part_only("weapon"):
 			return
 
 		var root_p: Vector2 = (j["item_root"] as Vector2) + snap_d
@@ -1141,10 +1762,10 @@ class _PFSkinCanvas extends Node2D:
 			draw_line(guard_p + perp * 0.5, tip_p, prof.metal_light, 1.0)
 
 	func _draw_smear_arc(j: Dictionary, p: PFPixelPose, prof: PFRigProfile) -> void:
-		var pivot: Vector2 = j["shoulder_n"] as Vector2
-		var tip: Vector2 = j["item_tip"] as Vector2
+		var pivot: Vector2 = (j["shoulder_n"] as Vector2) + owner_skin._rp_snap_delta
+		var tip: Vector2 = owner_skin._rp_weapon_tip_canvas if owner_skin._rendered_pose_valid else (j["item_tip"] as Vector2)
 		var outer_r: float = clampf(pivot.distance_to(tip), 15.0, 28.0)
-		var cur_ang: float = float(j["item_angle_deg"])
+		var cur_ang: float = owner_skin._rp_weapon_angle_deg if owner_skin._rendered_pose_valid else float(j["item_angle_deg"])
 		var sweep: float = p.smear_arc_deg * 0.92
 		var steps: int = 10
 		var outer_pts := PackedVector2Array()

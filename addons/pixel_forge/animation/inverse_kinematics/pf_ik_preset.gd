@@ -128,6 +128,23 @@ static func builtin(id: String) -> PFIKPreset:
 			p.outline_color = Color("#0c0f1a")
 			p.body_color = Color("#29324d")
 			p.eye_color = Color("#ff4d7a")
+		"arachnid_stalker":
+			p.display_name = "Восьминогий паукообразный (8 лап)"
+			p.description = "Настоящий восьминогий арахнид с головогрудью, дифференцированными лапами и походкой Tetrapod."
+			p.upper_length = 11.0
+			p.lower_length = 13.0
+			p.bend_direction = 1.0
+			p.step_trigger_dist = 8.0
+			p.step_height_px = 5.5
+			p.step_duration = 0.13
+			p.limb_thickness = 2
+			p.leg_pairs = 4
+			p.leg_spread_px = 22.0
+			p.limb_color = Color("#73658c")
+			p.limb_highlight = Color("#bfb0db")
+			p.outline_color = Color("#110d1a")
+			p.body_color = Color("#2e263d")
+			p.eye_color = Color("#ff6b4a")
 		"centipede_stalker":
 			p.display_name = "Сколопендра (8 волновых лап)"
 			p.description = "Четырёхпарный хищник с быстрой волновой перестановкой лап по рельефу."

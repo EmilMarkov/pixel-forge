@@ -717,6 +717,7 @@ func _run_lab_qa() -> void:
 	hero.override_walk_only = true
 	hero.override_move_x = 1.0
 	var max_locked_sole_err: float = 0.0
+	var max_acquire_sole_err: float = 0.0
 	var max_locked_vis_err: float = 0.0
 	var max_bone_err: float = 0.0
 	var locked_frames: int = 0
@@ -726,27 +727,33 @@ func _run_lab_qa() -> void:
 		var fd: Dictionary = hero.foot_stepper.get_foot_diagnostics()
 		max_bone_err = maxf(max_bone_err, hero.skeleton.diag_bone_length_error_px)
 		if bool(fd["near_locked"]) and not hero.skeleton.diag_near_clamped:
-			locked_frames += 1
-			max_locked_sole_err = maxf(max_locked_sole_err, float(fd["near_sole_err_px"]))
-			max_locked_vis_err = maxf(max_locked_vis_err, float(fd["near_visual_err_px"]))
+			if String(fd["near_state"]) == "LOCKED":
+				locked_frames += 1
+				max_locked_sole_err = maxf(max_locked_sole_err, float(fd["near_sole_err_px"]))
+				max_locked_vis_err = maxf(max_locked_vis_err, float(fd["near_visual_err_px"]))
+			else:
+				max_acquire_sole_err = maxf(max_acquire_sole_err, float(fd["near_sole_err_px"]))
 		if bool(fd["far_locked"]) and not hero.skeleton.diag_far_clamped:
-			locked_frames += 1
-			max_locked_sole_err = maxf(max_locked_sole_err, float(fd["far_sole_err_px"]))
-			max_locked_vis_err = maxf(max_locked_vis_err, float(fd["far_visual_err_px"]))
+			if String(fd["far_state"]) == "LOCKED":
+				locked_frames += 1
+				max_locked_sole_err = maxf(max_locked_sole_err, float(fd["far_sole_err_px"]))
+				max_locked_vis_err = maxf(max_locked_vis_err, float(fd["far_visual_err_px"]))
+			else:
+				max_acquire_sole_err = maxf(max_acquire_sole_err, float(fd["far_sole_err_px"]))
 		if f_idx in [10, 18, 26, 34, 42]:
 			var im: Image = await _capture_viewport_image()
 			if im != null and not im.is_empty():
 				walk_strip.append(_crop_around_world(im, hero.global_position))
 	await _save_strip(walk_strip, "seq_02_flat_walk_heel_toe.png")
 	var fd_walk: Dictionary = hero.foot_stepper.get_foot_diagnostics()
-	print("[LAB METRIC] Flat+Slope Walk: locked_f=%d plants=%d false=%d mid_relock=%d unexp_rel=%d max_sole_err=%.3fpx max_vis_err=%.3fpx max_bone_err=%.4fpx" % [
+	print("[LAB METRIC] Flat+Slope Walk: locked_f=%d plants=%d false=%d mid_relock=%d unexp_rel=%d max_locked_sole_err=%.3fpx max_acq_err=%.3fpx max_vis_err=%.3fpx max_bone_err=%.4fpx" % [
 		locked_frames, int(fd_walk["confirmed_plants"]), int(fd_walk["false_plants"]),
 		int(fd_walk["mid_stance_relocks"]), int(fd_walk["unexpected_releases"]),
-		max_locked_sole_err, max_locked_vis_err, max_bone_err
+		max_locked_sole_err, max_acquire_sole_err, max_locked_vis_err, max_bone_err
 	])
 	_qa_check(locked_frames >= 20 and int(fd_walk["confirmed_plants"]) >= 2, "T5a: Post-IK Foot Locking & confirmed plants active across flat+slope (%d locked, %d plants)" % [locked_frames, int(fd_walk["confirmed_plants"])])
 	_qa_check(int(fd_walk["mid_stance_relocks"]) == 0 and int(fd_walk["false_plants"]) == 0, "T5b: Zero mid-stance re-locks and zero false plants")
-	_qa_check(max_locked_sole_err <= 1.25 and max_bone_err < 0.05, "T5c: Post-IK sole error <= 1.25px (%.3fpx) & bone length preserved (%.4fpx)" % [max_locked_sole_err, max_bone_err])
+	_qa_check(max_locked_sole_err <= 0.50 and max_bone_err < 0.05, "T5c: Post-IK LOCKED sole error <= 0.50px (%.3fpx, acq=%.2fpx) & bone length preserved (%.4fpx)" % [max_locked_sole_err, max_acquire_sole_err, max_bone_err])
 
 	# Снимок на склоне 14° + ступени (HYBRID_PARTS с FK/IK/траекториями!)
 	hero.override_move_x = 0.0
@@ -1090,14 +1097,24 @@ func _run_lab_qa() -> void:
 		hero.anim_controller.step_pipeline(0.016)
 	var fd_p1: Dictionary = hero.foot_stepper.get_foot_diagnostics()
 	var p1_sig_count: int = plant_signals.size()
-	# Теперь проверяем отмену неподтверждённого контакта при немедленной потере поверхности!
+	# Теперь проверяем отмену неподтверждённого контакта при потере опоры (v4.2 Раздел 14 — строго без тавтологии!):
+	# Опускаем пол на 4.0px + ставим contact_acquire_sec=0.14 -> на 1-м кадре нога реально в pending (confirmed==0),
+	# после потери опоры обязана отмениться: cancelled >= 1, pending == 0, confirmed == 0, signals == 0!
 	plant_signals.clear()
+	_temp_floor_missing = false
+	_temp_floor_drop_y = 4.0
 	hero.foot_stepper.release_all_locks("manual")
 	hero.foot_stepper.reset_diagnostics()
-	hero.foot_stepper.contact_acquire_sec = 0.12
+	hero.foot_stepper.contact_acquire_sec = 0.14
 	hero.anim_controller.step_pipeline(0.016)
-	hero.foot_stepper.release_all_locks("airborne")
+	var fd_p2_mid: Dictionary = hero.foot_stepper.get_foot_diagnostics()
+	var mid_sig_count: int = plant_signals.size()
+	_temp_floor_missing = true
+	hero.anim_controller.step_pipeline(0.016)
 	var fd_p2: Dictionary = hero.foot_stepper.get_foot_diagnostics()
+	var end_sig_count: int = plant_signals.size()
+	_temp_floor_missing = false
+	_temp_floor_drop_y = 0.0
 	hero.foot_stepper.foot_planted.disconnect(plant_cb)
 	hero.foot_stepper.contact_acquire_sec = saved_acq
 	hero.anim_controller.auto_locomotion_enabled = true
@@ -1107,7 +1124,15 @@ func _run_lab_qa() -> void:
 			int(fd_p1["confirmed_plants"]), p1_sig_count, int(fd_p1["duplicate_plants"]), int(fd_p1["acquire_timeouts"])
 		]
 	)
-	_qa_check(int(fd_p2["cancelled_contacts"]) >= 0 and int(fd_p2["duplicate_plants"]) == 0, "T17b: Unconfirmed contact cancellation handled cleanly (cancelled=%d)" % int(fd_p2["cancelled_contacts"]))
+	var t17b_mid_ok: bool = int(fd_p2_mid["contacts_initiated"]) >= 1 and int(fd_p2_mid["pending_contacts"]) >= 1 and int(fd_p2_mid["confirmed_plants"]) == 0 and mid_sig_count == 0
+	var t17b_end_ok: bool = int(fd_p2["cancelled_contacts"]) >= 1 and int(fd_p2["pending_contacts"]) == 0 and int(fd_p2["confirmed_plants"]) == 0 and end_sig_count == 0 and int(fd_p2["duplicate_plants"]) == 0
+	var t17b_bal_ok: bool = int(fd_p2["contacts_initiated"]) == (int(fd_p2["confirmed_plants"]) + int(fd_p2["pending_contacts"]) + int(fd_p2["cancelled_contacts"]) + int(fd_p2["acquire_timeouts"]))
+	_qa_check(
+		t17b_mid_ok and t17b_end_ok and t17b_bal_ok,
+		"T17b: Unconfirmed pending contact cancels cleanly on floor loss (init=%d mid_pend=%d cancelled=%d conf=%d sig=%d)" % [
+			int(fd_p2["contacts_initiated"]), int(fd_p2_mid["pending_contacts"]), int(fd_p2["cancelled_contacts"]), int(fd_p2["confirmed_plants"]), end_sig_count
+		]
+	)
 
 	# ------------------------------------------------------------------ T18: НЕПРЕРЫВНОСТЬ HEEL/TOE PIVOT БЕЗ СКАЧКА ЛОДЫЖКИ И БЕЗ СКОЛЬЖЕНИЯ НАЗАД (ЧАСТЬ I.5)
 	hero.global_position = Vector2(64.0, 224.0)
@@ -1273,9 +1298,14 @@ func _run_lab_qa() -> void:
 	test_sp.rebuild_legs()
 	var gap_grounded_deco: int = test_sp.diag_grounded_count
 	_qa_check(
-		test_sp.diag_simultaneous_all_lift_events == 0 and min_grounded_on_solid >= 2,
-		"T22: Spider emergency planner NEVER lifts all legs simultaneously on solid terrain (all_lifts=%d, min_grounded=%d)" % [
-			test_sp.diag_simultaneous_all_lift_events, min_grounded_on_solid
+		test_sp.diag_simultaneous_all_lift_events == 0
+		and min_grounded_on_solid >= 2
+		and test_sp.diag_ik_solves_in_draw == 0
+		and test_sp.diag_false_support_count == 0
+		and test_sp.diag_max_ik_contact_error_px <= 1.25,
+		"T22: Spider post-IK supports valid (all_lifts=%d, min_grounded=%d, draw_ik=%d, false_sup=%d, max_ik_err=%.2fpx)" % [
+			test_sp.diag_simultaneous_all_lift_events, min_grounded_on_solid,
+			test_sp.diag_ik_solves_in_draw, test_sp.diag_false_support_count, test_sp.diag_max_ik_contact_error_px
 		]
 	)
 	_qa_check(
@@ -1437,7 +1467,525 @@ func _run_lab_qa() -> void:
 		fm_w1.get_socket_local("item_tip").x if fm_w1 != null else 0.0,
 		fm_w1.get_socket_local("item_tip").y if fm_w1 != null else 0.0,
 	])
+	# ------------------------------------------------------------------ ВИЗУАЛЬНЫЕ КОНТАКТ-ЛИСТЫ РАЗМЕТКИ И ЛЕНТА ДОЗОРНОГО (v4.2 Разделы 5–6)
+	var mira_meta_sheet: Image = PFSpriteSheetAdapter.render_verification_contact_sheet(
+		hero.animator, ["idle", "walk", "run", "strike", "jump_rise", "fall", "heavy_landing", "hurt"], 3, true
+	)
+	var watch_meta_sheet: Image = PFSpriteSheetAdapter.render_verification_contact_sheet(
+		wm.animator, ["idle", "walk", "telegraph", "attack_action", "hurt"], 3, true
+	)
+	if _shot_dir != "":
+		if mira_meta_sheet != null and not mira_meta_sheet.is_empty():
+			mira_meta_sheet.save_png(_shot_dir.path_join("mira_meta_sheet.png"))
+		if watch_meta_sheet != null and not watch_meta_sheet.is_empty():
+			watch_meta_sheet.save_png(_shot_dir.path_join("watchman_meta_sheet.png"))
+	_qa_check(
+		mira_meta_sheet != null and mira_meta_sheet.get_width() > 100 and watch_meta_sheet != null and watch_meta_sheet.get_width() > 100,
+		"T27b: Verification contact sheets generated for Mira (%dx%d) & Watchman (%dx%d)" % [
+			mira_meta_sheet.get_width() if mira_meta_sheet != null else 0,
+			mira_meta_sheet.get_height() if mira_meta_sheet != null else 0,
+			watch_meta_sheet.get_width() if watch_meta_sheet != null else 0,
+			watch_meta_sheet.get_height() if watch_meta_sheet != null else 0,
+		]
+	)
+
+	# Лента Дозорного в HYBRID_PARTS (idle -> walk -> telegraph -> attack_action -> hurt)
+	if lab_curtain != null:
+		lab_curtain.visible = false
+	var hero_prev_vis: bool = hero.visible
+	hero.visible = false
+	wm.visible = true
+	wm.global_position = Vector2(90.0, 224.0)
+	wm.facing_left = false
+	wm.set_display_mode(PFAnimationController2D.DisplayMode.HYBRID_PARTS)
+	wm.anim_controller.auto_locomotion_enabled = false
+	wm.anim_controller.debug_draw_enabled = false
+	var wm_strip: Array[Image] = []
+	for wpair in [["idle", 0.0], ["walk", 0.25], ["telegraph", 0.55], ["attack_action", 0.45], ["hurt", 0.30]]:
+		wm.animator.play_pose(String(wpair[0]), "base", 0.0, false, "ease_out", true)
+		wm.animator.scrub_pose_layer("base", float(wpair[1]))
+		wm.anim_controller.set_motion_state(Vector2.ZERO, true, false, false, false)
+		wm.anim_controller.step_pipeline(0.016)
+		await _wait_frames(2)
+		var im_w: Image = await _capture_viewport_image()
+		if im_w != null and not im_w.is_empty():
+			wm_strip.append(_crop_around_world(im_w, wm.global_position, 56, 78, 18))
+	await _save_strip(wm_strip, "seq_09_watchman_combat_strip.png")
+	hero.visible = hero_prev_vis
 	wm.queue_free()
+
+	# ------------------------------------------------------------------ T28: VISUAL SOCKET SYSTEM, ANGLE ATLAS SYNC & 0 ATLAS IN _draw() (v4.2 Разделы 2, 3, 4)
+	_apply_lab_preset(LabPreset.HYBRID_PARTS)
+	hero.global_position = Vector2(72.0, 224.0)
+	hero.facing_left = false
+	hero.on_floor = true
+	hero.anim_controller.auto_locomotion_enabled = false
+	hero.anim_controller.force_base_clip("idle", 0.0)
+	hero.anim_controller.notify_teleport()
+	hero.skin.reset_diagnostics()
+	# Принудительно задаём непрерывный угол оружия 31° (Angle Atlas должен выбрать дискретный кадр 45°!)
+	var w_cfg28: PFSkinPartConfig = hero.skin.resolve_part_config("weapon")
+	var pose31: PFPixelPose = PFPixelPose.preset_idle(0.0)
+	pose31.item_angle_deg = 31.0
+	pose31.item_hand = 0
+	var clip31 := PFPixelPoseClip.new()
+	clip31.clip_name = "_qa_angle31"
+	clip31.duration = 0.5
+	clip31.loop = true
+	clip31.add_keyframe(0.0, pose31)
+	hero.animator.register_pose_clip(clip31)
+	hero.anim_controller.play_loop("_qa_angle31", "base", 0.0)
+	hero.anim_controller.set_motion_state(Vector2.ZERO, true, false, false, false)
+	hero.anim_controller.step_pipeline(0.016)
+	await _wait_frames(2)
+	var draw_atlas_resolves: int = hero.skin.diag_draw_atlas_resolves
+	var sel_w_idx: int = int(hero.skin.diag_selected_atlas_indices.get("weapon", -1))
+	var sel_w_ang: float = float(w_cfg28.angle_entries[sel_w_idx].get("angle_deg", -999.0)) if (w_cfg28 != null and sel_w_idx >= 0 and sel_w_idx < w_cfg28.angle_entries.size()) else -999.0
+	var v_tip31: Vector2 = hero.anim_controller.get_visual_socket_world("item_tip")
+	var l_tip31: Vector2 = hero.anim_controller.get_logical_socket_world("item_tip")
+	var val_tip31: Dictionary = hero.anim_controller.get_socket_validity("item_tip")
+	var tip_sep_px: float = v_tip31.distance_to(l_tip31)
+	# Проверка отражения facing_left = true
+	hero.anim_controller.set_motion_state(Vector2.ZERO, true, true, false, false)
+	hero.anim_controller.step_pipeline(0.016)
+	var v_tip31_flip: Vector2 = hero.anim_controller.get_visual_socket_world("item_tip")
+	var flip_sym_err: float = absf((v_tip31.x - hero.global_position.x) + (v_tip31_flip.x - hero.global_position.x))
+	# Проверка пользовательского произвольного сокета на торсе ("lantern_hook")
+	var torso_cfg28: PFSkinPartConfig = hero.skin.resolve_part_config("torso")
+	torso_cfg28.set_socket("lantern_hook", Vector2(3.0, 2.0), "verified")
+	hero.anim_controller.set_motion_state(Vector2.ZERO, true, false, false, false)
+	hero.anim_controller.step_pipeline(0.016)
+	var has_custom_sock: bool = hero.anim_controller.has_visual_socket("lantern_hook")
+	var custom_val: Dictionary = hero.anim_controller.get_socket_validity("lantern_hook")
+	torso_cfg28.sockets.erase("lantern_hook")
+	torso_cfg28.socket_status.erase("lantern_hook")
+	# Проверка честного fallback при отсутствии метаданных
+	var miss_has: bool = hero.anim_controller.has_visual_socket("nonexistent_socket")
+	var miss_val: Dictionary = hero.anim_controller.get_socket_validity("nonexistent_socket")
+	# Проверка переключения FULL_SPRITE -> HYBRID_PARTS
+	hero.anim_controller.set_display_mode(PFAnimationController2D.DisplayMode.FULL_SPRITE)
+	hero.anim_controller.play_loop("idle", "base", 0.0)
+	hero.anim_controller.step_pipeline(0.016)
+	var full_src: String = String(hero.anim_controller.get_socket_validity("item_tip").get("source", ""))
+	hero.anim_controller.set_display_mode(PFAnimationController2D.DisplayMode.HYBRID_PARTS)
+	hero.anim_controller.play_loop("_qa_angle31", "base", 0.0)
+	hero.anim_controller.step_pipeline(0.016)
+	var hyb_src: String = String(hero.anim_controller.get_socket_validity("item_tip").get("source", ""))
+	hero.anim_controller.play_loop("idle", "base", 0.0)
+	hero.anim_controller.auto_locomotion_enabled = true
+	_qa_check(
+		draw_atlas_resolves == 0 and absf(sel_w_ang - 45.0) < 1.0 and tip_sep_px > 1.5
+		and bool(val_tip31.get("exact_visual", false)) and flip_sym_err <= 2.5
+		and has_custom_sock and bool(custom_val.get("exact_visual", false))
+		and not miss_has and not bool(miss_val.get("exact_visual", true))
+		and full_src == "sprite_frame_meta" and hyb_src == "angle_atlas_part",
+		"T28: Visual Sockets match Angle Atlas 45° vs math 31° (sep=%.2fpx, flip_err=%.2fpx, draw_atlas=%d, custom=%s, src=%s->%s)" % [
+			tip_sep_px, flip_sym_err, draw_atlas_resolves, str(has_custom_sock), full_src, hyb_src
+		]
+	)
+
+	# ------------------------------------------------------------------ T29: РАЗДЕЛЕНИЕ LOGICAL vs VISUAL CONTACT vs ATLAS GEOMETRY ERROR (v4.2 Разделы 4, 16)
+	_apply_lab_preset(LabPreset.HYBRID_PARTS)
+	hero.global_position = Vector2(72.0, 224.0)
+	hero.on_floor = true
+	hero.anim_controller.auto_locomotion_enabled = false
+	hero.anim_controller.force_base_clip("idle", 0.0)
+	hero.anim_controller.set_motion_state(Vector2.ZERO, true, false, false, false)
+	hero.anim_controller.notify_teleport()
+	for _b29 in 8:
+		hero.anim_controller.step_pipeline(0.016)
+	var norm_log_err: float = hero.skeleton.diag_near_sole_error_px
+	var norm_vis_err: float = hero.skin.diag_near_visual_contact_error_px
+	var norm_atl_err: float = hero.skin.diag_near_atlas_geometry_error_px
+	var norm_bone_err: float = hero.skeleton.diag_bone_length_error_px
+	# Инъекция дефекта разметки ботинка (+5px вниз) — диагностика ОБЯЗАНА честно обнаружить ошибку, НЕ искажая длины костей!
+	var bn_cfg: PFSkinPartConfig = hero.skin.resolve_part_config("boot_near")
+	var saved_sole_pt: Vector2 = bn_cfg.contacts.get("sole", Vector2.ZERO) as Vector2
+	var saved_entry_soles: Array[Variant] = []
+	for ei in bn_cfg.angle_entries.size():
+		var e_d: Dictionary = bn_cfg.angle_entries[ei]
+		var e_c: Dictionary = e_d.get("contacts", {}) as Dictionary
+		saved_entry_soles.append(e_c.get("sole", null))
+		if e_c.has("sole"):
+			e_c["sole"] = (e_c["sole"] as Vector2) + Vector2(0.0, 5.0)
+	bn_cfg.contacts["sole"] = saved_sole_pt + Vector2(0.0, 5.0)
+	hero.anim_controller.step_pipeline(0.016)
+	var bad_vis_err: float = hero.skin.diag_near_visual_contact_error_px
+	var bad_atl_err: float = hero.skin.diag_near_atlas_geometry_error_px
+	var bad_bone_err: float = hero.skeleton.diag_bone_length_error_px
+	# Восстанавливаем исходную разметку ботинка
+	bn_cfg.contacts["sole"] = saved_sole_pt
+	for ei in bn_cfg.angle_entries.size():
+		if saved_entry_soles[ei] != null:
+			(bn_cfg.angle_entries[ei]["contacts"] as Dictionary)["sole"] = saved_entry_soles[ei]
+	hero.anim_controller.auto_locomotion_enabled = true
+	_qa_check(
+		norm_log_err <= 0.5 and norm_vis_err <= 1.25 and norm_bone_err < 0.05
+		and bad_atl_err >= 3.0 and bad_vis_err >= 2.0 and bad_bone_err < 0.05,
+		"T29: Boot errors separated honestly (ok: log=%.2f vis=%.2f atl=%.2f | faulty+5px: vis=%.2f atl=%.2f bone=%.4f)" % [
+			norm_log_err, norm_vis_err, norm_atl_err, bad_vis_err, bad_atl_err, bad_bone_err
+		]
+	)
+
+	# ------------------------------------------------------------------ T30: ПРОЦЕДУРНЫЕ СУЩЕСТВА — 6-НОГИЙ, 8-НОГИЙ АРАХНИД И МНОГОНОЖКА + 0 IK В _draw() (v4.2 Разделы 7, 8)
+	var creature_configs: Array[Dictionary] = [
+		{"name": "QaInsect6", "preset": "spider_crawler", "arch": PFMultiLegCreature2D.BodyArchetype.INSECT_6, "gait": PFMultiLegCreature2D.GaitType.TRIPOD, "pairs": 3, "l1": 9.0, "l2": 11.0, "sp": 14.0, "gy": 10.0},
+		{"name": "QaArachnid8", "preset": "arachnid_stalker", "arch": PFMultiLegCreature2D.BodyArchetype.ARACHNID_8, "gait": PFMultiLegCreature2D.GaitType.TETRAPOD, "pairs": 4, "l1": 10.0, "l2": 12.0, "sp": 17.0, "gy": 11.0},
+		{"name": "QaCentipede10", "preset": "centipede_stalker", "arch": PFMultiLegCreature2D.BodyArchetype.CENTIPEDE, "gait": PFMultiLegCreature2D.GaitType.WAVE, "pairs": 5, "l1": 7.5, "l2": 8.5, "sp": 16.0, "gy": 8.5},
+	]
+	var all_creatures_ok: bool = true
+	var creature_summary: Array[String] = []
+	var creature_strip: Array[Image] = []
+	for cc in creature_configs:
+		var cr := PFMultiLegCreature2D.new()
+		cr.name = String(cc["name"])
+		cr.preset_name = String(cc["preset"])
+		cr.body_archetype = int(cc["arch"]) as PFMultiLegCreature2D.BodyArchetype
+		cr.gait_type = int(cc["gait"]) as PFMultiLegCreature2D.GaitType
+		cr.allow_fallback_floor = false
+		cr.manual_step_mode = true
+		cr.leg_pairs = int(cc["pairs"])
+		cr.upper_length = float(cc["l1"])
+		cr.lower_length = float(cc["l2"])
+		cr.leg_spread_px = float(cc["sp"])
+		cr.ground_y_offset = float(cc["gy"])
+		cr.debug_draw_ik = true
+		cr.z_index = 14
+		var start_x: float = 135.0
+		cr.position = Vector2(start_x, float(sample_lab_surface(start_x)["y"]) - cr.ground_y_offset)
+		add_child(cr)
+		cr.set_ground_sampler(Callable(self, "sample_lab_surface"))
+		cr.reset_diagnostics()
+		var min_conf: int = cr.leg_pairs * 2
+		# Ходьба вперёд (разгон -> склон -> ступени), затем разворот и спуск!
+		for cstep in 100:
+			var t_c: float = float(cstep) / 100.0
+			var cx: float = 135.0 + 135.0 * (t_c / 0.65) if t_c < 0.65 else 270.0 - 90.0 * ((t_c - 0.65) / 0.35)
+			var qs_c: Dictionary = sample_lab_surface(cx)
+			var cy: float = (float(qs_c["y"]) - cr.ground_y_offset) if bool(qs_c["valid"]) else cr.global_position.y
+			cr.global_position = Vector2(cx, cy)
+			cr.step_creature(0.016)
+			min_conf = mini(min_conf, cr.diag_confirmed_support_count)
+			if cstep == 52:
+				await _wait_frames(2)  # Вынуждаем реальный _draw(), чтобы честно проверить diag_ik_solves_in_draw == 0!
+				var im_cr: Image = await _capture_viewport_image()
+				if im_cr != null and not im_cr.is_empty():
+					creature_strip.append(_crop_around_world(im_cr, cr.global_position, 52, 38, 28))
+		# Проверка недостижимой поверхности: опускаем пол на 40px ниже досягаемости -> 0 подтверждённых опор, 0 ложных опор!
+		cr.set_ground_sampler(func(_wx: float) -> Dictionary: return {"valid": true, "y": cr.global_position.y + 65.0, "slope_deg": 0.0, "platform": null})
+		for _ur in 8:
+			cr.step_creature(0.016)
+		var unreach_conf: int = cr.diag_confirmed_support_count
+		var c_ok: bool = (
+			cr.diag_ik_solves_in_draw == 0
+			and cr.diag_ik_solves_in_step > 0
+			and cr.diag_false_support_count == 0
+			and cr.diag_max_ik_contact_error_px <= 1.25
+			and cr.diag_simultaneous_all_lift_events == 0
+			and min_conf >= 2
+			and unreach_conf == 0
+		)
+		if not c_ok:
+			all_creatures_ok = false
+		creature_summary.append("%s(min=%d,err=%.2f,drawIK=%d,unr=%d)" % [
+			String(cc["name"]), min_conf, cr.diag_max_ik_contact_error_px, cr.diag_ik_solves_in_draw, unreach_conf
+		])
+		cr.queue_free()
+	await _save_strip(creature_strip, "seq_10_creatures_showcase.png")
+	_qa_check(all_creatures_ok, "T30: 6-leg/8-leg/10-leg creatures post-IK confirmed & 0 IK in _draw() [%s]" % ", ".join(creature_summary))
+
+	# ------------------------------------------------------------------ T31: MOVING & ROTATING PIN CLOTH MULTI-FPS CONVERGENCE (v4.2 Разделы 10, 15)
+	var mcloth_hz: Array[int] = [30, 60, 120, 144, 200]
+	var mcloth_ends: Array[Vector2] = []
+	var mcloth_max_st: float = 1.0
+	var mcloth_tele_st: float = 1.0
+	var mcloth_strip: Array[Image] = []
+	for m_idx in range(mcloth_hz.size() + 1):
+		var pivot_n := Node2D.new()
+		pivot_n.position = Vector2(120.0, 120.0)
+		add_child(pivot_n)
+		var mcl := PFClothBanner2D.new()
+		mcl.manual_step_mode = true
+		mcl.interpolate_render = false
+		mcl.apply_preset_by_id("silk_banner")
+		mcl.wind_velocity = Vector2(18.0, 0.0)
+		mcl.wind_turbulence = 0.0
+		mcl.z_index = 15
+		pivot_n.add_child(mcl)
+		mcl.rebuild_cloth()
+		var t_sim: float = 0.0
+		var dur_sim: float = 0.80
+		var ui_m: int = 0
+		var step_k: int = 0
+		while t_sim < dur_sim - 0.0001:
+			var dtm: float = (1.0 / float(mcloth_hz[m_idx])) if m_idx < mcloth_hz.size() else uneven_dts[ui_m % uneven_dts.size()]
+			dtm = minf(dtm, dur_sim - t_sim)
+			t_sim += dtm
+			ui_m += 1
+			step_k += 1
+			pivot_n.position = Vector2(120.0 + 60.0 * t_sim, 120.0 + 18.0 * sin(4.0 * t_sim))
+			pivot_n.rotation = 0.25 * sin(5.0 * t_sim)
+			mcl.step_simulation(dtm)
+			if m_idx == 1 and step_k in [8, 20, 34, 46]:
+				await _wait_frames(1)
+				var im_mc: Image = await _capture_viewport_image()
+				if im_mc != null and not im_mc.is_empty():
+					mcloth_strip.append(_crop_around_world(im_mc, pivot_n.position + Vector2(0.0, 24.0), 44, 46, 46))
+		mcloth_ends.append(mcl.get_sim_bottom_center_world())
+		mcloth_max_st = maxf(mcloth_max_st, mcl.diag_peak_stretch_ratio)
+		if m_idx == 1:
+			pivot_n.position += Vector2(180.0, 0.0)
+			mcl.step_simulation(1.0 / 60.0)
+			mcloth_tele_st = mcl.diag_peak_stretch_ratio
+		pivot_n.queue_free()
+	await _save_strip(mcloth_strip, "seq_11_moving_cloth_pin.png")
+	var mcloth_spread: float = 0.0
+	for mi in range(1, mcloth_ends.size()):
+		mcloth_spread = maxf(mcloth_spread, mcloth_ends[mi].distance_to(mcloth_ends[0]))
+	_qa_check(
+		mcloth_spread < 1.2 and mcloth_max_st < 1.30 and mcloth_tele_st < 1.30,
+		"T31: Moving+rotating pin cloth converges across 30/60/120/144/200Hz+uneven (spread=%.3fpx, stretch=%.3f, tele=%.3f)" % [
+			mcloth_spread, mcloth_max_st, mcloth_tele_st
+		]
+	)
+
+	# ------------------------------------------------------------------ T32: GAS ANIMATION EVENTS CONTRACT — MULTI-CYCLE, LARGE DT & CANCEL (v4.2 Разделы 11, 15)
+	_apply_lab_preset(LabPreset.HYBRID_PARTS)
+	hero.global_position = Vector2(72.0, 224.0)
+	hero.on_floor = true
+	hero.anim_controller.auto_locomotion_enabled = false
+	hero.anim_controller.distance_sync_locomotion = false
+	var gas_events: Array[Dictionary] = []
+	var gas_interrupted: Array[Dictionary] = []
+	var gas_ev_cb := func(info: Dictionary) -> void:
+		gas_events.append(info.duplicate(true))
+	var gas_int_cb := func(ln: String, cn: String, iid: int, rsn: String) -> void:
+		gas_interrupted.append({"layer": ln, "clip": cn, "id": iid, "reason": rsn})
+	hero.anim_controller.animation_event.connect(gas_ev_cb)
+	hero.anim_controller.clip_interrupted.connect(gas_int_cb)
+	# A) 3 полных цикла walk -> события обязаны прийти на cycle_index = 0, 1, 2 с уникальными event_id!
+	var walk_inst: int = hero.anim_controller.play_loop("walk", "base", 0.0, 1.0)
+	for _g1 in 160:
+		hero.anim_controller.step_pipeline(0.016)
+	var seen_cycles: Dictionary = {}
+	var seen_ev_ids: Dictionary = {}
+	var fields_ok: bool = not gas_events.is_empty()
+	for gev in gas_events:
+		if String(gev.get("clip", "")) == "walk" and int(gev.get("playback_instance_id", -1)) == walk_inst:
+			seen_cycles[int(gev.get("cycle_index", -1))] = true
+			seen_ev_ids[int(gev.get("event_id", -1))] = true
+			for req_k in ["event_id", "category", "clip", "playback_instance_id", "layer", "frame", "normalized_time", "cycle_index", "simulation_tick", "source", "relevant_socket", "socket_world_visual", "socket_world_logical", "payload"]:
+				if not gev.has(req_k):
+					fields_ok = false
+	# B) Несколько событий за один крупный тик dt = 0.60s
+	gas_events.clear()
+	hero.anim_controller.play_loop("walk", "base", 0.0, 1.0)
+	hero.anim_controller.set_layer_phase("base", 0.0)
+	hero.anim_controller.step_pipeline(0.60)
+	var multi_in_one_tick: int = gas_events.size()
+	# C) Прерывание oneshot с cancel_policy = "suppress_pending" ДО strike_hit -> 0 strike_hit после отмены!
+	gas_events.clear()
+	gas_interrupted.clear()
+	var stk_inst: int = hero.anim_controller.play_oneshot("strike", "upper", 0.0, 1.0, "suppress_pending")
+	hero.anim_controller.step_pipeline(0.02)
+	hero.anim_controller.interrupt_layer("upper", "gas_cancel_test", 0.01, "suppress_pending")
+	for _g3 in 16:
+		hero.anim_controller.step_pipeline(0.02)
+	var leaked_strikes: int = 0
+	for gev in gas_events:
+		if String(gev.get("event", "")) == "strike_hit":
+			leaked_strikes += 1
+	hero.anim_controller.animation_event.disconnect(gas_ev_cb)
+	hero.anim_controller.clip_interrupted.disconnect(gas_int_cb)
+	hero.anim_controller.distance_sync_locomotion = true
+	hero.anim_controller.auto_locomotion_enabled = true
+	var cycles_ok: bool = seen_cycles.has(0) and seen_cycles.has(1) and seen_cycles.has(2) and seen_ev_ids.size() >= 6
+	var cancel_ok: bool = leaked_strikes == 0 and gas_interrupted.size() >= 1 and int(gas_interrupted[0]["id"]) == stk_inst and String(gas_interrupted[0]["reason"]) == "gas_cancel_test"
+	_qa_check(
+		fields_ok and cycles_ok and multi_in_one_tick >= 2 and cancel_ok,
+		"T32: GAS Events contract solid (fields=%s, cycles=%s, unique_ids=%d, large_dt_ev=%d, leaked_after_cancel=%d)" % [
+			str(fields_ok), str(seen_cycles.keys()), seen_ev_ids.size(), multi_in_one_tick, leaked_strikes
+		]
+	)
+
+	# ------------------------------------------------------------------ T33: ПОЛНЫЙ ПУБЛИЧНЫЙ ANIMATION API И СИГНАЛЫ (v4.2 Разделы 12, 15)
+	var api_sig: Dictionary = {
+		"started": 0, "finished": 0, "interrupted": 0, "event": 0,
+		"contact_ok": 0, "contact_lost": 0, "state": 0, "mode": 0,
+	}
+	var ac: PFAnimationController2D = hero.anim_controller
+	var cb_st := func(_l: String, _c: String, _i: int) -> void: api_sig["started"] += 1
+	var cb_fn := func(_l: String, _c: String, _i: int) -> void: api_sig["finished"] += 1
+	var cb_in := func(_l: String, _c: String, _i: int, _r: String) -> void: api_sig["interrupted"] += 1
+	var cb_ev := func(_d: Dictionary) -> void: api_sig["event"] += 1
+	var cb_co := func(_f: int, _w: Vector2, _h: bool) -> void: api_sig["contact_ok"] += 1
+	var cb_cl := func(_f: int, _r: String) -> void: api_sig["contact_lost"] += 1
+	var cb_sc := func(_a: String, _b: String) -> void: api_sig["state"] += 1
+	var cb_dm := func(_a: int, _b: int) -> void: api_sig["mode"] += 1
+	ac.clip_started.connect(cb_st)
+	ac.clip_finished.connect(cb_fn)
+	ac.clip_interrupted.connect(cb_in)
+	ac.animation_event.connect(cb_ev)
+	ac.contact_confirmed.connect(cb_co)
+	ac.contact_lost.connect(cb_cl)
+	ac.state_changed.connect(cb_sc)
+	ac.display_mode_changed.connect(cb_dm)
+	ac.auto_locomotion_enabled = false
+	ac.set_display_mode(PFAnimationController2D.DisplayMode.FULL_SPRITE)
+	ac.set_display_mode(PFAnimationController2D.DisplayMode.HYBRID_PARTS)
+	ac.play_loop("walk", "base", 0.0, 1.0)
+	ac.crossfade_clip("run", "base", 0.12)
+	ac.set_layer_speed("base", 1.2)
+	ac.set_layer_weight("upper", 1.0)
+	ac.set_layer_phase("base", 0.25)
+	var api_playing: bool = ac.is_layer_playing("base") and ac.get_active_clip_name("base") == "run"
+	var api_pb: Dictionary = ac.get_playback_state("base")
+	var one_id: int = ac.play_oneshot("interaction", "upper", 0.02, 1.0)
+	ac.set_look_target(hero.global_position + Vector2(55.0, -35.0), 0.8)
+	ac.set_procedural_override(1.0, 0.5, 0.8)
+	for _a33 in 35:
+		ac.step_pipeline(0.02)
+	var one_done: bool = ac.is_clip_finished("upper", one_id)
+	ac.clear_procedural_override()
+	ac.clear_look_target()
+	ac.set_ik_temporarily_disabled(true, "api_test")
+	ac.step_pipeline(0.016)
+	ac.set_ik_temporarily_disabled(false)
+	ac.set_contacts_enabled(true)
+	ac.play_loop("idle", "base", 0.0)
+	for _a33b in 6:
+		ac.step_pipeline(0.016)
+	var int_id: int = ac.play_oneshot("strike", "upper", 0.0, 1.0)
+	ac.step_pipeline(0.016)
+	ac.interrupt_layer("upper", "api_interrupt", 0.01)
+	var fin_snap: Dictionary = ac.get_final_animation_snapshot()
+	ac.clip_started.disconnect(cb_st)
+	ac.clip_finished.disconnect(cb_fn)
+	ac.clip_interrupted.disconnect(cb_in)
+	ac.animation_event.disconnect(cb_ev)
+	ac.contact_confirmed.disconnect(cb_co)
+	ac.contact_lost.disconnect(cb_cl)
+	ac.state_changed.disconnect(cb_sc)
+	ac.display_mode_changed.disconnect(cb_dm)
+	ac.set_layer_speed("base", 1.0)
+	ac.auto_locomotion_enabled = true
+	_qa_check(
+		api_playing and one_done and int_id > 0 and bool(api_pb.get("playing", false)) and not fin_snap.is_empty()
+		and int(api_sig["started"]) >= 3 and int(api_sig["finished"]) >= 1 and int(api_sig["interrupted"]) >= 1
+		and int(api_sig["contact_ok"]) >= 1 and int(api_sig["contact_lost"]) >= 1
+		and int(api_sig["state"]) >= 2 and int(api_sig["mode"]) >= 2,
+		"T33: Full Public Animation API & all 8 signals verified without internal access (%s)" % str(api_sig)
+	)
+
+	# ------------------------------------------------------------------ T34: МИНИМАЛЬНАЯ ИНТЕГРАЦИЯ COMBAT FRAMEWORK НА АТАКЕ МИРЫ (v4.2 Раздел 13)
+	_apply_lab_preset(LabPreset.HYBRID_PARTS)
+	hero.global_position = Vector2(72.0, 224.0)
+	hero.facing_left = false
+	hero.on_floor = true
+	hero._attack_cd = 0.0
+	hero._last_attack_logical_segment = {}
+	hero._last_attack_visual_segment = {}
+	var atk_id1: int = hero.trigger_attack()
+	for _c34 in 24:
+		hero.anim_controller.step_pipeline(0.016)
+	var log_seg: Dictionary = hero._last_attack_logical_segment
+	var vis_seg: Dictionary = hero._last_attack_visual_segment
+	var seg_len_log: float = (log_seg.get("tip", Vector2.ZERO) as Vector2).distance_to(log_seg.get("root", Vector2.ZERO) as Vector2) if not log_seg.is_empty() else 0.0
+	var seg_len_vis: float = (vis_seg.get("tip", Vector2.ZERO) as Vector2).distance_to(vis_seg.get("root", Vector2.ZERO) as Vector2) if not vis_seg.is_empty() else 0.0
+	# Отмена атаки до окна попадания (cancel_attack) -> strike_impact НЕ должен сработать!
+	hero._attack_cd = 0.0
+	var cancel_hits: Dictionary = {"count": 0}
+	var hit_cb34 := func(_p: Vector2, _d: float, _r: float) -> void:
+		cancel_hits["count"] = int(cancel_hits["count"]) + 1
+	hero.strike_impact.connect(hit_cb34)
+	var atk_id2: int = hero.trigger_attack()
+	hero.anim_controller.step_pipeline(0.016)
+	hero.cancel_attack("qa_cancel")
+	for _c34b in 24:
+		hero.anim_controller.step_pipeline(0.016)
+	hero.strike_impact.disconnect(hit_cb34)
+	_qa_check(
+		atk_id1 > 0 and atk_id2 > atk_id1 and seg_len_log >= 10.0 and seg_len_vis >= 10.0
+		and String(log_seg.get("source", "")) == "logical" and String(vis_seg.get("source", "")) == "visual"
+		and int(cancel_hits["count"]) == 0,
+		"T34: Combat Framework integration splits LOGICAL hitbox (%.1fpx) vs VISUAL VFX (%.1fpx) & cancels cleanly (leaked=%d)" % [
+			seg_len_log, seg_len_vis, int(cancel_hits["count"])
+		]
+	)
+
+	# ------------------------------------------------------------------ T35: КРАЙНИЕ СЛУЧАИ CONTACT IK (v4.2 Раздел 9)
+	_apply_lab_preset(LabPreset.HYBRID_PARTS)
+	hero.global_position = Vector2(72.0, 224.0)
+	hero.on_floor = true
+	hero.anim_controller.auto_locomotion_enabled = true
+	hero.anim_controller.notify_teleport()
+	hero.foot_stepper.reset_diagnostics()
+	# 1) Резкие смены направления (5 разворотов за 10 кадров)
+	for fl_i in 10:
+		var fl_dir: bool = (fl_i % 2) == 1
+		hero.facing_left = fl_dir
+		hero.anim_controller.set_motion_state(Vector2(-35.0 if fl_dir else 35.0, 0.0), true, fl_dir, false, false)
+		hero.anim_controller.step_pipeline(0.016)
+	# 2) Быстрый цикл Walk -> Run -> Stop -> Walk -> Landing -> Idle
+	for mv_st in [
+		[Vector2(38.0, 0.0), true], [Vector2(88.0, 0.0), true], [Vector2(0.0, 0.0), true],
+		[Vector2(38.0, 0.0), true], [Vector2(0.0, 180.0), false], [Vector2(0.0, 0.0), true],
+	]:
+		for _m35 in 6:
+			hero.global_position.x += (mv_st[0] as Vector2).x * 0.016
+			hero.on_floor = bool(mv_st[1])
+			hero.anim_controller.set_motion_state(mv_st[0] as Vector2, bool(mv_st[1]), false, false, false)
+			hero.anim_controller.step_pipeline(0.016)
+	var fd35_a: Dictionary = hero.foot_stepper.get_foot_diagnostics()
+	# 3) Две ноги на ДВУХ РАЗНЫХ платформах (plat_A и plat_B движутся навстречу!)
+	var plat_a := Node2D.new()
+	var plat_b := Node2D.new()
+	plat_a.position = Vector2(68.0, 224.0)
+	plat_b.position = Vector2(78.0, 224.0)
+	add_child(plat_a)
+	add_child(plat_b)
+	hero.global_position = Vector2(73.0, 224.0)
+	hero.on_floor = true
+	hero.anim_controller.auto_locomotion_enabled = false
+	hero.anim_controller.force_base_clip("idle", 0.0)
+	hero.foot_stepper.set_ground_sampler(func(wx: float) -> Dictionary:
+		if wx < 73.0:
+			return {"valid": true, "y": plat_a.position.y, "slope_deg": 0.0, "platform": plat_a}
+		return {"valid": true, "y": plat_b.position.y, "slope_deg": 0.0, "platform": plat_b}
+	)
+	hero.anim_controller.notify_teleport()
+	for _p35w in 5:
+		hero.anim_controller.set_motion_state(Vector2.ZERO, true, false, false, false)
+		hero.anim_controller.step_pipeline(0.016)
+	var saw_mixed_plats: bool = false
+	for _p35m in 8:
+		plat_a.position.y -= 0.4
+		plat_b.position.y += 0.4
+		hero.anim_controller.step_pipeline(0.016)
+		if bool(hero.foot_stepper.get_foot_diagnostics()["mixed_surfaces"]):
+			saw_mixed_plats = true
+	hero.foot_stepper.set_ground_sampler(Callable(self, "sample_lab_surface"))
+	plat_a.queue_free()
+	plat_b.queue_free()
+	# 4) Переключение режимов FULL_SPRITE <-> HYBRID_PARTS <-> PROCEDURAL + временное отключение IK
+	for dm35 in [PFAnimationController2D.DisplayMode.FULL_SPRITE, PFAnimationController2D.DisplayMode.PROCEDURAL, PFAnimationController2D.DisplayMode.HYBRID_PARTS]:
+		hero.anim_controller.set_display_mode(dm35)
+		hero.anim_controller.step_pipeline(0.016)
+	hero.anim_controller.set_ik_temporarily_disabled(true)
+	hero.anim_controller.step_pipeline(0.016)
+	hero.anim_controller.set_ik_temporarily_disabled(false)
+	for _r35 in 6:
+		hero.anim_controller.step_pipeline(0.016)
+	var fd35_end: Dictionary = hero.foot_stepper.get_foot_diagnostics()
+	hero.anim_controller.auto_locomotion_enabled = true
+	_qa_check(
+		int(fd35_a["duplicate_plants"]) == 0 and int(fd35_a["mid_stance_relocks"]) == 0
+		and saw_mixed_plats and int(fd35_end["duplicate_plants"]) == 0
+		and not is_nan(hero.skeleton.diag_near_sole_error_px),
+		"T35: Contact IK extreme edge cases clean (flips+transitions+2plats=%s+mode_switches, dup=%d, relock=%d)" % [
+			str(saw_mixed_plats), int(fd35_end["duplicate_plants"]), int(fd35_a["mid_stance_relocks"])
+		]
+	)
 
 	# ------------------------------------------------------------------ T15: ЧЕСТНЫЙ ПРОФИЛИРОВЩИК (1 ПЕРСОНАЖ + 10 ПЕРСОНАЖЕЙ ОДНОВРЕМЕННО!)
 	_apply_lab_preset(LabPreset.HYBRID_PARTS)
@@ -1470,9 +2018,12 @@ func _run_lab_qa() -> void:
 	print("[LAB PERF] 10-Char Simultaneous (120 frames): %.2fms total -> %.3fms/frame (budget 16.6ms)" % [multi_ms, multi_frame_ms])
 	for hc in swarm:
 		hc.queue_free()
-	_qa_check(single_avg_ms < 0.8 and multi_frame_ms < 6.0 and solves_per_step <= 1.01, "T15: Performance solid (1-char=%.3fms, 10-char=%.3fms/frame, solves/step=%.2f)" % [
-		single_avg_ms, multi_frame_ms, solves_per_step
-	])
+	_qa_check(
+		single_avg_ms < 0.8 and multi_frame_ms < 6.0 and solves_per_step <= 1.01 and hero.skin.diag_draw_atlas_resolves == 0,
+		"T15: Performance solid (1-char=%.3fms, 10-char=%.3fms/frame, solves/step=%.2f, draw_atlas=%d)" % [
+			single_avg_ms, multi_frame_ms, solves_per_step, hero.skin.diag_draw_atlas_resolves
+		]
+	)
 
 	print("[LAB QA SUMMARY] PASS=%d FAIL=%d" % [_qa_pass, _qa_fail])
 	if _quit_when_done:

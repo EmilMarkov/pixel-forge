@@ -292,6 +292,7 @@ func snap_feet_to_ground() -> void:
 	_root_platform = null
 	_prev_root_world = global_position
 	_has_prev_root_world = true
+	_prev_facing_left = facing_left
 	_initialized = true
 	queue_redraw()
 
@@ -544,8 +545,9 @@ func _begin_foot_acquire(
 	pose_ik_w: float,
 	acq_rate: float,
 	dt: float,
-	init_strength: float = 0.45
+	init_strength: float = 0.0
 ) -> void:
+	_cancel_pending_plant(i)
 	var roll0: Vector2 = PFPixelSkeleton2D.compute_heel_toe_roll(piv_val)
 	var u0: float = clampf((roll0.x + 1.0) * 0.5, 0.0, 1.0)
 	var sole_len: float = sk.profile.foot_heel_back_px + sk.profile.foot_toe_front_px
@@ -569,7 +571,7 @@ func _begin_foot_acquire(
 	_locked[i] = true
 	_foot_grounded[i] = true
 	_lock_strength[i] = minf(1.0, maxf(_lock_strength[i], init_strength) + acq_rate * dt)
-	_foot_ik_w[i] = maxf(pose_ik_w, _lock_strength[i])
+	_foot_ik_w[i] = _lock_strength[i] * clampf(pose_ik_w, 0.25, 1.0)
 	_pending_plant[i] = true
 	_pending_plant_timer[i] = 0.0
 	diag_contacts_initiated += 1
@@ -678,7 +680,7 @@ func step_hybrid_contacts(
 						)
 						var cand_ankle_w: Vector2 = sk.canvas_to_world(cand_ankle_c)
 						if _is_ankle_reachable_with_pelvis(sk, hip_w, cand_ankle_w, acquire_reach) and absf(cand_sole.y - global_position.y) <= max_ground_snap_px:
-							_begin_foot_acquire(i, sk, cand_sole, sl_deg, surf["platform"] as Node2D, piv_val, pose_ik_w, acq_rate, dt, 0.45)
+							_begin_foot_acquire(i, sk, cand_sole, sl_deg, surf["platform"] as Node2D, piv_val, pose_ik_w, acq_rate, dt, 0.0)
 						else:
 							_apply_swing_clearance(i, fk_piv_w, contact_c, pose_ik_w, ik_master_weight, rel_rate, dt)
 					else:
@@ -726,7 +728,11 @@ func step_hybrid_contacts(
 								surf_valid = false
 					var sl_cur: float = float(lock_surf["slope_deg"]) if surf_valid else _slope_deg[i]
 					if plat != null and is_instance_valid(plat) and absf(sl_cur) < 0.01:
-						sl_cur = clampf(rad_to_deg(plat.global_rotation), -36.0, 36.0)
+						var plat_seg: Vector2 = (_lock_toe_world[i] - _lock_heel_world[i]) * (-1.0 if facing_left else 1.0)
+						if plat_seg.length_squared() > 0.01:
+							sl_cur = clampf(rad_to_deg(atan2(plat_seg.y, maxf(0.1, absf(plat_seg.x)))), -36.0, 36.0)
+						else:
+							sl_cur = clampf(rad_to_deg(plat.global_rotation), -36.0, 36.0)
 					var sl_signed_l: float = -sl_cur if facing_left else sl_cur
 					var lock_ankle_c: Vector2 = PFPixelSkeleton2D.compute_ankle_for_ground_pivot(
 						sk.world_to_canvas(_lock_world[i]), sl_signed_l + roll_cur.y, roll_cur.x, sk.profile
@@ -746,9 +752,10 @@ func step_hybrid_contacts(
 								_lock_strength[i] = 1.0
 								_contact_state[i] = ContactState.LOCKED
 								_state_time[i] = 0.0
+							_foot_ik_w[i] = _lock_strength[i]
 						else:
 							_lock_strength[i] = 1.0
-						_foot_ik_w[i] = 1.0
+							_foot_ik_w[i] = 1.0
 					else:
 						# Управляемое освобождение в RECOVERY: ЗАПРЕЩАЕМ неконтролируемый перезахват в ходьбе/беге!
 						_cancel_pending_plant(i)

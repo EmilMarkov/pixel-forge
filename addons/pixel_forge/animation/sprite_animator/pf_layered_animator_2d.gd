@@ -12,6 +12,9 @@ extends Node2D
 signal frame_event(layer_name: String, clip_name: String, frame_idx: int, event_name: String)
 signal categorized_event(event_info: Dictionary)
 signal clip_finished(layer_name: String, clip_name: String)
+signal clip_started(layer_name: String, clip_name: String, instance_id: int)
+signal clip_interrupted(layer_name: String, clip_name: String, instance_id: int, reason: String)
+signal clip_completed(layer_name: String, clip_name: String, instance_id: int)
 
 @export_enum("custom", "action_hero", "pixel_boss", "stealth_ninja", "npc_idle_loop") var preset_name: String = "action_hero":
 	set(v):
@@ -81,10 +84,16 @@ var _active_sprite_clip_name: String = ""
 var _active_sprite_layer_name: String = ""
 var _active_sprite_phase: float = 0.0
 
-# Диагностика авторитетности событий (Часть I.7):
+# Диагностика авторитетности событий и счётчики экземпляров/тиков (Pixel Forge v4.2 GAS Contract):
 var diag_suppressed_hidden_events: int = 0
 var diag_deduped_events: int = 0
+var diag_cancelled_events: int = 0
 var diag_last_emitted_events: Array[Dictionary] = []
+var _next_instance_id: int = 0
+var _next_event_id: int = 0
+var _sim_tick: int = 0
+## Опциональный коллбэк от PFAnimationController2D для обогащения событий мировыми координатами сокета
+var event_enricher: Callable = Callable()
 
 
 func _ready() -> void:
@@ -155,6 +164,10 @@ func add_pose_layer(layer_name: String, priority: int = 0, mask: int = PFPixelPo
 		"additive": is_additive,
 		"clip": null,
 		"clip_name": "",
+		"instance_id": 0,
+		"cycle_index": 0,
+		"cancel_policy": "suppress_pending",
+		"emitted_keys": {},
 		"time": 0.0,
 		"speed_scale": 1.0,
 		"distance_driven": false,
@@ -162,6 +175,7 @@ func add_pose_layer(layer_name: String, priority: int = 0, mask: int = PFPixelPo
 		"target_weight": 0.0,
 		"fade_speed": 14.0,
 		"playing": false,
+		"finished": false,
 		# Настоящий Crossfade: хранит предыдущий клип / снимок позы!
 		"prev_clip": null,
 		"prev_time": 0.0,
@@ -186,25 +200,50 @@ func _rebuild_pose_order() -> void:
 	)
 
 
+func _apply_cancel_policy_for_instance(instance_id: int, policy: String) -> void:
+	if instance_id <= 0 or policy == "flush_all" or _pending_events.is_empty():
+		return
+	var kept: Array[Dictionary] = []
+	for item in _pending_events:
+		if int(item.get("playback_instance_id", -1)) == instance_id:
+			var cat: String = String(item.get("category", "artistic"))
+			if policy == "flush_gameplay_only" and (cat == "gameplay" or cat == "state"):
+				kept.append(item)
+			else:
+				diag_cancelled_events += 1
+		else:
+			kept.append(item)
+	_pending_events = kept
+
+
 ## Воспроизведение скелетного клипа с НАСТОЯЩИМ crossfade (без потери исходной позы при прерывании!).
-## sync_phase = true сохраняет нормализованную фазу цикла (идеально для walk <-> run!).
+## Возвращает уникальный `playback_instance_id` (0 при ошибке). Обратно совместимо с кодом, игнорирующим результат!
 func play_pose(
 	clip_name: String,
 	layer_name: String = "base",
 	fade_sec: float = 0.08,
 	sync_phase: bool = false,
 	fade_curve: String = "ease_out",
-	restart_if_same: bool = false
-) -> void:
+	restart_if_same: bool = false,
+	cancel_policy: String = "suppress_pending"
+) -> int:
 	if not _pose_layers.has(layer_name) or not _pose_clip_map.has(clip_name):
-		return
+		return 0
 	_ensure_buffers()
 	var st: Dictionary = _pose_layers[layer_name] as Dictionary
 	var new_clip: PFPixelPoseClip = _pose_clip_map[clip_name] as PFPixelPoseClip
 	var cur_clip: PFPixelPoseClip = st["clip"] as PFPixelPoseClip
 
 	if not restart_if_same and cur_clip == new_clip and bool(st["playing"]) and float(st["target_weight"]) > 0.5:
-		return
+		return int(st.get("instance_id", 0))
+
+	# Если на слое прерывается активный незавершённый клип — фиксируем прерывание и применяем cancel_policy!
+	var prev_inst: int = int(st.get("instance_id", 0))
+	var prev_clip_nm: String = String(st.get("clip_name", ""))
+	if cur_clip != null and bool(st["playing"]) and prev_inst > 0:
+		var prev_pol: String = String(st.get("cancel_policy", "suppress_pending"))
+		_apply_cancel_policy_for_instance(prev_inst, prev_pol)
+		clip_interrupted.emit(layer_name, prev_clip_nm, prev_inst, "replaced_by:" + clip_name)
 
 	var prev_u: float = 0.0
 	if cur_clip != null:
@@ -216,7 +255,6 @@ func play_pose(
 		_sample_layer_pose_into(st, snap)
 		st["prev_clip"] = cur_clip
 		st["prev_time"] = float(st["time"])
-		# Если слой уже был в crossfade — используем точный снимок, иначе можно мягко доигрывать prev_clip!
 		var was_xfading: bool = float(st["xfade_dur"]) > 0.001 and float(st["xfade_elapsed"]) < float(st["xfade_dur"])
 		st["use_snapshot"] = was_xfading or (not cur_clip.loop)
 		st["xfade_dur"] = maxf(0.015, fade_sec)
@@ -229,19 +267,53 @@ func play_pose(
 		st["xfade_elapsed"] = 0.0
 		st["weight"] = 1.0 if fade_sec <= 0.005 else float(st["weight"])
 
+	_next_instance_id += 1
+	var new_inst: int = _next_instance_id
 	st["clip"] = new_clip
 	st["clip_name"] = clip_name
+	st["instance_id"] = new_inst
+	st["cycle_index"] = 0
+	st["cancel_policy"] = cancel_policy if cancel_policy != "" else "suppress_pending"
+	(st["emitted_keys"] as Dictionary).clear()
 	st["time"] = (prev_u * new_clip.duration) if (sync_phase and new_clip.loop) else 0.0
 	st["playing"] = true
+	st["finished"] = false
 	st["target_weight"] = 1.0
 	st["fade_speed"] = 1.0 / maxf(0.015, fade_sec) if fade_sec > 0.005 else 999.0
 	st["sprite_frame_idx"] = -1
+	clip_started.emit(layer_name, clip_name, new_inst)
+	return new_inst
+
+
+func interrupt_pose_layer(layer_name: String, reason: String = "interrupted", fade_sec: float = 0.04, cancel_policy: String = "") -> void:
+	if not _pose_layers.has(layer_name):
+		return
+	var st: Dictionary = _pose_layers[layer_name] as Dictionary
+	var inst_id: int = int(st.get("instance_id", 0))
+	var cname: String = String(st.get("clip_name", ""))
+	var was_playing: bool = bool(st["playing"])
+	var eff_pol: String = cancel_policy if cancel_policy != "" else String(st.get("cancel_policy", "suppress_pending"))
+	if inst_id > 0:
+		_apply_cancel_policy_for_instance(inst_id, eff_pol)
+	st["playing"] = false
+	st["finished"] = false
+	st["target_weight"] = 0.0
+	st["fade_speed"] = 1.0 / maxf(0.015, fade_sec) if fade_sec > 0.005 else 999.0
+	if fade_sec <= 0.005:
+		st["weight"] = 0.0
+		st["prev_clip"] = null
+		st["xfade_dur"] = 0.0
+	if was_playing and inst_id > 0:
+		clip_interrupted.emit(layer_name, cname, inst_id, reason)
 
 
 func stop_pose_layer(layer_name: String, fade_sec: float = 0.10) -> void:
 	if not _pose_layers.has(layer_name):
 		return
 	var st: Dictionary = _pose_layers[layer_name] as Dictionary
+	var inst_id: int = int(st.get("instance_id", 0))
+	if inst_id > 0 and bool(st["playing"]):
+		_apply_cancel_policy_for_instance(inst_id, String(st.get("cancel_policy", "suppress_pending")))
 	st["target_weight"] = 0.0
 	st["fade_speed"] = 1.0 / maxf(0.015, fade_sec) if fade_sec > 0.005 else 999.0
 	if fade_sec <= 0.005:
@@ -272,7 +344,97 @@ func set_pose_layer_distance_driven(layer_name: String, enabled: bool) -> void:
 	(_pose_layers[layer_name] as Dictionary)["distance_driven"] = enabled
 
 
-## Продвинуть фазу слоя по пройденному расстоянию (для синхронизации локомоции без скольжения!).
+func set_pose_layer_phase(layer_name: String, phase_01: float) -> void:
+	if not _pose_layers.has(layer_name):
+		return
+	var st: Dictionary = _pose_layers[layer_name] as Dictionary
+	var clip: PFPixelPoseClip = st["clip"] as PFPixelPoseClip
+	if clip == null:
+		return
+	st["time"] = clampf(phase_01, 0.0, 1.0) * maxf(0.04, clip.duration)
+	st["sprite_frame_idx"] = -1
+	if st.has("emitted_keys"):
+		(st["emitted_keys"] as Dictionary).clear()
+
+
+func get_pose_layer_instance_id(layer_name: String = "base") -> int:
+	if not _pose_layers.has(layer_name):
+		return 0
+	return int((_pose_layers[layer_name] as Dictionary).get("instance_id", 0))
+
+
+func get_pose_layer_cycle_index(layer_name: String = "base") -> int:
+	if not _pose_layers.has(layer_name):
+		return 0
+	return int((_pose_layers[layer_name] as Dictionary).get("cycle_index", 0))
+
+
+func is_pose_layer_finished(layer_name: String, instance_id: int = -1) -> bool:
+	if not _pose_layers.has(layer_name):
+		return true
+	var st: Dictionary = _pose_layers[layer_name] as Dictionary
+	if instance_id > 0 and int(st.get("instance_id", 0)) != instance_id:
+		return true
+	return bool(st.get("finished", false)) or (not bool(st.get("playing", false)))
+
+
+func get_pose_layer_playback_state(layer_name: String = "base") -> Dictionary:
+	if not _pose_layers.has(layer_name):
+		return {"valid": false}
+	var st: Dictionary = _pose_layers[layer_name] as Dictionary
+	var xf_dur: float = float(st["xfade_dur"])
+	return {
+		"valid": true,
+		"layer": layer_name,
+		"clip_name": String(st["clip_name"]),
+		"instance_id": int(st["instance_id"]),
+		"cycle_index": int(st["cycle_index"]),
+		"phase": get_pose_layer_phase(layer_name),
+		"playing": bool(st["playing"]),
+		"finished": bool(st["finished"]),
+		"weight": float(st["weight"]),
+		"target_weight": float(st["target_weight"]),
+		"speed_scale": float(st["speed_scale"]),
+		"xfade_active": xf_dur > 0.001 and float(st["xfade_elapsed"]) < xf_dur,
+		"sprite_frame_idx": int(st["sprite_frame_idx"]),
+	}
+
+
+func _enqueue_anim_event(
+	layer_name: String,
+	clip: PFPixelPoseClip,
+	inst_id: int,
+	cycle_idx: int,
+	frame_idx: int,
+	norm_time: float,
+	ev_name: String,
+	ev_cat: String,
+	source: String,
+	rel_socket: String = "",
+	payload: Dictionary = {},
+	occ_slot: int = -1
+) -> void:
+	_next_event_id += 1
+	var eff_sock: String = rel_socket if rel_socket != "" else PFPixelPoseClip.infer_relevant_socket(ev_name, ev_cat)
+	_pending_events.append({
+		"event_id": _next_event_id,
+		"layer": layer_name,
+		"clip": clip.clip_name if clip != null else "",
+		"playback_instance_id": inst_id,
+		"cycle_index": cycle_idx,
+		"frame": frame_idx,
+		"normalized_time": clampf(norm_time, 0.0, 1.0),
+		"simulation_tick": _sim_tick,
+		"event": ev_name,
+		"category": ev_cat,
+		"source": source,
+		"relevant_socket": eff_sock,
+		"payload": payload.duplicate(true),
+		"occ_slot": occ_slot if occ_slot >= 0 else frame_idx,
+	})
+
+
+## Продвинуть фазу слоя по пройденному расстоянию (с корректным учётом нескольких циклов при большом шаге!).
 func advance_pose_layer_phase(layer_name: String, delta_phase_01: float) -> void:
 	if not _pose_layers.has(layer_name) or delta_phase_01 <= 0.000001:
 		return
@@ -281,36 +443,104 @@ func advance_pose_layer_phase(layer_name: String, delta_phase_01: float) -> void
 	if clip == null or not bool(st["playing"]):
 		return
 	var dur: float = maxf(0.04, clip.duration)
-	var prev_u: float = clampf(float(st["time"]) / dur, 0.0, 1.0)
-	var next_t: float = float(st["time"]) + delta_phase_01 * dur
-	var wrapped: bool = false
+	_advance_layer_time_and_events(layer_name, st, clip, delta_phase_01 * dur)
+
+
+func _advance_layer_time_and_events(layer_name: String, st: Dictionary, clip: PFPixelPoseClip, delta_sec: float) -> bool:
+	var dur: float = maxf(0.04, clip.duration)
+	var inst_id: int = int(st.get("instance_id", 0))
+	var use_sprite_ev: bool = sprite_frame_authoritative_events and clip.has_sprite_frames() and clip.sprite_events_authoritative
+
 	if clip.loop:
-		if next_t >= dur:
-			wrapped = true
-		next_t = fposmod(next_t, dur)
+		var rem: float = maxf(0.0, delta_sec)
+		var wraps_guard: int = 0
+		while rem > 0.000001 and wraps_guard < 8:
+			wraps_guard += 1
+			var cur_t: float = float(st["time"])
+			var prev_u: float = clampf(cur_t / dur, 0.0, 1.0)
+			var cyc: int = int(st.get("cycle_index", 0))
+			if cur_t + rem >= dur:
+				# Завершаем текущий цикл [prev_u .. 1.0], затем увеличиваем cycle_index!
+				var step_to_end: float = dur - cur_t
+				rem -= step_to_end
+				st["time"] = 0.0
+				if use_sprite_ev:
+					var prev_fi: int = int(st.get("sprite_frame_idx", -1))
+					var last_fi: int = clip.sprite_frames.size() - 1
+					_collect_sprite_frame_events(layer_name, clip, inst_id, cyc, prev_fi, last_fi, false)
+					st["sprite_frame_idx"] = -1
+				else:
+					var evs_end: Array[Dictionary] = clip.collect_event_entries(prev_u, 1.0, false)
+					for ev_d in evs_end:
+						_enqueue_anim_event(
+							layer_name, clip, inst_id, cyc,
+							int(roundf(float(ev_d["time"]) * 10.0)), float(ev_d["time"]),
+							String(ev_d["name"]), String(ev_d["category"]), "pose_clip",
+							String(ev_d.get("relevant_socket", "")), ev_d.get("payload", {}) as Dictionary, int(ev_d.get("event_idx", 0))
+						)
+				st["cycle_index"] = cyc + 1
+			else:
+				st["time"] = cur_t + rem
+				rem = 0.0
+				var cur_u: float = clampf(float(st["time"]) / dur, 0.0, 1.0)
+				if use_sprite_ev:
+					var prev_fi2: int = int(st.get("sprite_frame_idx", -1))
+					var cur_fi2: int = clip.sample_sprite_frame_index(cur_u)
+					_collect_sprite_frame_events(layer_name, clip, inst_id, cyc, prev_fi2, cur_fi2, false)
+					st["sprite_frame_idx"] = cur_fi2
+				else:
+					var evs_seg: Array[Dictionary] = clip.collect_event_entries(prev_u, cur_u, false)
+					for ev_d2 in evs_seg:
+						_enqueue_anim_event(
+							layer_name, clip, inst_id, cyc,
+							int(roundf(float(ev_d2["time"]) * 10.0)), float(ev_d2["time"]),
+							String(ev_d2["name"]), String(ev_d2["category"]), "pose_clip",
+							String(ev_d2.get("relevant_socket", "")), ev_d2.get("payload", {}) as Dictionary, int(ev_d2.get("event_idx", 0))
+						)
+		return false
+
+	# Незацикленный клип
+	var prev_u_nc: float = clampf(float(st["time"]) / dur, 0.0, 1.0)
+	var next_t_nc: float = float(st["time"]) + maxf(0.0, delta_sec)
+	var finished_now: bool = false
+	if next_t_nc >= dur:
+		next_t_nc = dur
+		st["playing"] = false
+		st["finished"] = true
+		finished_now = true
+		if layer_name != "base":
+			st["target_weight"] = 0.0
+	st["time"] = next_t_nc
+	var cur_u_nc: float = 1.0 if finished_now else clampf(next_t_nc / dur, 0.0, 1.0)
+	var cyc_nc: int = int(st.get("cycle_index", 0))
+	if use_sprite_ev:
+		var prev_fi_nc: int = int(st.get("sprite_frame_idx", -1))
+		var cur_fi_nc: int = (clip.sprite_frames.size() - 1) if finished_now else clip.sample_sprite_frame_index(cur_u_nc)
+		_collect_sprite_frame_events(layer_name, clip, inst_id, cyc_nc, prev_fi_nc, cur_fi_nc, false)
+		st["sprite_frame_idx"] = cur_fi_nc
 	else:
-		next_t = clampf(next_t, 0.0, dur)
-	st["time"] = next_t
-	var cur_u: float = clampf(next_t / dur, 0.0, 1.0)
-	if sprite_frame_authoritative_events and clip.has_sprite_frames() and clip.sprite_events_authoritative:
-		var prev_fi: int = int(st.get("sprite_frame_idx", -1))
-		var cur_fi: int = clip.sample_sprite_frame_index(cur_u)
-		_collect_sprite_frame_events(layer_name, clip, prev_fi, cur_fi, wrapped)
-		st["sprite_frame_idx"] = cur_fi
-	else:
-		var evs: Array[Dictionary] = clip.collect_event_entries(prev_u, cur_u, wrapped)
-		for ev_d in evs:
-			_pending_events.append({
-				"layer": layer_name,
-				"clip": clip.clip_name,
-				"frame": int(roundf(cur_u * 10.0)),
-				"event": String(ev_d["name"]),
-				"category": String(ev_d["category"]),
-				"source": "pose_clip",
-			})
+		var evs_nc: Array[Dictionary] = clip.collect_event_entries(prev_u_nc, cur_u_nc, false)
+		for ev_d3 in evs_nc:
+			_enqueue_anim_event(
+				layer_name, clip, inst_id, cyc_nc,
+				int(roundf(float(ev_d3["time"]) * 10.0)), float(ev_d3["time"]),
+				String(ev_d3["name"]), String(ev_d3["category"]), "pose_clip",
+				String(ev_d3.get("relevant_socket", "")), ev_d3.get("payload", {}) as Dictionary, int(ev_d3.get("event_idx", 0))
+			)
+	if finished_now:
+		_pending_events.append({
+			"finished": true,
+			"layer": layer_name,
+			"clip": clip.clip_name,
+			"playback_instance_id": inst_id,
+			"cycle_index": cyc_nc,
+			"category": "state",
+			"simulation_tick": _sim_tick,
+		})
+	return finished_now
 
 
-func _collect_sprite_frame_events(layer_name: String, clip: PFPixelPoseClip, prev_fi: int, cur_fi: int, wrapped: bool) -> void:
+func _collect_sprite_frame_events(layer_name: String, clip: PFPixelPoseClip, inst_id: int, cycle_idx: int, prev_fi: int, cur_fi: int, wrapped: bool) -> void:
 	if clip == null or not clip.has_sprite_frames():
 		return
 	var n: int = clip.sprite_frames.size()
@@ -318,7 +548,8 @@ func _collect_sprite_frame_events(layer_name: String, clip: PFPixelPoseClip, pre
 		return
 	var visited: Array[int] = []
 	if prev_fi < 0:
-		visited.append(cur_fi)
+		for i in range(0, cur_fi + 1):
+			visited.append(i)
 	elif wrapped:
 		for i in range(prev_fi + 1, n):
 			visited.append(i)
@@ -331,17 +562,14 @@ func _collect_sprite_frame_events(layer_name: String, clip: PFPixelPoseClip, pre
 		var fm: PFSpriteFrameMeta = clip.get_sprite_frame(fi)
 		if fm == null or fm.events.is_empty():
 			continue
+		var norm_u: float = float(fi) / float(maxi(1, n))
 		for ev_nm in fm.events:
 			var ev_s: String = String(ev_nm)
 			var ev_cat: String = PFPixelPoseClip.infer_event_category(ev_s)
-			_pending_events.append({
-				"layer": layer_name,
-				"clip": clip.clip_name,
-				"frame": fi,
-				"event": ev_s,
-				"category": ev_cat,
-				"source": "sprite_frame",
-			})
+			_enqueue_anim_event(
+				layer_name, clip, inst_id, cycle_idx, fi, norm_u,
+				ev_s, ev_cat, "sprite_frame", "", {}, fi
+			)
 
 
 func get_active_sprite_frame() -> PFSpriteFrameMeta:
@@ -396,6 +624,8 @@ func scrub_pose_layer(layer_name: String, time_01: float) -> void:
 	st["prev_clip"] = null
 	st["weight"] = 1.0
 	st["target_weight"] = 1.0
+	if st.has("emitted_keys"):
+		(st["emitted_keys"] as Dictionary).clear()
 
 
 func get_active_pose_clip_name(layer_name: String = "base") -> String:
@@ -473,6 +703,8 @@ func evaluate_pose_into(dt: float, out_pose: PFPixelPose, auto_flush_events: boo
 	if _pose_layers.is_empty():
 		return false
 	_ensure_buffers()
+	if not _paused:
+		_sim_tick += 1
 	var has_pose: bool = false
 	_active_sprite_frame = null
 	_active_sprite_frame_idx = -1
@@ -508,45 +740,10 @@ func evaluate_pose_into(dt: float, out_pose: PFPixelPose, auto_flush_events: boo
 					st["xfade_dur"] = 0.0
 					st["prev_clip"] = null
 
-			# Продвигаем время основного клипа (если не управляется дистанцией шага)
+			# Продвигаем время основного клипа с полной поддержкой нескольких циклов/событий за тик!
 			if bool(st["playing"]) and not bool(st["distance_driven"]):
-				var dur: float = maxf(0.04, clip.duration)
-				var prev_u: float = clampf(float(st["time"]) / dur, 0.0, 1.0)
 				var eff_dt: float = dt * float(st["speed_scale"])
-				st["time"] = float(st["time"]) + eff_dt
-				var wrapped: bool = false
-				var finished_now: bool = false
-				if float(st["time"]) >= dur:
-					if clip.loop:
-						st["time"] = fposmod(float(st["time"]), dur)
-						wrapped = true
-					else:
-						st["time"] = dur
-						st["playing"] = false
-						finished_now = true
-						if ln != "base":
-							st["target_weight"] = 0.0
-				var cur_u: float = clampf(float(st["time"]) / dur, 0.0, 1.0)
-				var use_sprite_ev: bool = sprite_frame_authoritative_events and clip.has_sprite_frames() and clip.sprite_events_authoritative
-				if use_sprite_ev:
-					var prev_fi: int = int(st.get("sprite_frame_idx", -1))
-					var cur_fi: int = clip.sample_sprite_frame_index(cur_u)
-					_collect_sprite_frame_events(ln, clip, prev_fi, cur_fi, wrapped)
-					st["sprite_frame_idx"] = cur_fi
-				else:
-					var end_u: float = 1.0 if finished_now else cur_u
-					var evs: Array[Dictionary] = clip.collect_event_entries(prev_u, end_u, wrapped)
-					for ev_d in evs:
-						_pending_events.append({
-							"layer": ln,
-							"clip": clip.clip_name,
-							"frame": 10 if finished_now else int(roundf(cur_u * 10.0)),
-							"event": String(ev_d["name"]),
-							"category": String(ev_d["category"]),
-							"source": "pose_clip",
-						})
-				if finished_now:
-					_pending_events.append({"finished": true, "layer": ln, "clip": clip.clip_name, "category": "state"})
+				_advance_layer_time_and_events(ln, st, clip, eff_dt)
 
 		var layer_w: float = float(st["weight"])
 		if layer_w <= 0.001:
@@ -579,16 +776,14 @@ func evaluate_pose_into(dt: float, out_pose: PFPixelPose, auto_flush_events: boo
 					if int(st.get("sprite_frame_idx", -1)) < 0:
 						st["sprite_frame_idx"] = s_fi
 						if sprite_frame_authoritative_events and clip.sprite_events_authoritative and not s_fm.events.is_empty():
+							var inst_s: int = int(st.get("instance_id", 0))
+							var cyc_s: int = int(st.get("cycle_index", 0))
 							for ev_nm in s_fm.events:
 								var ev_s2: String = String(ev_nm)
-								_pending_events.append({
-									"layer": ln,
-									"clip": clip.clip_name,
-									"frame": s_fi,
-									"event": ev_s2,
-									"category": PFPixelPoseClip.infer_event_category(ev_s2),
-									"source": "sprite_frame",
-								})
+								_enqueue_anim_event(
+									ln, clip, inst_s, cyc_s, s_fi, u_layer,
+									ev_s2, PFPixelPoseClip.infer_event_category(ev_s2), "sprite_frame", "", {}, s_fi
+								)
 
 	if auto_flush_events:
 		flush_pending_events()
@@ -598,6 +793,7 @@ func evaluate_pose_into(dt: float, out_pose: PFPixelPose, auto_flush_events: boo
 func reset_event_diagnostics() -> void:
 	diag_suppressed_hidden_events = 0
 	diag_deduped_events = 0
+	diag_cancelled_events = 0
 	diag_last_emitted_events.clear()
 
 
@@ -634,29 +830,55 @@ func _is_event_suppressed_by_layer_authority(item: Dictionary) -> bool:
 	return false
 
 
-## Эмитит накопленные события ПОСЛЕ вычисления финальной позы (Этап 15 конвейера)
-## с учётом авторитетности слоёв, категорий (gameplay/artistic/contact/audio/vfx/state) и дедупликации!
+## Эмитит накопленные события ПОСЛЕ вычисления Rendered Pose & Visual Sockets (Этап 15 конвейера):
+## - Точная дедупликация строго внутри одного (playback_instance_id, cycle_index, occ_slot, event) —
+##   НИКОГДА не гасит легитимные повторения в следующих циклах (cycle_index + 1) или новых экземплярах!
+## - Обогащает события мировыми координатами relevant_socket через event_enricher;
+## - Подавляет скрытые не-геймплейные события нижележащего слоя.
 func flush_pending_events() -> void:
 	diag_last_emitted_events.clear()
 	if _pending_events.is_empty():
 		return
 	var batch: Array[Dictionary] = _pending_events.duplicate()
 	_pending_events.clear()
-	var seen_keys: Dictionary = {}
+	var seen_batch: Dictionary = {}
 	for item in batch:
 		if bool(item.get("finished", false)):
-			clip_finished.emit(String(item["layer"]), String(item["clip"]))
+			var f_ln: String = String(item["layer"])
+			var f_cl: String = String(item["clip"])
+			var f_id: int = int(item.get("playback_instance_id", 0))
+			clip_finished.emit(f_ln, f_cl)
+			clip_completed.emit(f_ln, f_cl, f_id)
 			continue
 		if _is_event_suppressed_by_layer_authority(item):
 			diag_suppressed_hidden_events += 1
 			continue
-		var dkey: String = "%s|%s|%d|%s" % [String(item["layer"]), String(item["clip"]), int(item["frame"]), String(item["event"])]
-		if seen_keys.has(dkey):
+		var ln_s: String = String(item["layer"])
+		var inst_i: int = int(item.get("playback_instance_id", 0))
+		var cyc_i: int = int(item.get("cycle_index", 0))
+		var slot_i: int = int(item.get("occ_slot", item.get("frame", 0)))
+		var ev_s: String = String(item["event"])
+		var occ_key: String = "%s|%d|%d|%d|%s" % [ln_s, inst_i, cyc_i, slot_i, ev_s]
+
+		# Проверяем уникальность внутри текущего батча И внутри текущего экземпляра/цикла слоя!
+		var already_emitted: bool = seen_batch.has(occ_key)
+		if not already_emitted and _pose_layers.has(ln_s):
+			var lst: Dictionary = _pose_layers[ln_s] as Dictionary
+			if int(lst.get("instance_id", -1)) == inst_i:
+				var ek: Dictionary = lst["emitted_keys"] as Dictionary
+				if ek.has(occ_key):
+					already_emitted = true
+				else:
+					ek[occ_key] = true
+		if already_emitted:
 			diag_deduped_events += 1
 			continue
-		seen_keys[dkey] = true
+		seen_batch[occ_key] = true
+
+		if event_enricher.is_valid():
+			event_enricher.call(item)
 		diag_last_emitted_events.append(item)
-		frame_event.emit(String(item["layer"]), String(item["clip"]), int(item["frame"]), String(item["event"]))
+		frame_event.emit(ln_s, String(item["clip"]), int(item["frame"]), ev_s)
 		categorized_event.emit(item)
 
 

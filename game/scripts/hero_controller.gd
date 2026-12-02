@@ -99,6 +99,9 @@ var _jump_buf_t: float = 0.0
 var _dash_t: float = 0.0
 var _dash_cd: float = 0.0
 var _attack_cd: float = 0.0
+var _active_attack_instance_id: int = 0
+var _last_attack_logical_segment: Dictionary = {}
+var _last_attack_visual_segment: Dictionary = {}
 var _weapon_trail_t: float = 0.0
 var _invuln_t: float = 0.0
 var _was_on_floor: bool = true
@@ -146,7 +149,6 @@ func _build_rig() -> void:
 	animator.name = "HeroAnimator"
 	add_child(animator)
 	animator.skeleton_path = animator.get_path_to(skeleton)
-	animator.frame_event.connect(_on_anim_event)
 
 	# 5. Контактная система IK ног и 7-состояний Foot Locking
 	foot_stepper = PFFootStepper2D.new()
@@ -201,6 +203,9 @@ func _build_rig() -> void:
 	anim_controller.rebind_components(animator, skeleton, skin, foot_stepper, head_look, proc_rig)
 	anim_controller.setup_standard_library("agile_tuner")
 	anim_controller.step_confirmed.connect(_on_step_confirmed)
+	anim_controller.clip_finished.connect(_on_controller_clip_finished)
+	anim_controller.clip_interrupted.connect(_on_controller_clip_interrupted)
+	anim_controller.animation_event.connect(_on_controller_anim_event)
 
 	# Привязываем оригинальные художественные спрайты Миры ПРЯМО внутрь единых PFPixelPoseClip!
 	art_clips_attached = PFSpriteSheetAdapter.attach_manifest_to_animator(
@@ -253,11 +258,11 @@ func _build_rig() -> void:
 	weapon_trail.crescent_taper = true
 	weapon_trail.z_index = 2
 	add_child(weapon_trail)
-	# Авторитетная привязка к единому контроллеру: точный латунный камертон и в FULL_SPRITE, и в HYBRID!
+	# Визуальный шлейф камертона привязан СТРОГО к Rendered Pose (Visual Sockets), а хитбокс — к Logical Pose!
 	weapon_trail.bind_skeleton_joint(skeleton, "item_tip")
 	weapon_trail.bind_position_provider(
-		anim_controller.get_authoritative_socket_world.bind("item_tip"),
-		anim_controller.get_authoritative_joint_world.bind("shoulder_n")
+		anim_controller.get_visual_socket_world.bind("item_tip"),
+		anim_controller.get_visual_joint_world.bind("shoulder_n")
 	)
 
 	# 11. Dynamic Decals — отпечатки шагов и трещины приземления (по подтверждённым контактам!)
@@ -318,26 +323,50 @@ func set_use_art_sprites(enabled: bool) -> void:
 	)
 
 
-func trigger_attack() -> void:
+func trigger_attack() -> int:
 	if _attack_cd > 0.0:
-		return
+		return 0
 	_attack_cd = 0.34
 	_weapon_trail_t = 0.24
 	if weapon_trail != null:
 		weapon_trail.set_emitting(true)
 	swing_sound_requested.emit()
 	if anim_controller != null:
-		anim_controller.trigger_action_upper("strike" if on_floor else "strike_air", 0.03)
+		# Минимальная интеграция под Combat Framework (v4.2):
+		# запуск через публичный API, получение instance_id, временное ограничение процедурных поправок!
+		anim_controller.set_procedural_override(1.0, 0.35, 0.85)
+		_active_attack_instance_id = anim_controller.play_oneshot("strike" if on_floor else "strike_air", "upper", 0.03, 1.0, "suppress_pending")
+		return _active_attack_instance_id
+	return 0
+
+
+func cancel_attack(reason: String = "cancelled") -> void:
+	if _active_attack_instance_id <= 0 or anim_controller == null:
+		return
+	anim_controller.interrupt_layer("upper", reason, 0.02, "suppress_pending")
+	anim_controller.clear_procedural_override()
+	_active_attack_instance_id = 0
+	_weapon_trail_t = 0.0
+	if weapon_trail != null:
+		weapon_trail.set_emitting(false)
+
+
+func can_cancel_attack() -> bool:
+	if _active_attack_instance_id <= 0 or anim_controller == null:
+		return true
+	return anim_controller.can_interrupt_layer("upper", 0.55)
 
 
 func trigger_interaction() -> void:
 	if anim_controller != null:
-		anim_controller.trigger_action_upper("interaction", 0.05)
+		anim_controller.play_oneshot("interaction", "upper", 0.05, 1.0, "suppress_pending")
 
 
 func trigger_dash() -> void:
 	if _dash_cd > 0.0 or _dash_t > 0.0:
 		return
+	if _active_attack_instance_id > 0:
+		cancel_attack("dash_cancel")
 	_dash_t = DASH_DUR
 	_dash_cd = DASH_COOLDOWN
 	var dir: float = -1.0 if facing_left else 1.0
@@ -353,6 +382,8 @@ func trigger_dash() -> void:
 func take_damage(amount: int, from_x: float) -> void:
 	if _invuln_t > 0.0 or _dash_t > 0.0:
 		return
+	if _active_attack_instance_id > 0:
+		cancel_attack("hurt_interrupt")
 	hp = maxi(1, hp - amount)
 	_invuln_t = 0.85
 	var kb_dir: float = -1.0 if global_position.x < from_x else 1.0
@@ -362,16 +393,16 @@ func take_damage(amount: int, from_x: float) -> void:
 		proc_rig.trigger_bump(Vector2(kb_dir, -0.4), 1.3)
 	if anim_controller != null:
 		anim_controller.trigger_additive("add_hurt_flinch", 1.0)
-		anim_controller.trigger_action_upper("hurt", 0.03)
+		anim_controller.play_oneshot("hurt", "upper", 0.03, 1.0, "suppress_pending")
 	var mgr: PFJuiceManager = PFJuiceManager.find(get_tree())
 	if mgr != null:
 		mgr.play_preset("light_hit", skin, Vector2(kb_dir, 0.0))
 	hp_changed.emit(hp, max_hp)
 
 
-func get_weapon_tip_world() -> Vector2:
+func get_weapon_tip_world(prefer_visual: bool = true) -> Vector2:
 	if anim_controller != null:
-		return anim_controller.get_authoritative_socket_world("item_tip")
+		return anim_controller.get_visual_socket_world("item_tip") if prefer_visual else anim_controller.get_logical_socket_world("item_tip")
 	if skeleton != null:
 		return skeleton.get_joint_world("item_tip")
 	return global_position + Vector2(-18.0 if facing_left else 18.0, -24.0)
@@ -396,32 +427,53 @@ func _on_step_confirmed(_foot_idx: int, world_pos: Vector2, heavy: bool) -> void
 		footprint_emitter.stamp_footstep(world_pos, -1.0 if facing_left else 1.0, heavy)
 
 
-func _on_anim_event(_layer: String, _clip: String, _frame: int, ev: String) -> void:
+func _on_controller_clip_finished(layer_name: String, _clip_name: String, instance_id: int) -> void:
+	if layer_name == "upper" and instance_id == _active_attack_instance_id:
+		_active_attack_instance_id = 0
+		if anim_controller != null:
+			anim_controller.clear_procedural_override()
+
+
+func _on_controller_clip_interrupted(layer_name: String, _clip_name: String, instance_id: int, _reason: String) -> void:
+	if layer_name == "upper" and instance_id == _active_attack_instance_id:
+		_active_attack_instance_id = 0
+		if anim_controller != null:
+			anim_controller.clear_procedural_override()
+
+
+func _on_controller_anim_event(ev_info: Dictionary) -> void:
+	var ev: String = String(ev_info.get("event", ""))
+	var inst_id: int = int(ev_info.get("playback_instance_id", 0))
 	if ev == "footstep" and on_floor:
-		# В HYBRID/PROCEDURAL реальные шаги подтверждаются строго после IK через step_confirmed!
-		# В FULL_SPRITE / AUTHORED события кадра — единый авторитетный источник шага!
 		var use_frame_step: bool = (
 			anim_controller == null
 			or anim_controller.display_mode == PFAnimationController2D.DisplayMode.FULL_SPRITE
 			or anim_controller.animation_mode == PFAnimationController2D.AnimationMode.AUTHORED
 		)
 		if use_frame_step:
-			var foot_p: Vector2 = anim_controller.get_authoritative_foot_world(_step_alt_near) if anim_controller != null else global_position
+			var foot_p: Vector2 = anim_controller.get_authoritative_foot_world(_step_alt_near, true) if anim_controller != null else global_position
 			_step_alt_near = not _step_alt_near
 			_on_step_confirmed(0 if _step_alt_near else 1, foot_p, false)
 	elif ev == "skid_dust" and on_floor:
-		var foot_p: Vector2 = anim_controller.get_authoritative_foot_world(true) if anim_controller != null else global_position
+		var foot_p: Vector2 = anim_controller.get_authoritative_foot_world(true, true) if anim_controller != null else global_position
 		_spawn_dust(foot_p + Vector2(0.0, -1.0), 5, signf(velocity.x))
 	elif ev == "heavy_land" and on_floor:
 		_on_step_confirmed(0, global_position, true)
 	elif ev == "strike_hit":
+		# Игнорируем отменённый экземпляр атаки, если он был прерван!
+		if _active_attack_instance_id > 0 and inst_id > 0 and inst_id != _active_attack_instance_id:
+			return
 		var dir: float = -1.0 if facing_left else 1.0
-		var tip_p: Vector2 = get_weapon_tip_world()
+		# Осознанное разделение источников геометрии (Раздел 13):
+		# LOGICAL — предсказуемый хитбокс (не зависит от Angle Atlas), VISUAL — вспышка/частицы строго на нарисованном камертоне!
+		_last_attack_logical_segment = anim_controller.get_weapon_segment_world(PFAnimationController2D.GeometrySource.LOGICAL) if anim_controller != null else {}
+		_last_attack_visual_segment = anim_controller.get_weapon_segment_world(PFAnimationController2D.GeometrySource.VISUAL) if anim_controller != null else {}
+		var tip_visual: Vector2 = _last_attack_visual_segment.get("tip", get_weapon_tip_world(true)) as Vector2
 		var hit_p: Vector2 = global_position + Vector2(dir * 24.0, -22.0)
 		strike_impact.emit(hit_p, dir, 36.0)
-		_spawn_dust(tip_p, 4, dir)
+		_spawn_dust(tip_visual, 4, dir)
 		if impact_vfx != null:
-			impact_vfx.emit_burst(4, tip_p, Vector2(dir, -0.2), Color("#fff5d2"), 0.9)
+			impact_vfx.emit_burst(4, tip_visual, Vector2(dir, -0.2), Color("#fff5d2"), 0.9)
 
 
 func _spawn_dust(wpos: Vector2, count: int, dir_x: float) -> void:

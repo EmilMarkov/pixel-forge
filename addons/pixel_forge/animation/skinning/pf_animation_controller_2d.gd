@@ -12,9 +12,18 @@ extends Node2D
 ## - PROCEDURAL   : процедурная пиксельная геометрия + Contact IK + Foot Locking + вторичка.
 
 signal step_confirmed(foot_idx: int, world_pos: Vector2, heavy: bool)
+signal contact_confirmed(foot_idx: int, world_pos: Vector2, heavy: bool)
+signal contact_lost(foot_idx: int, reason: String)
+signal clip_started(layer_name: String, clip_name: String, instance_id: int)
+signal clip_finished(layer_name: String, clip_name: String, instance_id: int)
+signal clip_interrupted(layer_name: String, clip_name: String, instance_id: int, reason: String)
+signal animation_event(event_info: Dictionary)
+signal state_changed(prev_state: String, next_state: String)
+signal display_mode_changed(prev_mode: DisplayMode, next_mode: DisplayMode)
 
 enum AnimationMode { AUTHORED, HYBRID, PROCEDURAL }
 enum DisplayMode { FULL_SPRITE, HYBRID_PARTS, PROCEDURAL }
+enum GeometrySource { LOGICAL, VISUAL, AUTHORITATIVE }
 enum ComparisonView {
 	FINAL_PIXEL,
 	AUTHORED_ONLY,
@@ -27,7 +36,7 @@ const PIPELINE_STAGES: PackedStringArray = [
 	"1.State & Env", "2.Base Locomotion", "3.Authored Pose", "4.Crossfade Mix",
 	"5.Body Masks", "6.Additive Layers", "7.Stride Phase Sync", "8.Pelvis & Torso",
 	"9.FK Solve", "10.Contact IK & Lock", "11.Pelvis CSP & IK", "11b.Confirm Contacts",
-	"12.Secondary Motion", "13.Final Pose Buf", "14.Pixel Raster", "15.Sync Events",
+	"12.Secondary Motion", "13.Rendered Pose & Sockets", "14.Final Snapshot", "15.Sync Events", "16.Pixel Raster",
 ]
 
 @export_group("Mode & Style")
@@ -116,8 +125,23 @@ var _traj_far: Array[Vector2] = []
 var _traj_pelvis: Array[Vector2] = []
 const MAX_TRAJ_POINTS := 36
 
-# Предаллоцированный буфер позы конвейера (ноль GC на кадр!)
+# Предаллоцированный буфер позы и финальный снимок конвейера (v4.2 — ноль лишних аллокаций!)
 var _pose_buffer: PFPixelPose = null
+var _final_snapshot: Dictionary = {}
+var _sim_time: float = 0.0
+var _pass_counter: int = 0
+
+# Внешние процедурные оверрайды (для Gameplay Ability System / Combat Framework без доступа к приватам!)
+var _ik_temp_disabled: bool = false
+var _contacts_enabled: bool = true
+var _proc_override_active: bool = false
+var _proc_override_ik_scale: float = 1.0
+var _proc_override_proc_scale: float = 1.0
+var _proc_override_sec_scale: float = 1.0
+var _interaction_target_active: bool = false
+var _interaction_target_world: Vector2 = Vector2.ZERO
+var _prev_foot_locked: Array[bool] = [false, false]
+var _connected_animator: PFLayeredAnimator2D = null
 
 
 func _ready() -> void:
@@ -145,6 +169,7 @@ func rebind_components(
 
 	if animator != null:
 		animator.manual_pipeline_mode = true
+		_connect_animator_signals(animator)
 	if skeleton != null:
 		skeleton.manual_pipeline_mode = true
 		skeleton.enable_direct_smoothing = false
@@ -159,6 +184,52 @@ func rebind_components(
 	_sync_skin_display_mode()
 
 
+func _connect_animator_signals(anim: PFLayeredAnimator2D) -> void:
+	if _connected_animator == anim:
+		return
+	if _connected_animator != null and is_instance_valid(_connected_animator):
+		if _connected_animator.clip_started.is_connected(_on_anim_clip_started):
+			_connected_animator.clip_started.disconnect(_on_anim_clip_started)
+		if _connected_animator.clip_completed.is_connected(_on_anim_clip_completed):
+			_connected_animator.clip_completed.disconnect(_on_anim_clip_completed)
+		if _connected_animator.clip_interrupted.is_connected(_on_anim_clip_interrupted):
+			_connected_animator.clip_interrupted.disconnect(_on_anim_clip_interrupted)
+		if _connected_animator.categorized_event.is_connected(_on_anim_categorized_event):
+			_connected_animator.categorized_event.disconnect(_on_anim_categorized_event)
+	_connected_animator = anim
+	anim.event_enricher = Callable(self, "_enrich_event_with_sockets")
+	anim.clip_started.connect(_on_anim_clip_started)
+	anim.clip_completed.connect(_on_anim_clip_completed)
+	anim.clip_interrupted.connect(_on_anim_clip_interrupted)
+	anim.categorized_event.connect(_on_anim_categorized_event)
+
+
+func _enrich_event_with_sockets(item: Dictionary) -> void:
+	var sock: String = String(item.get("relevant_socket", ""))
+	if sock != "":
+		item["socket_world_visual"] = get_visual_socket_world(sock)
+		item["socket_world_logical"] = get_logical_socket_world(sock)
+		item["socket_validity"] = get_socket_validity(sock)
+	item["pass_id"] = _pass_counter
+	item["display_mode"] = display_mode
+
+
+func _on_anim_clip_started(layer_name: String, clip_name: String, instance_id: int) -> void:
+	clip_started.emit(layer_name, clip_name, instance_id)
+
+
+func _on_anim_clip_completed(layer_name: String, clip_name: String, instance_id: int) -> void:
+	clip_finished.emit(layer_name, clip_name, instance_id)
+
+
+func _on_anim_clip_interrupted(layer_name: String, clip_name: String, instance_id: int, reason: String) -> void:
+	clip_interrupted.emit(layer_name, clip_name, instance_id, reason)
+
+
+func _on_anim_categorized_event(event_info: Dictionary) -> void:
+	animation_event.emit(event_info)
+
+
 func _node_or(np: NodePath) -> Node:
 	if np == NodePath("") or not has_node(np):
 		return null
@@ -166,8 +237,11 @@ func _node_or(np: NodePath) -> Node:
 
 
 func set_display_mode(mode: DisplayMode) -> void:
+	var prev: DisplayMode = display_mode
 	display_mode = mode
 	_sync_skin_display_mode()
+	if prev != mode:
+		display_mode_changed.emit(prev, mode)
 
 
 func _sync_skin_display_mode() -> void:
@@ -225,24 +299,227 @@ func set_motion_state(vel: Vector2, on_floor: bool, facing_left: bool, crouching
 	input_dashing = dashing
 
 
-func trigger_action_upper(clip_name: String, fade_sec: float = 0.04) -> void:
-	if animator != null:
-		animator.play_pose(clip_name, "upper", fade_sec, false, "snappy_overshoot", true)
-
-
-func trigger_additive(clip_name: String, weight: float = 0.85) -> void:
+# ============================================================================== СТАБИЛЬНЫЙ ПУБЛИЧНЫЙ ANIMATION API (v4.2 — для GAS, Combat Framework и др.)
+func play_clip(
+	clip_name: String,
+	layer_name: String = "base",
+	fade_sec: float = 0.08,
+	sync_phase: bool = false,
+	restart_if_same: bool = false,
+	cancel_policy: String = "suppress_pending"
+) -> int:
 	if animator == null:
+		return 0
+	if layer_name == "base":
+		var prev_st: String = current_loco_state
+		current_loco_state = clip_name
+		if prev_st != clip_name:
+			state_changed.emit(prev_st, clip_name)
+	return animator.play_pose(clip_name, layer_name, fade_sec, sync_phase, "ease_out", restart_if_same, cancel_policy)
+
+
+func play_oneshot(
+	clip_name: String,
+	layer_name: String = "upper",
+	fade_sec: float = 0.04,
+	speed_scale: float = 1.0,
+	cancel_policy: String = "suppress_pending"
+) -> int:
+	if animator == null:
+		return 0
+	animator.set_pose_layer_speed(layer_name, speed_scale)
+	return animator.play_pose(clip_name, layer_name, fade_sec, false, "snappy_overshoot", true, cancel_policy)
+
+
+func play_loop(
+	clip_name: String,
+	layer_name: String = "base",
+	fade_sec: float = 0.08,
+	speed_scale: float = 1.0
+) -> int:
+	if animator == null:
+		return 0
+	animator.set_pose_layer_speed(layer_name, speed_scale)
+	return play_clip(clip_name, layer_name, fade_sec, false, false, "suppress_pending")
+
+
+func crossfade_clip(
+	clip_name: String,
+	layer_name: String = "base",
+	fade_sec: float = 0.12,
+	fade_curve: String = "ease_in_out",
+	sync_phase: bool = false
+) -> int:
+	if animator == null:
+		return 0
+	if layer_name == "base":
+		var prev_st: String = current_loco_state
+		current_loco_state = clip_name
+		if prev_st != clip_name:
+			state_changed.emit(prev_st, clip_name)
+	return animator.play_pose(clip_name, layer_name, maxf(0.015, fade_sec), sync_phase, fade_curve, true)
+
+
+func stop_layer(layer_name: String, fade_sec: float = 0.08) -> void:
+	if animator != null:
+		animator.stop_pose_layer(layer_name, fade_sec)
+
+
+func interrupt_layer(layer_name: String, reason: String = "interrupted", fade_sec: float = 0.03, cancel_policy: String = "") -> void:
+	if animator != null:
+		animator.interrupt_pose_layer(layer_name, reason, fade_sec, cancel_policy)
+
+
+func set_layer_speed(layer_name: String, speed_scale: float) -> void:
+	if animator != null:
+		animator.set_pose_layer_speed(layer_name, speed_scale)
+
+
+func set_layer_weight(layer_name: String, weight: float) -> void:
+	if animator != null:
+		animator.set_pose_layer_weight(layer_name, weight)
+
+
+func set_layer_phase(layer_name: String, phase_01: float) -> void:
+	if animator != null:
+		animator.set_pose_layer_phase(layer_name, phase_01)
+
+
+func is_layer_playing(layer_name: String = "base") -> bool:
+	return animator != null and animator.is_pose_layer_playing(layer_name)
+
+
+func is_clip_finished(layer_name: String, instance_id: int = -1) -> bool:
+	return animator == null or animator.is_pose_layer_finished(layer_name, instance_id)
+
+
+func can_interrupt_layer(layer_name: String, min_phase: float = 0.0) -> bool:
+	if animator == null or not animator.is_pose_layer_playing(layer_name):
+		return true
+	return animator.get_pose_layer_phase(layer_name) >= clampf(min_phase, 0.0, 1.0)
+
+
+func get_playback_state(layer_name: String = "base") -> Dictionary:
+	if animator == null:
+		return {"valid": false}
+	return animator.get_pose_layer_playback_state(layer_name)
+
+
+func get_active_clip_name(layer_name: String = "base") -> String:
+	return animator.get_active_pose_clip_name(layer_name) if animator != null else current_loco_state
+
+
+func get_current_phase(layer_name: String = "base") -> float:
+	return animator.get_pose_layer_phase(layer_name) if animator != null else 0.0
+
+
+func get_current_art_frame() -> int:
+	return animator.get_active_sprite_frame_index() if animator != null else -1
+
+
+func set_ik_weight(weight: float) -> void:
+	ik_master_weight = clampf(weight, 0.0, 1.0)
+
+
+func set_ik_temporarily_disabled(disabled: bool, reason: String = "override") -> void:
+	_ik_temp_disabled = disabled
+	if disabled and foot_stepper != null:
+		foot_stepper.release_all_locks(reason)
+
+
+func set_contacts_enabled(enabled: bool) -> void:
+	_contacts_enabled = enabled
+	if not enabled and foot_stepper != null:
+		foot_stepper.release_all_locks("contacts_disabled")
+
+
+func set_look_target(world_pos: Vector2, weight: float = -1.0) -> void:
+	if head_look == null:
 		return
-	animator.play_pose(clip_name, "additive", 0.03, false, "ease_out", true)
+	head_look.use_target_node = false
+	head_look.manual_target_world = world_pos
+	if weight >= 0.0:
+		head_look.skeleton_look_weight = clampf(weight, 0.0, 1.0)
+
+
+func clear_look_target() -> void:
+	if head_look == null:
+		return
+	head_look.manual_target_world = global_position + Vector2(-56.0 if input_facing_left else 56.0, -34.0)
+
+
+func set_interaction_target(world_pos: Vector2, active: bool = true) -> void:
+	_interaction_target_active = active
+	_interaction_target_world = world_pos
+	if active:
+		set_look_target(world_pos)
+
+
+func set_secondary_motion_weight(weight: float) -> void:
+	secondary_weight = clampf(weight, 0.0, 1.5)
+
+
+func set_procedural_override(ik_scale: float = 1.0, proc_scale: float = 1.0, sec_scale: float = 1.0) -> void:
+	_proc_override_active = true
+	_proc_override_ik_scale = clampf(ik_scale, 0.0, 1.0)
+	_proc_override_proc_scale = clampf(proc_scale, 0.0, 1.0)
+	_proc_override_sec_scale = clampf(sec_scale, 0.0, 1.0)
+
+
+func clear_procedural_override() -> void:
+	_proc_override_active = false
+	_proc_override_ik_scale = 1.0
+	_proc_override_proc_scale = 1.0
+	_proc_override_sec_scale = 1.0
+
+
+## Унифицированный выбор источника геометрии для боевых/игровых систем (LOGICAL vs VISUAL vs AUTHORITATIVE).
+func get_socket_world(socket_name: String, source: GeometrySource = GeometrySource.VISUAL) -> Vector2:
+	match source:
+		GeometrySource.LOGICAL:
+			return get_logical_socket_world(socket_name)
+		GeometrySource.VISUAL:
+			return get_visual_socket_world(socket_name)
+		_:
+			return get_authoritative_socket_world(socket_name, true)
+
+
+## Возвращает полную геометрию отрезка оружия (LOGICAL — для предсказуемых хитбоксов; VISUAL — для шлейфов и VFX!).
+func get_weapon_segment_world(source: GeometrySource = GeometrySource.LOGICAL) -> Dictionary:
+	var src_lbl: String = "logical" if source == GeometrySource.LOGICAL else ("visual" if source == GeometrySource.VISUAL else "authoritative")
+	return {
+		"root": get_socket_world("item_root", source),
+		"tip": get_socket_world("item_tip", source),
+		"grip": get_socket_world("grip", source),
+		"trail_start": get_socket_world("trail_start", source),
+		"trail_end": get_socket_world("trail_end", source),
+		"source": src_lbl,
+		"validity": get_socket_validity("item_tip"),
+	}
+
+
+func trigger_action_upper(clip_name: String, fade_sec: float = 0.04) -> int:
+	return play_oneshot(clip_name, "upper", fade_sec, 1.0, "suppress_pending")
+
+
+func trigger_additive(clip_name: String, weight: float = 0.85) -> int:
+	if animator == null:
+		return 0
+	var inst: int = animator.play_pose(clip_name, "additive", 0.03, false, "ease_out", true)
 	animator.set_pose_layer_weight("additive", weight)
+	return inst
 
 
-func force_base_clip(clip_name: String, fade_sec: float = 0.06, lock_sec: float = 0.0) -> void:
+func force_base_clip(clip_name: String, fade_sec: float = 0.06, lock_sec: float = 0.0) -> int:
+	var prev_st: String = current_loco_state
 	current_loco_state = clip_name
 	_state_lock_t = maxf(_state_lock_t, lock_sec)
+	if prev_st != clip_name:
+		state_changed.emit(prev_st, clip_name)
 	if animator != null:
 		animator.set_pose_layer_distance_driven("base", false)
-		animator.play_pose(clip_name, "base", fade_sec, false, "ease_out", true)
+		return animator.play_pose(clip_name, "base", fade_sec, false, "ease_out", true)
+	return 0
 
 
 func notify_teleport() -> void:
@@ -284,42 +561,190 @@ func step_single_frame(dt: float = 1.0 / 60.0) -> void:
 	paused = was_paused
 
 
-## Авторитетная мировая позиция сокета ("item_tip", "item_root", "weapon_fx"):
-## в FULL_SPRITE читается СТРОГО из активного PFSpriteFrameMeta, в остальных режимах — из решённого скелета!
-func get_authoritative_socket_world(socket_name: String) -> Vector2:
-	if display_mode == DisplayMode.FULL_SPRITE and animator != null:
-		var fm: PFSpriteFrameMeta = animator.get_active_sprite_frame()
-		if fm != null:
-			var loc: Vector2 = fm.get_socket_local(socket_name)
-			if input_facing_left:
-				loc.x = -loc.x
-			return global_position + loc
-	if skeleton != null and not skeleton.joints.is_empty():
-		if skeleton.joints.has(socket_name):
-			return skeleton.get_joint_world(socket_name)
-		if socket_name == "weapon_fx" and skeleton.joints.has("item_tip"):
-			return skeleton.get_joint_world("item_tip")
-	return global_position + Vector2(-18.0 if input_facing_left else 18.0, -24.0)
-
-
-## Авторитетная мировая позиция сустава ("shoulder_n", "pelvis", "head", "sole_n", "sole_f", ...).
-func get_authoritative_joint_world(joint_name: String) -> Vector2:
-	if display_mode == DisplayMode.FULL_SPRITE and animator != null:
-		var fm: PFSpriteFrameMeta = animator.get_active_sprite_frame()
-		if fm != null and fm.joints.has(joint_name):
-			var loc: Vector2 = fm.get_joint_local(joint_name)
-			if input_facing_left:
-				loc.x = -loc.x
-			return global_position + loc
+# ============================================================================== РАЗДЕЛЕНИЕ LOGICAL POSE И RENDERED POSE (VISUAL SOCKETS API v4.2)
+## Непрерывная математическая координата сустава после FK/IK/процедурных поправок (Logical Pose).
+## Не зависит от дискретного переключения вариантов Angle Atlas — безопасно для хитбоксов и геймплейной логики!
+func get_logical_joint_world(joint_name: String) -> Vector2:
 	if skeleton != null and not skeleton.joints.is_empty() and skeleton.joints.has(joint_name):
 		return skeleton.get_joint_world(joint_name)
 	return global_position + Vector2(0.0, -24.0)
 
 
+## Непрерывная математическая координата сокета (Logical Pose):
+## используется боевыми хитбоксами и предсказуемой игровой геометрией.
+func get_logical_socket_world(socket_name: String) -> Vector2:
+	if skeleton != null and not skeleton.joints.is_empty():
+		if skeleton.joints.has(socket_name):
+			return skeleton.get_joint_world(socket_name)
+		if socket_name in ["weapon_fx", "trail_end"] and skeleton.joints.has("item_tip"):
+			return skeleton.get_joint_world("item_tip")
+		if socket_name == "grip" and skeleton.joints.has("item_anchor"):
+			return skeleton.get_joint_world("item_anchor")
+		if socket_name == "trail_start" and skeleton.joints.has("item_root") and skeleton.joints.has("item_tip"):
+			var r_c: Vector2 = skeleton.joints["item_root"] as Vector2
+			var t_c: Vector2 = skeleton.joints["item_tip"] as Vector2
+			return skeleton.canvas_to_world(r_c.lerp(t_c, 0.56))
+	return global_position + Vector2(-18.0 if input_facing_left else 18.0, -24.0)
+
+
+## Фактическая визуальная координата сустава с учётом выбранных текстур и пиксельной квантизации (Rendered Pose).
+func get_visual_joint_world(joint_name: String) -> Vector2:
+	if skin != null and skin._rendered_pose_valid and skin._rp_visual_joints_canvas.has(joint_name):
+		return skin.get_visual_joint_world(joint_name)
+	return get_logical_joint_world(joint_name)
+
+
+## Фактическая визуальная координата сокета (Rendered Pose — Angle Atlas / Sprite Parts / FULL_SPRITE):
+## используется шлейфами, частицами, вспышками, светом и визуальными эффектами!
+func get_visual_socket_world(socket_name: String) -> Vector2:
+	if skin != null and skin.has_visual_socket(socket_name):
+		return skin.get_visual_socket_world(socket_name)
+	if display_mode == DisplayMode.FULL_SPRITE and animator != null:
+		var fm: PFSpriteFrameMeta = animator.get_active_sprite_frame()
+		if fm != null and fm.has_socket(socket_name):
+			return global_position + fm.get_socket_local(socket_name, input_facing_left)
+	return get_logical_socket_world(socket_name)
+
+
+## Фактическая визуальная точка контакта стопы ("heel_n", "sole_n", "toe_n", "active_contact_n", ...).
+func get_visual_contact_world(contact_name: String) -> Vector2:
+	if skin != null and skin._rendered_pose_valid and skin._rp_visual_contacts_canvas.has(contact_name):
+		return skin.get_visual_contact_world(contact_name)
+	return get_logical_joint_world(contact_name)
+
+
+## Проверяет наличие визуального сокета в предрендерном буфере Rendered Pose.
+func has_visual_socket(socket_name: String) -> bool:
+	if skin != null and skin.has_visual_socket(socket_name):
+		return true
+	if display_mode == DisplayMode.FULL_SPRITE and animator != null:
+		var fm: PFSpriteFrameMeta = animator.get_active_sprite_frame()
+		if fm != null and fm.has_socket(socket_name):
+			return true
+	return false
+
+
+## Возвращает полную информацию о достоверности сокета (valid, exact_visual, source, status, slot, atlas_idx).
+## Никогда не выдаёт логический fallback за точную координату отображаемого пикселя!
+func get_socket_validity(socket_name: String) -> Dictionary:
+	if skin != null and skin._rendered_pose_valid:
+		var v: Dictionary = skin.get_socket_validity(socket_name)
+		if bool(v.get("valid", false)):
+			return v
+	if display_mode == DisplayMode.FULL_SPRITE and animator != null:
+		var fm: PFSpriteFrameMeta = animator.get_active_sprite_frame()
+		if fm != null and fm.has_socket(socket_name):
+			var st: String = fm.get_annotation_status(socket_name)
+			return {
+				"valid": true,
+				"exact_visual": st == "verified",
+				"source": "sprite_frame_meta",
+				"status": st,
+				"slot": "full_frame",
+				"atlas_idx": fm.frame_index,
+			}
+	if skeleton != null and not skeleton.joints.is_empty() and skeleton.joints.has(socket_name):
+		return {
+			"valid": true,
+			"exact_visual": false,
+			"source": "logical_fallback",
+			"status": "approximate",
+			"slot": "",
+			"atlas_idx": -1,
+		}
+	return {
+		"valid": false,
+		"exact_visual": false,
+		"source": "none",
+		"status": "missing",
+		"slot": "",
+		"atlas_idx": -1,
+	}
+
+
+## Авторитетная мировая позиция сокета (обратная совместимость v4.0/v4.1):
+## - prefer_visual = true  (по умолчанию): возвращает точный визуальный сокет Rendered Pose (VFX, шлейфы, частицы);
+## - prefer_visual = false : возвращает непрерывный логический сокет (предсказуемые хитбоксы, не зависящие от Angle Atlas!).
+func get_authoritative_socket_world(socket_name: String, prefer_visual: bool = true) -> Vector2:
+	if prefer_visual and has_visual_socket(socket_name):
+		return get_visual_socket_world(socket_name)
+	if display_mode == DisplayMode.FULL_SPRITE and animator != null:
+		var fm: PFSpriteFrameMeta = animator.get_active_sprite_frame()
+		if fm != null and fm.has_socket(socket_name):
+			return global_position + fm.get_socket_local(socket_name, input_facing_left)
+	return get_logical_socket_world(socket_name)
+
+
+## Авторитетная мировая позиция сустава (обратная совместимость v4.0/v4.1).
+func get_authoritative_joint_world(joint_name: String, prefer_visual: bool = false) -> Vector2:
+	if prefer_visual:
+		return get_visual_joint_world(joint_name)
+	if display_mode == DisplayMode.FULL_SPRITE and animator != null:
+		var fm: PFSpriteFrameMeta = animator.get_active_sprite_frame()
+		if fm != null and fm.joints.has(joint_name):
+			return global_position + fm.get_joint_local(joint_name, input_facing_left)
+	return get_logical_joint_world(joint_name)
+
+
 ## Авторитетная мировая позиция опорной стопы (для следов, пыли и звука шагов!).
-func get_authoritative_foot_world(is_near: bool) -> Vector2:
+func get_authoritative_foot_world(is_near: bool, prefer_visual: bool = true) -> Vector2:
+	var ck: String = "active_contact_n" if is_near else "active_contact_f"
+	if prefer_visual and skin != null and skin._rendered_pose_valid and skin._rp_visual_contacts_canvas.has(ck):
+		return skin.get_visual_contact_world(ck)
 	var jn: String = "sole_n" if is_near else "sole_f"
-	return get_authoritative_joint_world(jn)
+	return get_authoritative_joint_world(jn, prefer_visual)
+
+
+## Финальный согласованный снимок анимации текущего вычислительного прохода (Rendered Pose + Logical Pose + Contacts!).
+func get_final_animation_snapshot() -> Dictionary:
+	var logical_joints_w: Dictionary = {}
+	var logical_sockets_w: Dictionary = {}
+	if skeleton != null and not skeleton.joints.is_empty():
+		for jn in ["pelvis", "upper_pelvis", "neck", "shoulder_n", "elbow_n", "hand_n", "shoulder_f", "elbow_f", "hand_f", "hip_n", "knee_n", "ankle_n", "heel_n", "sole_n", "toe_n", "hip_f", "knee_f", "ankle_f", "heel_f", "sole_f", "toe_f"]:
+			if skeleton.joints.has(jn):
+				logical_joints_w[jn] = skeleton.get_joint_world(jn)
+		for sn in ["item_root", "item_tip", "weapon_fx", "grip", "trail_start", "trail_end"]:
+			logical_sockets_w[sn] = get_logical_socket_world(sn)
+	var rp: Dictionary = skin.get_rendered_pose_snapshot() if skin != null else {}
+	var fdiag: Dictionary = foot_stepper.get_foot_diagnostics() if foot_stepper != null else {}
+	var layers: Array[Dictionary] = animator.get_mixer_diagnostics() if animator != null else []
+	var primary_clip: String = animator.get_active_sprite_clip_name() if (display_mode == DisplayMode.FULL_SPRITE and animator != null and animator.get_active_sprite_clip_name() != "") else (animator.get_active_pose_clip_name("base") if animator != null else current_loco_state)
+	var active_inst: int = int(_final_snapshot.get("playback_instance_id", 0))
+	return {
+		"clip_id": primary_clip,
+		"loco_state": current_loco_state,
+		"playback_instance_id": active_inst,
+		"normalized_phase": animator.get_pose_layer_phase("base") if animator != null else 0.0,
+		"art_frame_index": animator.get_active_sprite_frame_index() if animator != null else -1,
+		"active_layers": layers,
+		"display_mode": display_mode,
+		"animation_mode": animation_mode,
+		"facing_left": input_facing_left,
+		"sim_time": _sim_time,
+		"pass_id": _pass_counter,
+		"logical_joints": logical_joints_w,
+		"logical_sockets": logical_sockets_w,
+		"visual_sockets": rp.get("visual_sockets_world", {}),
+		"visual_contacts": rp.get("visual_contacts_world", {}),
+		"socket_validity": rp.get("socket_validity", {}),
+		"selected_textures": rp.get("selected_textures", {}),
+		"part_transforms": rp.get("part_transforms", {}),
+		"contact_states": {
+			"near": String(fdiag.get("near_state", "DISABLED")),
+			"far": String(fdiag.get("far_state", "DISABLED")),
+			"near_locked": bool(fdiag.get("near_locked", false)),
+			"far_locked": bool(fdiag.get("far_locked", false)),
+		},
+		"contact_errors": {
+			"near_logical_px": skeleton.diag_near_sole_error_px if skeleton != null else 0.0,
+			"far_logical_px": skeleton.diag_far_sole_error_px if skeleton != null else 0.0,
+			"near_visual_px": skin.diag_near_visual_contact_error_px if skin != null else 0.0,
+			"far_visual_px": skin.diag_far_visual_contact_error_px if skin != null else 0.0,
+			"near_atlas_geometry_px": skin.diag_near_atlas_geometry_error_px if skin != null else 0.0,
+			"far_atlas_geometry_px": skin.diag_far_atlas_geometry_error_px if skin != null else 0.0,
+			"bone_length_px": skeleton.diag_bone_length_error_px if skeleton != null else 0.0,
+		},
+	}
 
 
 ## Возвращает честный диагностический снимок всего конвейера (для тестов и Animation Lab!).
@@ -349,6 +774,10 @@ func get_diagnostics_snapshot() -> Dictionary:
 		"far_sole_error_px": skeleton.diag_far_sole_error_px if skeleton != null else 0.0,
 		"near_visual_error_px": skeleton.diag_near_visual_error_px if skeleton != null else 0.0,
 		"far_visual_error_px": skeleton.diag_far_visual_error_px if skeleton != null else 0.0,
+		"near_visual_contact_error_px": skin.diag_near_visual_contact_error_px if skin != null else 0.0,
+		"far_visual_contact_error_px": skin.diag_far_visual_contact_error_px if skin != null else 0.0,
+		"near_atlas_geometry_error_px": skin.diag_near_atlas_geometry_error_px if skin != null else 0.0,
+		"far_atlas_geometry_error_px": skin.diag_far_atlas_geometry_error_px if skin != null else 0.0,
 		"bone_length_error_px": skeleton.diag_bone_length_error_px if skeleton != null else 0.0,
 		"skeleton_solve_count": skeleton.diag_solve_count if skeleton != null else 0,
 		"near_clamped": skeleton.diag_near_clamped if skeleton != null else false,
@@ -399,12 +828,14 @@ func step_pipeline(dt: float) -> void:
 	_state_lock_t = maxf(0.0, _state_lock_t - dt)
 	_turn_cd = maxf(0.0, _turn_cd - dt)
 
-	# Определяем эффективные флаги из display_mode, animation_mode и comparison_view
+	# Определяем эффективные флаги из display_mode, animation_mode, comparison_view и внешних оверрайдов!
 	var is_full_sprite: bool = (display_mode == DisplayMode.FULL_SPRITE)
-	var eff_ik: bool = (not is_full_sprite) and (animation_mode == AnimationMode.HYBRID or animation_mode == AnimationMode.PROCEDURAL)
+	var eff_ik: bool = (not is_full_sprite) and (not _ik_temp_disabled) and _contacts_enabled and (animation_mode == AnimationMode.HYBRID or animation_mode == AnimationMode.PROCEDURAL)
 	var eff_proc: bool = (not is_full_sprite) and (animation_mode == AnimationMode.HYBRID)
 	var eff_sec: bool = (not is_full_sprite) and (animation_mode == AnimationMode.HYBRID)
-	var eff_ik_w: float = ik_master_weight
+	var eff_ik_w: float = ik_master_weight * (_proc_override_ik_scale if _proc_override_active else 1.0)
+	var eff_proc_w: float = procedural_weight * (_proc_override_proc_scale if _proc_override_active else 1.0)
+	var eff_sec_w: float = secondary_weight * (_proc_override_sec_scale if _proc_override_active else 1.0)
 
 	match comparison_view:
 		ComparisonView.AUTHORED_ONLY:
@@ -497,7 +928,7 @@ func step_pipeline(dt: float) -> void:
 		skeleton.facing_left = input_facing_left
 		if eff_proc and proc_rig != null:
 			proc_rig.set_external_velocity(input_velocity, input_on_floor)
-			proc_rig.step_procedural(dt, skeleton, procedural_weight)
+			proc_rig.step_procedural(dt, skeleton, eff_proc_w)
 		else:
 			skeleton.external_lean_deg = 0.0
 			skeleton.external_bob = 0.0
@@ -541,11 +972,10 @@ func step_pipeline(dt: float) -> void:
 				foot_stepper.release_all_locks("full_sprite" if is_full_sprite else "disabled")
 			skeleton.clear_foot_ik()
 
-		# ЭТАПЫ 11, 12, 13: Constraint-Satisfaction таза, IK с лимитами суставов, Heel/Toe Pivot и вторичка!
+		# ЭТАПЫ 11 и 12: Constraint-Satisfaction таза, IK с лимитами суставов, Heel/Toe Pivot и вторичка!
 		_last_pipeline_order.append(PIPELINE_STAGES[10])
 		_last_pipeline_order.append(PIPELINE_STAGES[12])
-		_last_pipeline_order.append(PIPELINE_STAGES[13])
-		skeleton.secondary_motion_scale = secondary_weight if eff_sec else 0.0
+		skeleton.secondary_motion_scale = eff_sec_w if eff_sec else 0.0
 		var local_vel := Vector2(-input_velocity.x if input_facing_left else input_velocity.x, input_velocity.y)
 		skeleton.solve_pelvis_and_ik_pass(dt, local_vel, eff_ik, eff_sec)
 
@@ -553,23 +983,52 @@ func step_pipeline(dt: float) -> void:
 		_last_pipeline_order.append(PIPELINE_STAGES[11])
 		if eff_ik and foot_stepper != null:
 			_last_confirmed_steps = foot_stepper.confirm_post_ik_contacts(skeleton, dt)
-			for cstep in _last_confirmed_steps:
-				step_confirmed.emit(int(cstep["foot"]), cstep["world_pos"] as Vector2, false)
 
-	# ЭТАП 14: Пиксельная квантизация и растеризация в SubViewport (или единый PFSpriteFrameMeta в FULL_SPRITE!)
-	_last_pipeline_order.append(PIPELINE_STAGES[14])
+	# Отслеживание потери контакта стоп (сигнал contact_lost для внешних систем!)
+	var lost_contacts: Array[Dictionary] = []
+	if foot_stepper != null:
+		var fdiag_cur: Dictionary = foot_stepper.get_foot_diagnostics()
+		var cur_locks: Array[bool] = [bool(fdiag_cur.get("near_locked", false)), bool(fdiag_cur.get("far_locked", false))]
+		var reasons: Array[String] = [String(fdiag_cur.get("near_release_reason", "released")), String(fdiag_cur.get("far_release_reason", "released"))]
+		for fi_l in 2:
+			if _prev_foot_locked[fi_l] and not cur_locks[fi_l]:
+				lost_contacts.append({"foot": fi_l, "reason": reasons[fi_l]})
+			_prev_foot_locked[fi_l] = cur_locks[fi_l]
+
+	# ЭТАП 13: Выбор художественных кадров/Angle Atlas, визуальные трансформации, квантизация и Visual Sockets ДО событий и отрисовки!
+	_last_pipeline_order.append(PIPELINE_STAGES[13])
+	_sim_time += dt
+	_pass_counter += 1
+	var active_fm: PFSpriteFrameMeta = animator.get_active_sprite_frame() if animator != null else null
 	if skin != null:
 		skin.set_facing_left(input_facing_left)
-		if is_full_sprite and animator != null:
-			var fm: PFSpriteFrameMeta = animator.get_active_sprite_frame()
-			if fm != null and fm.texture != null:
-				skin.set_override_frame(fm.texture, fm.origin_px)
-		skin.sync_and_redraw()
+		if is_full_sprite and active_fm != null and active_fm.texture != null:
+			skin.set_override_frame(active_fm.texture, active_fm.origin_px)
+		skin.prepare_rendered_pose(skeleton, active_fm)
 
-	# ЭТАП 15: Синхронизированная отправка анимационных событий (строго ПОСЛЕ финальной позы/кадра!)
+	# ЭТАП 14: Обновление метаданных финального снимка текущего вычислительного прохода
+	_last_pipeline_order.append(PIPELINE_STAGES[14])
+	_final_snapshot["pass_id"] = _pass_counter
+	_final_snapshot["sim_time"] = _sim_time
+	_final_snapshot["clip_id"] = animator.get_active_pose_clip_name("base") if animator != null else current_loco_state
+	_final_snapshot["playback_instance_id"] = animator.get_pose_layer_instance_id("base") if animator != null else 0
+
+	# ЭТАП 15: Синхронизированная отправка анимационных событий и подтверждённых контактов (строго ПОСЛЕ Rendered Pose & Visual Sockets!)
 	_last_pipeline_order.append(PIPELINE_STAGES[15])
+	for lc in lost_contacts:
+		contact_lost.emit(int(lc["foot"]), String(lc["reason"]))
+	for cstep in _last_confirmed_steps:
+		var fi_c: int = int(cstep["foot"])
+		var step_wpos: Vector2 = get_authoritative_foot_world(fi_c == 0, true) if (skin != null and skin._rendered_pose_valid) else (cstep["world_pos"] as Vector2)
+		step_confirmed.emit(fi_c, step_wpos, false)
+		contact_confirmed.emit(fi_c, step_wpos, false)
 	if animator != null:
 		animator.flush_pending_events()
+
+	# ЭТАП 16: Растеризация в SubViewport строго из предрендерного буфера Rendered Pose!
+	_last_pipeline_order.append(PIPELINE_STAGES[16])
+	if skin != null:
+		skin.sync_and_redraw(true)
 
 	# Запись траекторий для диагностики
 	if debug_draw_enabled and debug_show_trajectories and skeleton != null and not skeleton.joints.is_empty():
@@ -692,7 +1151,10 @@ func _update_locomotion_machine(_dt: float) -> void:
 func _switch_loco(next_state: String, fade_sec: float, sync_phase: bool, restart_if_same: bool = false) -> void:
 	if not restart_if_same and next_state == current_loco_state:
 		return
+	var prev_st: String = current_loco_state
 	current_loco_state = next_state
+	if prev_st != next_state:
+		state_changed.emit(prev_st, next_state)
 	if animator != null:
 		animator.play_pose(next_state, "base", fade_sec, sync_phase, "ease_out", restart_if_same)
 
@@ -753,20 +1215,46 @@ func _draw() -> void:
 			if skeleton.diag_far_ik_weight > 0.05 and tf.distance_to(sf) > 0.4:
 				draw_line(tf, sf, Color("#ff6b81"), 1.2)
 
-	# 5. Разметка активного художественного кадра (Annotated Sprite Joints & Sockets — пурпурный!)
+	# 5. Визуальный режим наложения художественных метаданных поверх оригинальных кадров (v4.2 Раздел 6):
+	# Цвет маркера отражает честный статус: зелёный=verified, жёлтый=approximate, голубой=auto_estimated, красный=missing!
 	if debug_show_annotated and animator != null:
 		var fm: PFSpriteFrameMeta = animator.get_active_sprite_frame()
 		if fm != null and display_mode == DisplayMode.FULL_SPRITE:
 			var fl: float = -1.0 if input_facing_left else 1.0
-			for jn in ["pelvis", "head", "sole_n", "sole_f", "hand_n"]:
-				if fm.joints.has(jn):
-					var p: Vector2 = fm.get_joint_local(jn)
-					p.x *= fl
-					draw_circle(p, 2.0, Color("#f065ff"))
-			if fm.sockets.has("item_tip"):
-				var tip: Vector2 = fm.get_socket_local("item_tip")
-				tip.x *= fl
-				draw_rect(Rect2(tip - Vector2(2.0, 2.0), Vector2(4.0, 4.0)), Color("#ffe366"))
+			# Перекрестие origin (0, 0) и pivot
+			draw_line(Vector2(-3.0, 0.0), Vector2(3.0, 0.0), Color("#ffffff"), 1.0)
+			draw_line(Vector2(0.0, -3.0), Vector2(0.0, 3.0), Color("#ffffff"), 1.0)
+			if fm.joints.has("heel_n") and fm.joints.has("toe_n"):
+				var hn_m: Vector2 = fm.get_joint_local("heel_n", input_facing_left)
+				var tn_m: Vector2 = fm.get_joint_local("toe_n", input_facing_left)
+				draw_line(hn_m, tn_m, Color("#63f5b2"), 1.5)
+			if fm.joints.has("heel_f") and fm.joints.has("toe_f"):
+				var hf_m: Vector2 = fm.get_joint_local("heel_f", input_facing_left)
+				var tf_m: Vector2 = fm.get_joint_local("toe_f", input_facing_left)
+				draw_line(hf_m, tf_m, Color("#f5a65b"), 1.0)
+			if fm.sockets.has("item_root") and fm.sockets.has("item_tip"):
+				draw_line(fm.get_socket_local("item_root", input_facing_left), fm.get_socket_local("item_tip", input_facing_left), Color("#ffe366"), 1.0)
+			for jn in fm.joints.keys():
+				var p_j: Vector2 = fm.get_joint_local(String(jn), input_facing_left)
+				var st_j: String = fm.get_annotation_status(String(jn))
+				var col_j: Color = Color("#2ed573") if st_j == "verified" else (Color("#ffa502") if st_j == "approximate" else (Color("#38d9ff") if st_j == "auto_estimated" else Color("#ff4757")))
+				draw_circle(p_j, 1.5, col_j)
+			for sn in fm.sockets.keys():
+				var p_s: Vector2 = fm.get_socket_local(String(sn), input_facing_left)
+				var st_s: String = fm.get_annotation_status(String(sn))
+				var col_s: Color = Color("#2ed573") if st_s == "verified" else (Color("#ffa502") if st_s == "approximate" else Color("#38d9ff"))
+				draw_rect(Rect2(p_s - Vector2(2.0, 2.0), Vector2(4.0, 4.0)), col_s, false, 1.0)
+			for cn in fm.cloth_anchors.keys():
+				var p_c: Vector2 = fm.cloth_anchors[cn] as Vector2
+				p_c.x *= fl
+				draw_circle(p_c, 1.4, Color("#e066ff"))
+		elif skin != null and skin._rendered_pose_valid and display_mode != DisplayMode.FULL_SPRITE:
+			# В гибридном режиме показываем визуальный сокет item_tip (голубой ромб) vs логический (жёлтый крест)!
+			var tip_vis: Vector2 = to_local(get_visual_socket_world("item_tip"))
+			var tip_log: Vector2 = to_local(get_logical_socket_world("item_tip"))
+			draw_line(tip_log - Vector2(2.0, 0.0), tip_log + Vector2(2.0, 0.0), Color("#ffe366"), 1.0)
+			draw_line(tip_log - Vector2(0.0, 2.0), tip_log + Vector2(0.0, 2.0), Color("#ffe366"), 1.0)
+			draw_rect(Rect2(tip_vis - Vector2(2.0, 2.0), Vector2(4.0, 4.0)), Color("#38f2ff"), false, 1.0)
 
 	# 6. Диагностическая сводка над персонажем
 	if debug_show_hud_text and ThemeDB.fallback_font != null:

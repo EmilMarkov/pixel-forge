@@ -684,12 +684,19 @@ func _run_qa_sequence() -> void:
 	await _capture_shot("04b_curtain_return_and_spider.png")
 	_qa_check(curtain_peak_dx >= 8.0 and curtain_settled_dx < curtain_peak_dx * 0.20, "PFClothCurtain2D deflects smoothly on pass-through (peak=%.1fpx) and settles back naturally (settled=%.1fpx)" % [curtain_peak_dx, curtain_settled_dx])
 
-	# Проверяем, что все 6 лап паука строго внутри анатомической досягаемости (без перерастянутых «палок»!)
+	# Проверяем, что все 6 лап паука строго внутри анатомической досягаемости от своих бёдер, 0 IK в _draw() и 0 ложных опор!
 	var max_spider_leg_d: float = 0.0
 	var spider_reach_lim: float = (hall.spider.upper_length + hall.spider.lower_length) * 1.08
-	for fp in hall.spider.get_foot_positions():
-		max_spider_leg_d = maxf(max_spider_leg_d, fp.distance_to(hall.spider.global_position))
-	_qa_check(max_spider_leg_d <= spider_reach_lim, "PFMultiLegCreature2D spider legs remain within natural reach (max=%.1fpx <= %.1fpx)" % [max_spider_leg_d, spider_reach_lim])
+	for st_sp in hall.spider.get_leg_states():
+		var hip_sp: Vector2 = st_sp["hip_world"] as Vector2
+		var foot_sp: Vector2 = st_sp["solved_foot_world"] as Vector2
+		max_spider_leg_d = maxf(max_spider_leg_d, foot_sp.distance_to(hip_sp))
+	_qa_check(
+		max_spider_leg_d <= spider_reach_lim and hall.spider.diag_ik_solves_in_draw == 0 and hall.spider.diag_false_support_count == 0,
+		"PFMultiLegCreature2D spider legs remain within natural reach (max=%.1fpx <= %.1fpx, draw_ik=%d, false_sup=%d)" % [
+			max_spider_leg_d, spider_reach_lim, hall.spider.diag_ik_solves_in_draw, hall.spider.diag_false_support_count
+		]
+	)
 
 	# Выход на каменный подиум под аркой Восьмого колокола и финальный удар!
 	hero.global_position = Vector2(220.0, RoomBellHall.sample_terrain_y(220.0))

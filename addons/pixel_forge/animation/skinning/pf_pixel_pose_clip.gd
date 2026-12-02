@@ -123,16 +123,19 @@ func add_keyframe(
 	keyframes.sort_custom(_sort_by_time)
 
 
-func add_event(time_01: float, event_name: String, category: String = "") -> void:
+func add_event(time_01: float, event_name: String, category: String = "", relevant_socket: String = "", payload: Dictionary = {}) -> void:
 	if event_name == "":
 		return
 	var explicit: bool = (category != "")
 	var eff_cat: String = category if explicit else infer_event_category(event_name)
+	var eff_sock: String = relevant_socket if relevant_socket != "" else infer_relevant_socket(event_name, eff_cat)
 	events.append({
 		"time": clampf(time_01, 0.0, 1.0),
 		"name": event_name,
 		"category": eff_cat,
 		"explicit_category": explicit,
+		"relevant_socket": eff_sock,
+		"payload": payload.duplicate(true),
 	})
 	events.sort_custom(_sort_by_time)
 
@@ -550,9 +553,27 @@ static func _part_name_to_mask(nm: String) -> int:
 	return 0
 
 
+static func infer_relevant_socket(event_name: String, category: String = "") -> String:
+	var ev: String = event_name.to_lower()
+	if ev in ["strike_hit", "attack_hit", "hit_on", "hit", "damage", "parry_window", "spark", "flash"]:
+		return "item_tip"
+	if ev in ["footstep", "step", "land_contact", "heavy_land", "skid_dust", "foot_plant", "foot_release"]:
+		return "active_contact_n"
+	if ev in ["interact_trigger"]:
+		return "hand_n"
+	if ev in ["dash_burst"]:
+		return "pelvis"
+	if category == "contact":
+		return "active_contact_n"
+	if category == "gameplay":
+		return "item_tip"
+	return ""
+
+
 func collect_event_entries(prev_t01: float, curr_t01: float, wrapped: bool) -> Array[Dictionary]:
 	var fired: Array[Dictionary] = []
-	for ev in events:
+	for ei in events.size():
+		var ev: Dictionary = events[ei]
 		var et: float = float(ev.get("time", 0.0))
 		var nm: String = String(ev.get("name", ""))
 		if nm == "":
@@ -566,10 +587,16 @@ func collect_event_entries(prev_t01: float, curr_t01: float, wrapped: bool) -> A
 					cat = inferred
 				elif not bool(ev.get("explicit_category", false)) and inferred != "artistic":
 					cat = inferred
+			var sock: String = String(ev.get("relevant_socket", ""))
+			if sock == "":
+				sock = infer_relevant_socket(nm, cat)
 			fired.append({
 				"name": nm,
 				"category": cat,
 				"time": et,
+				"event_idx": ei,
+				"relevant_socket": sock,
+				"payload": (ev.get("payload", {}) as Dictionary).duplicate(true),
 			})
 	return fired
 
