@@ -1,6 +1,6 @@
-# Pixel Forge v3.0 (`addons/pixel_forge/`) — Справочник по гибридной экосистеме
+# Pixel Forge v3.2 (`addons/pixel_forge/`) — Справочник по экосистеме
 
-`res://addons/pixel_forge/` — чистый универсальный плагин для 2D пиксельных игр в Godot 4 (14 активных боевых модулей, без `demo/` внутри аддона).
+`res://addons/pixel_forge/` — чистый универсальный плагин для 2D пиксельных игр в Godot 4 (16 активных боевых модулей, без `demo/` внутри аддона).
 Эталонный шоукейс: `res://game/scenes/main.tscn`; интерактивный стенд сравнения и отладки анимаций: `res://game/scenes/hybrid_animation_lab.tscn`.
 
 ---
@@ -20,6 +20,21 @@
 
 ### Процедурные существа (`PFMultiLegCreature2D`)
 3 походки (`TRIPOD`, `TETRAPOD`, `WAVE`), проверка устойчивости (минимум опорных лап), гибкий позвоночник под рельеф и гибридные реакции (`trigger_alert_crouch`, `trigger_recoil`).
+
+---
+
+## Этап 4A — Визуальные эффекты и следы (v3.2)
+
+### 3.1 Pixel VFX Studio (`addons/pixel_forge/effects/particles/`)
+- **`PFVfxEmitter2D`** — пул-эмиттер без аллокаций в кадре (7 стилей: `PIXEL_SQUARE`, `VELOCITY_STREAK`, `STAR_FLASH`, `SMOKE_PUFF`, `FLAME_TONGUE`, `ARCANE_DIAMOND`, `RING_PULSE`), отскок от рельефа (`set_ground_sampler`), вихрь, 3-цветная рампа, Bayer-растворение, 8 встроенных пресетов `PFVfxPreset` (`hit_sparks`, `resonance_burst`, `arcane_sigil`, `torch_fire`, `chimney_smoke`, `footstep_dust`, `ember_dissolve`, `bell_shockwave`).
+- **`PFShockwave2D`** — квантованная ударная волна с опциональным GPU-преломлением фона (`pf_shockwave.gdshader` + `BackBufferCopy`) и пулом параллельных резонансных колец (`trigger()`, `play_double_resonance()`).
+- **`PFDissolveController`** — пиксельное растворение с горящей кромкой и направленным фронтом: нативно работает с `PFPixelSkin2D` (без потери selout/relight) и с любым `Sprite2D`/`CanvasItem` (`pf_pixel_dissolve.gdshader`), с синхронным выбросом пепла в `PFVfxEmitter2D`.
+- **`PFVfxTimeline` + `PFVfxCue`** — композитор составных VFX с временной шкалой (`bell_climax_combo`, `boss_banish_combo`, `parry_spark_combo`), предпросмотром и скраббингом в инспекторе.
+
+### 3.3 Advanced Trails 2D (`addons/pixel_forge/effects/trails/`)
+- **`PFAfterimageEmitter2D`** — пиксельные afterimage-призраки с укрупнением пикселей (`1→3px`), 3-цветным градиентом и Bayer-растворением. Для `PFPixelSkin2D` использует zero-readback снимок силуэта, для `Sprite2D`/`AnimatedSprite2D` — пул штампов с `pf_pixel_trail.gdshader`.
+- **`PFMotionTrail2D`** — Catmull-Rom шлейф по `Node2D` или сокету `PFPixelSkeleton2D` (`item_tip`, `hand_n`), квантованный на целую сетку пикселей, с 1px ярким ядром и пиксельным распадом хвоста.
+- 5 встроенных пресетов `PFTrailPreset`: `jade_dash_ghost`, `crimson_blood_echo`, `golden_resonance_arc`, `shadow_blade_ribbon`, `comet_energy_tail`.
 
 ### Проверка и QA
 

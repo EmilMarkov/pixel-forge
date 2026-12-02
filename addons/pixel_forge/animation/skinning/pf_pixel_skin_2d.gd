@@ -91,6 +91,11 @@ var _telegraph_amount: float = 0.0
 var _telegraph_color: Color = Color("#f23c38")
 var _ghost_amount: float = 0.0
 var _ghost_color: Color = Color(0.42, 0.84, 0.78, 0.58)
+var _dissolve_amount: float = 0.0
+var _dissolve_edge_color: Color = Color("#7cf0e4")
+var _dissolve_edge_width: float = 0.14
+var _dissolve_direction: Vector2 = Vector2(0.0, -1.0)
+var _dissolve_cell_px: float = 1.0
 
 # Кеш истории суставов для Onion Skin БЕЗ GPU->CPU get_image() readback!
 var _onion_history: Array[Dictionary] = []
@@ -152,6 +157,73 @@ func set_ghost(amount: float, color: Color = Color(0.42, 0.84, 0.78, 0.58)) -> v
 	if _mat != null:
 		_mat.set_shader_parameter("ghost_amount", _ghost_amount)
 		_mat.set_shader_parameter("ghost_color", _ghost_color)
+
+
+func set_dissolve(
+	amount: float,
+	edge_color: Color = Color("#7cf0e4"),
+	edge_width: float = 0.14,
+	direction: Vector2 = Vector2(0.0, -1.0),
+	cell_px: float = 1.0
+) -> void:
+	_dissolve_amount = clampf(amount, 0.0, 1.0)
+	_dissolve_edge_color = edge_color
+	_dissolve_edge_width = clampf(edge_width, 0.0, 0.35)
+	_dissolve_direction = direction
+	_dissolve_cell_px = clampf(cell_px, 1.0, 4.0)
+	if _mat != null:
+		_mat.set_shader_parameter("dissolve_amount", _dissolve_amount)
+		_mat.set_shader_parameter("dissolve_edge_color", _dissolve_edge_color)
+		_mat.set_shader_parameter("dissolve_edge_width", _dissolve_edge_width)
+		_mat.set_shader_parameter("dissolve_direction", _dissolve_direction)
+		_mat.set_shader_parameter("dissolve_cell_px", _dissolve_cell_px)
+
+
+func get_dissolve() -> float:
+	return _dissolve_amount
+
+
+## Лёгкий снимок силуэта скелета в мировых координатах БЕЗ GPU->CPU readback (для PFAfterimageEmitter2D).
+func get_silhouette_snapshot() -> Dictionary:
+	var sk: PFPixelSkeleton2D = get_skeleton()
+	if sk == null or profile == null or sk.joints.is_empty():
+		return {}
+	var j: Dictionary = sk.joints
+	var coat_world := PackedVector2Array()
+	var coat_src: PackedVector2Array = j.get("coat_pts", PackedVector2Array()) as PackedVector2Array
+	if coat_src.is_empty():
+		coat_src = sk._coat_pts
+	for cp in coat_src:
+		coat_world.append(sk.canvas_to_world(cp))
+	var head_sz := Vector2(10.0, 10.0)
+	var head_center_c: Vector2 = (j["neck"] as Vector2) + Vector2(0.0, -head_sz.y * 0.48)
+	return {
+		"world_origin": global_position,
+		"facing_left": sk.facing_left,
+		"pelvis": sk.canvas_to_world(j["pelvis"] as Vector2),
+		"neck": sk.canvas_to_world(j["neck"] as Vector2),
+		"head_center": sk.canvas_to_world(head_center_c),
+		"head_size": head_sz,
+		"hip_n": sk.canvas_to_world(j["hip_n"] as Vector2),
+		"knee_n": sk.canvas_to_world(j["knee_n"] as Vector2),
+		"ankle_n": sk.canvas_to_world(j["ankle_n"] as Vector2),
+		"hip_f": sk.canvas_to_world(j["hip_f"] as Vector2),
+		"knee_f": sk.canvas_to_world(j["knee_f"] as Vector2),
+		"ankle_f": sk.canvas_to_world(j["ankle_f"] as Vector2),
+		"shoulder_n": sk.canvas_to_world(j["shoulder_n"] as Vector2),
+		"elbow_n": sk.canvas_to_world(j["elbow_n"] as Vector2),
+		"hand_n": sk.canvas_to_world(j["hand_n"] as Vector2),
+		"shoulder_f": sk.canvas_to_world(j["shoulder_f"] as Vector2),
+		"elbow_f": sk.canvas_to_world(j["elbow_f"] as Vector2),
+		"hand_f": sk.canvas_to_world(j["hand_f"] as Vector2),
+		"item_root": sk.canvas_to_world(j["item_root"] as Vector2),
+		"item_tip": sk.canvas_to_world(j["item_tip"] as Vector2),
+		"coat_world": coat_world,
+		"torso_half_top": profile.torso_half_top,
+		"torso_half_bot": profile.torso_half_bot,
+		"thigh_r": profile.r_thigh,
+		"arm_r": profile.r_upper_arm,
+	}
 
 
 ## Привязка пользовательской спрайтовой части или Angle Atlas в слот профиля.
@@ -268,6 +340,11 @@ func _sync_shader() -> void:
 	_mat.set_shader_parameter("telegraph_color", _telegraph_color)
 	_mat.set_shader_parameter("ghost_amount", _ghost_amount)
 	_mat.set_shader_parameter("ghost_color", _ghost_color)
+	_mat.set_shader_parameter("dissolve_amount", _dissolve_amount)
+	_mat.set_shader_parameter("dissolve_edge_color", _dissolve_edge_color)
+	_mat.set_shader_parameter("dissolve_edge_width", _dissolve_edge_width)
+	_mat.set_shader_parameter("dissolve_direction", _dissolve_direction)
+	_mat.set_shader_parameter("dissolve_cell_px", _dissolve_cell_px)
 
 
 func _process(_delta: float) -> void:

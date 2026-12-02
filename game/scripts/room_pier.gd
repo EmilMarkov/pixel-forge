@@ -101,6 +101,24 @@ func build_room(hero: Node2D) -> void:
 		lt.z_index = 3
 		add_child(lt)
 
+		# Деликатные тёплые искры-угольки над центральным фонарём (3.1 Pixel VFX Studio — непрерывный режим)
+		if i == 1:
+			var ember := PFVfxEmitter2D.new()
+			ember.name = "PierLanternEmbers"
+			ember.preset_name = "torch_fire"
+			ember.continuous = true
+			ember.emit_rate = 5.0
+			ember.size_start_px = 2.0
+			ember.size_end_px = 1.0
+			ember.speed_min = 8.0
+			ember.speed_max = 18.0
+			ember.lifetime_min = 0.35
+			ember.lifetime_max = 0.65
+			ember.spawn_box = Vector2(4.0, 2.0)
+			ember.position = Vector2(lx, floor_y - 47.0)
+			ember.z_index = 4
+			add_child(ember)
+
 	# 4. Деревянные ящики с материалом aged_wood (жёстко прижаты к полу!)
 	var crate_tex: Texture2D = load("res://game/assets/generated/wood_crate.png") as Texture2D
 	var crate_specs: Array = [
@@ -269,7 +287,7 @@ func get_walk_max_x() -> float:
 	return 696.0 if gate_open else 634.0
 
 
-func get_point_of_interest(from_pos: Vector2) -> Vector2:
+func get_point_of_interest(_from_pos: Vector2) -> Vector2:
 	if not gate_open and pier_bell != null:
 		return pier_bell.get_hit_center_world()
 	return Vector2(674.0, 174.0)

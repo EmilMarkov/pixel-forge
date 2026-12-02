@@ -25,6 +25,12 @@ func _can_handle(object: Object) -> bool:
 		or object is PFLayeredAnimator2D
 		or object is PFClothBanner2D
 		or object is PFJuiceManager
+		or object is PFVfxEmitter2D
+		or object is PFShockwave2D
+		or object is PFDissolveController
+		or object is PFVfxTimeline
+		or object is PFAfterimageEmitter2D
+		or object is PFMotionTrail2D
 	)
 
 
@@ -144,6 +150,48 @@ func _parse_begin(object: Object) -> void:
 		_add_action_row([
 			["Test Default Preset", jm.play_preset.bind(jm.default_preset_id, null, Vector2.RIGHT, null)],
 		])
+	elif object is PFVfxEmitter2D:
+		var em: PFVfxEmitter2D = object as PFVfxEmitter2D
+		_add_action_row([
+			["Emit Burst", em.emit_burst.bind(-1, Vector2(INF, INF), Vector2.ZERO, Color(0, 0, 0, 0), 1.0)],
+			["Clear", em.clear_particles],
+			["Apply VFX Preset", _apply_vfx_preset.bind(em)],
+		])
+	elif object is PFShockwave2D:
+		var sw: PFShockwave2D = object as PFShockwave2D
+		_add_action_row([
+			["Trigger Wave", sw.trigger.bind(Vector2(INF, INF), -1.0, Color(0, 0, 0, 0), -1.0, false)],
+			["Double Resonance", _trigger_double_shock.bind(sw)],
+			["Apply Preset", _apply_shock_preset.bind(sw)],
+		])
+	elif object is PFDissolveController:
+		var dc: PFDissolveController = object as PFDissolveController
+		_add_action_row([
+			["Dissolve Out", dc.dissolve_out.bind(-1.0, Color(0, 0, 0, 0))],
+			["Dissolve In", dc.dissolve_in.bind(-1.0, Color(0, 0, 0, 0))],
+			["Reset", dc.reset_dissolve],
+		])
+	elif object is PFVfxTimeline:
+		var tl: PFVfxTimeline = object as PFVfxTimeline
+		_add_action_row([
+			["Play Timeline", tl.play.bind(Vector2(INF, INF), 1.0)],
+			["Stop", tl.stop],
+			["Load Selected Preset", _load_vfx_timeline_preset.bind(tl)],
+		])
+	elif object is PFAfterimageEmitter2D:
+		var ai: PFAfterimageEmitter2D = object as PFAfterimageEmitter2D
+		_add_action_row([
+			["Spawn Ghost", ai.spawn_ghost],
+			["Clear Ghosts", ai.clear_ghosts],
+			["Apply Trail Preset", _apply_afterimage_preset.bind(ai)],
+		])
+	elif object is PFMotionTrail2D:
+		var mt: PFMotionTrail2D = object as PFMotionTrail2D
+		_add_action_row([
+			["Toggle Arc Preview", _toggle_trail_preview.bind(mt)],
+			["Clear Trail", mt.clear_trail],
+			["Apply Trail Preset", _apply_trail_preset.bind(mt)],
+		])
 
 
 func _cycle_sprite_debug(sp: PFNormalSprite2D) -> void:
@@ -252,6 +300,44 @@ func _cycle_ctrl_compare(ac: PFAnimationController2D) -> void:
 func _test_skin_flash(skin: PFPixelSkin2D) -> void:
 	if is_instance_valid(skin):
 		skin.set_flash(1.0, Color("#fff5db"))
+
+
+func _apply_vfx_preset(em: PFVfxEmitter2D) -> void:
+	if is_instance_valid(em) and em.preset_name != "custom":
+		PFVfxPreset.builtin(em.preset_name).apply_to(em)
+
+
+func _trigger_double_shock(sw: PFShockwave2D) -> void:
+	if is_instance_valid(sw):
+		sw.play_double_resonance(sw.global_position, sw.max_radius_px, sw.ring_color, sw.core_color)
+
+
+func _apply_shock_preset(sw: PFShockwave2D) -> void:
+	if is_instance_valid(sw) and sw.preset_name != "custom":
+		PFVfxPreset.builtin(sw.preset_name).apply_to(sw)
+
+
+func _load_vfx_timeline_preset(tl: PFVfxTimeline) -> void:
+	if is_instance_valid(tl) and tl.timeline_preset != "custom":
+		tl.load_preset(tl.timeline_preset)
+		tl.notify_property_list_changed()
+
+
+func _apply_afterimage_preset(ai: PFAfterimageEmitter2D) -> void:
+	if is_instance_valid(ai) and ai.preset_name != "custom":
+		PFTrailPreset.builtin(ai.preset_name).apply_to(ai)
+
+
+func _toggle_trail_preview(mt: PFMotionTrail2D) -> void:
+	if is_instance_valid(mt):
+		mt.editor_preview_arc = not mt.editor_preview_arc
+		mt.queue_redraw()
+		mt.notify_property_list_changed()
+
+
+func _apply_trail_preset(mt: PFMotionTrail2D) -> void:
+	if is_instance_valid(mt) and mt.preset_name != "custom":
+		PFTrailPreset.builtin(mt.preset_name).apply_to(mt)
 
 
 func _add_action_row(buttons: Array[Array]) -> void:

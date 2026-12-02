@@ -21,6 +21,8 @@ const IMPLEMENTED_MODULE_PATHS := [
 	"res://addons/pixel_forge/animation/sprite_animator/sprite_animator_module.gd",
 	"res://addons/pixel_forge/animation/cloth/dynamic_cloth_module.gd",
 	"res://addons/pixel_forge/game_feel/game_juice_module.gd",
+	"res://addons/pixel_forge/effects/particles/vfx_studio_module.gd",
+	"res://addons/pixel_forge/effects/trails/trails_module.gd",
 ]
 
 var modules: Array[PFSubPlugin] = []
@@ -45,10 +47,8 @@ func build_catalog() -> void:
 			modules.append(mod)
 			_by_id[mod.module_id] = mod
 
-	# 2. Запланированные модули Этапов 4–5 (отображаются в Studio Dock согласно ROADMAP.md)
+	# 2. Запланированные модули Этапов 4B–5 (отображаются в Studio Dock согласно ROADMAP.md)
 	var planned_specs: Array[Array] = [
-		["vfx_studio", "3.1 Pixel VFX Studio", "Effects", 4, "Вспышки, искры, ударные волны, огонь, дым, растворение и таймлайн"],
-		["trails_2d", "3.3 Advanced Trails 2D", "Effects", 4, "Afterimage, шлейфы, энергетические следы и пиксельное растворение"],
 		["weather", "4.1 Dynamic Weather System", "Environment", 4, "Дождь, снег, ветер, грозы, молнии, образование луж и намокание"],
 		["foliage", "4.2 Interactive Foliage", "Environment", 4, "Отклонение травы и цветов, качание деревьев и волны ветра"],
 		["water_engine", "4.3 Pixel Water Engine", "Environment", 4, "Симуляция волн, брызги, пена, водопады, преломление и круги на воде"],

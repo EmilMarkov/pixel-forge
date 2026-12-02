@@ -51,6 +51,10 @@ var foot_stepper: PFFootStepper2D = null
 var head_look: PFHeadLook2D = null
 var proc_rig: PFProceduralRig2D = null
 var drop_shadow: PFDropShadow2D = null
+var dust_vfx: PFVfxEmitter2D = null
+var impact_vfx: PFVfxEmitter2D = null
+var dash_afterimage: PFAfterimageEmitter2D = null
+var weapon_trail: PFMotionTrail2D = null
 
 var _terrain_sampler: Callable = Callable()
 var _look_target_provider: Callable = Callable()
@@ -59,8 +63,8 @@ var _jump_buf_t: float = 0.0
 var _dash_t: float = 0.0
 var _dash_cd: float = 0.0
 var _attack_cd: float = 0.0
+var _weapon_trail_t: float = 0.0
 var _invuln_t: float = 0.0
-var _dust: Array[Dictionary] = []
 var _was_on_floor: bool = true
 
 
@@ -158,6 +162,48 @@ func _build_rig() -> void:
 	anim_controller.rebind_components(animator, skeleton, skin, foot_stepper, head_look, proc_rig)
 	anim_controller.setup_standard_library("agile_tuner")
 
+	# 9. 3.1 Pixel VFX Studio — пыль шагов/рывков и вспышка контакта камертона
+	dust_vfx = PFVfxEmitter2D.new()
+	dust_vfx.name = "HeroDustVfx"
+	dust_vfx.preset_name = "footstep_dust"
+	dust_vfx.unshaded = false
+	dust_vfx.world_space = true
+	dust_vfx.editor_preview = false
+	dust_vfx.z_index = -1
+	add_child(dust_vfx)
+
+	impact_vfx = PFVfxEmitter2D.new()
+	impact_vfx.name = "HeroStrikeFlashVfx"
+	impact_vfx.preset_name = "impact_flash"
+	impact_vfx.unshaded = true
+	impact_vfx.world_space = true
+	impact_vfx.editor_preview = false
+	impact_vfx.z_index = 3
+	add_child(impact_vfx)
+
+	# 10. 3.3 Advanced Trails 2D — бирюзовые afterimage рывка и золотой шлейф камертона
+	dash_afterimage = PFAfterimageEmitter2D.new()
+	dash_afterimage.name = "HeroDashAfterimage"
+	dash_afterimage.preset_name = "jade_dash_ghost"
+	dash_afterimage.emitting = false
+	dash_afterimage.z_index = -1
+	add_child(dash_afterimage)
+	dash_afterimage.bind_target(skin)
+
+	weapon_trail = PFMotionTrail2D.new()
+	weapon_trail.name = "HeroWeaponTrail"
+	weapon_trail.preset_name = "golden_resonance_arc"
+	weapon_trail.emitting = false
+	weapon_trail.width_start_px = 4.0
+	weapon_trail.width_end_px = 0.5
+	weapon_trail.point_lifetime = 0.22
+	weapon_trail.min_sample_dist_px = 1.8
+	weapon_trail.max_segment_jump_px = 76.0
+	weapon_trail.crescent_taper = true
+	weapon_trail.z_index = 2
+	add_child(weapon_trail)
+	weapon_trail.bind_skeleton_joint(skeleton, "item_tip")
+
 
 func configure_room(terrain_cb: Callable, min_x: float, max_x: float, spawn_x: float, face_left: bool = false) -> void:
 	_terrain_sampler = terrain_cb
@@ -177,6 +223,14 @@ func configure_room(terrain_cb: Callable, min_x: float, max_x: float, spawn_x: f
 		anim_controller.set_motion_state(Vector2.ZERO, true, facing_left, false, false)
 		anim_controller.notify_teleport()
 		anim_controller.step_pipeline(0.016)
+	if dust_vfx != null:
+		dust_vfx.clear_particles()
+	if dash_afterimage != null:
+		dash_afterimage.set_emitting(false)
+		dash_afterimage.clear_ghosts()
+	if weapon_trail != null:
+		weapon_trail.set_emitting(false)
+		weapon_trail.clear_trail()
 
 
 func set_look_target_provider(cb: Callable) -> void:
@@ -187,6 +241,9 @@ func trigger_attack() -> void:
 	if _attack_cd > 0.0:
 		return
 	_attack_cd = 0.34
+	_weapon_trail_t = 0.24
+	if weapon_trail != null:
+		weapon_trail.set_emitting(true)
 	swing_sound_requested.emit()
 	if anim_controller != null:
 		anim_controller.trigger_action_upper("strike", 0.03)
@@ -207,6 +264,9 @@ func trigger_dash() -> void:
 	velocity.y = 0.0
 	dash_sound_requested.emit()
 	_spawn_dust(global_position + Vector2(-dir * 4.0, -2.0), 7, -dir)
+	if dash_afterimage != null:
+		dash_afterimage.set_emitting(true)
+		dash_afterimage.spawn_ghost()
 
 
 func take_damage(amount: int, from_x: float) -> void:
@@ -256,17 +316,15 @@ func _on_anim_event(_layer: String, _clip: String, _frame: int, ev: String) -> v
 		var dir: float = -1.0 if facing_left else 1.0
 		var hit_p: Vector2 = global_position + Vector2(dir * 24.0, -22.0)
 		strike_impact.emit(hit_p, dir, 36.0)
-		_spawn_dust(hit_p, 5, dir)
+		_spawn_dust(hit_p, 4, dir)
+		if impact_vfx != null:
+			impact_vfx.emit_burst(4, hit_p, Vector2(dir, -0.2), Color("#fff5d2"), 0.9)
 
 
 func _spawn_dust(wpos: Vector2, count: int, dir_x: float) -> void:
-	for _i in count:
-		_dust.append({
-			"pos": to_local(wpos) + Vector2(randf_range(-3.0, 3.0), randf_range(-2.0, 0.0)),
-			"vel": Vector2(dir_x * randf_range(10.0, 34.0) + randf_range(-8.0, 8.0), randf_range(-22.0, -5.0)),
-			"life": randf_range(0.18, 0.34),
-			"max_life": 0.34,
-		})
+	if dust_vfx != null:
+		var dv := Vector2(dir_x, -0.55) if absf(dir_x) > 0.05 else Vector2(0.0, -1.0)
+		dust_vfx.emit_burst(count, wpos, dv)
 
 
 func _process(delta: float) -> void:
@@ -401,24 +459,10 @@ func _process(delta: float) -> void:
 	if anim_controller != null:
 		anim_controller.set_motion_state(velocity, on_floor, facing_left, crouching, _dash_t > 0.0)
 
-	# 4. Пиксельная пыль шагов
-	var alive: Array[Dictionary] = []
-	for d in _dust:
-		d["life"] = float(d["life"]) - dt
-		if float(d["life"]) > 0.0:
-			d["pos"] = (d["pos"] as Vector2) + (d["vel"] as Vector2) * dt
-			d["vel"] = (d["vel"] as Vector2) * 0.92
-			alive.append(d)
-	_dust = alive
-	if not _dust.is_empty():
-		queue_redraw()
-	else:
-		queue_redraw()
-
-
-func _draw() -> void:
-	for d in _dust:
-		var p: Vector2 = PFGrid.snap_vec2(d["pos"] as Vector2)
-		var a: float = clampf(float(d["life"]) / float(d["max_life"]), 0.0, 1.0)
-		var sz: float = 2.0 if a > 0.5 else 1.0
-		draw_rect(Rect2(p, Vector2(sz, sz)), Color(0.76, 0.84, 0.92, a * 0.65))
+	# 4. Синхронизация шлейфа камертона и afterimage рывка
+	if dash_afterimage != null:
+		dash_afterimage.set_emitting(_dash_t > 0.0)
+	if _weapon_trail_t > 0.0:
+		_weapon_trail_t = maxf(0.0, _weapon_trail_t - dt)
+		if _weapon_trail_t <= 0.0 and weapon_trail != null:
+			weapon_trail.set_emitting(false)

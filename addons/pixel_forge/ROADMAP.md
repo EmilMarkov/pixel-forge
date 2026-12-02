@@ -41,16 +41,16 @@
 
 ---
 
-## Этап 4 — Визуальные эффекты и живое окружение *(Запланировано)*
+## Этап 4 — Визуальные эффекты и живое окружение *(4A Реализовано, 4B Запланировано)*
 
-| № | Модуль | Каталог | Планируемые ноды |
-|---|--------|---------|------------------|
-| 3.1 | **Pixel VFX Studio** | `effects/particles/` | `PFVfxEmitter2D`, `PFVfxTimeline`, `PFShockwave2D` |
-| 3.3 | **Advanced Trails 2D** | `effects/trails/` | `PFAfterimageEmitter2D`, `PFMotionTrail2D` |
-| 4.1 | **Dynamic Weather System** | `environment/weather/` | `PFWeatherController2D`, `PFWeatherPreset` |
-| 4.2 | **Interactive Foliage** | `environment/foliage/` | `PFFoliageField2D`, `PFWindSwayTree2D` |
-| 4.3 | **Pixel Water Engine** | `environment/water/` | `PFWaterBody2D`, `PFWaterfall2D` |
-| 4.4 | **Dynamic World Time** | `environment/atmosphere/` | `PFWorldClock2D` |
+| № | Модуль | Каталог | Ключевые ноды и шейдеры | Статус |
+|---|--------|---------|-------------------------|--------|
+| 3.1 | **Pixel VFX Studio** | `effects/particles/` | `PFVfxEmitter2D` (7 стилей + отскок + Bayer), `PFShockwave2D` (`pf_shockwave.gdshader` + преломление), `PFDissolveController` (`pf_pixel_dissolve.gdshader` + нативный `PFPixelSkin2D`), `PFVfxTimeline`, `PFVfxCue`, `PFVfxPreset` | **Активен (v3.2)** |
+| 3.3 | **Advanced Trails 2D** | `effects/trails/` | `PFAfterimageEmitter2D` (zero-readback для `PFPixelSkin2D` + пул для `Sprite2D`), `PFMotionTrail2D` (Catmull-Rom дуги по сокетам скелета), `PFTrailPreset`, `pf_pixel_trail.gdshader` | **Активен (v3.2)** |
+| 4.1 | **Dynamic Weather System** | `environment/weather/` | `PFWeatherController2D`, `PFWeatherPreset` | Запланировано (4B) |
+| 4.2 | **Interactive Foliage** | `environment/foliage/` | `PFFoliageField2D`, `PFWindSwayTree2D` | Запланировано (4B) |
+| 4.3 | **Pixel Water Engine** | `environment/water/` | `PFWaterBody2D`, `PFWaterfall2D` | Запланировано (4B) |
+| 4.4 | **Dynamic World Time** | `environment/atmosphere/` | `PFWorldClock2D` | Запланировано (4B) |
 
 ---
 

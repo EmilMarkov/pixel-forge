@@ -2,9 +2,9 @@ class_name BellMechanism
 extends Node2D
 ## Интерактивный резонансный колокол («Колокол причала» или «Восьмой колокол»):
 ## - PFMaterialSprite2D (кованая бронза / светящиеся руны + карта нормалей);
-## - PFLight2D с плавным пульсирующим свечением;
+## - PFLight2D с плавным пульсирующим свечением без пересвета;
 ## - Пружинный маятник раскачивания при ударе камертоном;
-## - Пиксельные резонансные волны и искры на целой сетке.
+## - 3.1 Pixel VFX Studio: PFVfxTimeline + PFShockwave2D (преломляющая пиксельная волна) + PFVfxEmitter2D.
 
 signal bell_rung(bell_id: String, world_pos: Vector2)
 
@@ -14,6 +14,10 @@ var is_great_bell: bool = false
 var rung_once: bool = false
 var ring_count: int = 0
 
+var shockwave: PFShockwave2D = null
+var sparks_vfx: PFVfxEmitter2D = null
+var vfx_timeline: PFVfxTimeline = null
+
 var _pivot: Node2D = null
 var _sprite: PFMaterialSprite2D = null
 var _light: PFLight2D = null
@@ -21,9 +25,7 @@ var _light: PFLight2D = null
 var _angle: float = 0.0
 var _ang_vel: float = 0.0
 var _glow_boost: float = 0.0
-var _rings: Array[Dictionary] = []
-var _sparks: Array[Dictionary] = []
-var _base_energy: float = 1.05
+var _base_energy: float = 0.62
 
 
 func setup(id: String, tex: Texture2D, pivot_y_offset: float, great: bool = false) -> void:
@@ -68,6 +70,46 @@ func setup(id: String, tex: Texture2D, pivot_y_offset: float, great: bool = fals
 	_light.position = Vector2(0.0, pivot_y_offset + (12.0 if great else 4.0))
 	add_child(_light)
 
+	# 3.1 Pixel VFX Studio — преломляющая ударная волна, резонансные искры и композитор таймлайна!
+	shockwave = PFShockwave2D.new()
+	shockwave.name = "BellShockwave"
+	shockwave.max_radius_px = 114.0 if great else 72.0
+	shockwave.duration_sec = 0.72 if great else 0.52
+	shockwave.ring_thickness = 0.068
+	shockwave.distortion_px = 2.5 if great else 2.0
+	shockwave.enable_refraction = true
+	shockwave.double_ring = great
+	shockwave.ring_color = Color("#7ef2e6") if great else Color("#ffe08e")
+	shockwave.core_color = Color("#fff6da")
+	shockwave.ring_opacity = 0.84
+	shockwave.z_index = 6
+	add_child(shockwave)
+
+	sparks_vfx = PFVfxEmitter2D.new()
+	sparks_vfx.name = "BellResonanceVfx"
+	sparks_vfx.preset_name = "resonance_burst"
+	sparks_vfx.world_space = true
+	sparks_vfx.editor_preview = false
+	sparks_vfx.z_index = 7
+	add_child(sparks_vfx)
+
+	vfx_timeline = PFVfxTimeline.new()
+	vfx_timeline.name = "BellVfxTimeline"
+	vfx_timeline.auto_create_children = false
+	vfx_timeline.z_index = 7
+	add_child(vfx_timeline)
+	vfx_timeline.emitter_path = vfx_timeline.get_path_to(sparks_vfx)
+	vfx_timeline.shockwave_path = vfx_timeline.get_path_to(shockwave)
+	if great:
+		vfx_timeline.load_preset("bell_climax_combo")
+	else:
+		vfx_timeline.total_duration = 0.65
+		vfx_timeline.cues = [
+			PFVfxCue.make(0.00, PFVfxCue.CueAction.EMIT_BURST, "impact_flash", 4, Vector2.ZERO, 0.20, Color("#fff5cf"), "pier_flash"),
+			PFVfxCue.make(0.01, PFVfxCue.CueAction.SHOCKWAVE, "custom", 1, Vector2.ZERO, 0.52, Color("#ffe08e"), "pier_ring"),
+			PFVfxCue.make(0.03, PFVfxCue.CueAction.EMIT_BURST, "resonance_burst", 14, Vector2.ZERO, 0.52, Color("#f7d582"), "pier_sparks"),
+		]
+
 
 func get_hit_center_world() -> Vector2:
 	if _sprite != null:
@@ -82,36 +124,13 @@ func ring(from_dir_x: float = 1.0) -> void:
 	_ang_vel += impulse * 9.5
 	_glow_boost = 0.72 if is_great_bell else 0.55
 
-	var center_local: Vector2 = _sprite.position if _sprite != null else Vector2.ZERO
-	_rings.append({
-		"pos": center_local,
-		"r": 6.0,
-		"max_r": 124.0 if is_great_bell else 68.0,
-		"speed": 115.0 if is_great_bell else 96.0,
-		"col": Color("#88fff0") if is_great_bell else Color("#ffe08e"),
-	})
-	if is_great_bell:
-		_rings.append({
-			"pos": center_local,
-			"r": 2.0,
-			"max_r": 92.0,
-			"speed": 72.0,
-			"col": Color("#ffdf8e"),
-		})
+	var hit_world: Vector2 = get_hit_center_world()
+	if vfx_timeline != null:
+		vfx_timeline.play(hit_world, from_dir_x)
+	elif shockwave != null:
+		shockwave.trigger(hit_world)
 
-	var sp_count: int = 24 if is_great_bell else 12
-	for i in sp_count:
-		var ang: float = randf_range(0.0, TAU)
-		var spd: float = randf_range(28.0, 92.0 if is_great_bell else 62.0)
-		_sparks.append({
-			"pos": center_local + Vector2(randf_range(-6.0, 6.0), randf_range(-4.0, 8.0)),
-			"vel": Vector2(cos(ang), sin(ang)) * spd,
-			"life": randf_range(0.32, 0.72),
-			"max_life": 0.72,
-			"col": Color("#9ef7ec") if (i % 2 == 0) else Color("#ffe49c"),
-		})
-
-	bell_rung.emit(bell_id, get_hit_center_world())
+	bell_rung.emit(bell_id, hit_world)
 
 
 func _process(delta: float) -> void:
@@ -134,53 +153,3 @@ func _process(delta: float) -> void:
 		_light.energy = _base_energy + _glow_boost * (0.58 if is_great_bell else 0.48)
 	if _sprite != null:
 		_sprite.emission_energy = (0.42 if is_great_bell else 0.32) + _glow_boost * 0.45
-
-	# Обновление резонансных колец и искр
-	var alive_rings: Array[Dictionary] = []
-	for rg in _rings:
-		rg["r"] = float(rg["r"]) + float(rg["speed"]) * dt
-		if float(rg["r"]) < float(rg["max_r"]):
-			alive_rings.append(rg)
-	_rings = alive_rings
-
-	var alive_sparks: Array[Dictionary] = []
-	for sp in _sparks:
-		sp["life"] = float(sp["life"]) - dt
-		if float(sp["life"]) > 0.0:
-			var vel: Vector2 = sp["vel"] as Vector2
-			vel.y += 65.0 * dt
-			vel *= 0.96
-			sp["vel"] = vel
-			sp["pos"] = (sp["pos"] as Vector2) + vel * dt
-			alive_sparks.append(sp)
-	_sparks = alive_sparks
-
-	if not _rings.is_empty() or not _sparks.is_empty():
-		queue_redraw()
-	else:
-		queue_redraw()
-
-
-func _draw() -> void:
-	for rg in _rings:
-		var r: float = float(rg["r"])
-		var max_r: float = float(rg["max_r"])
-		var a: float = clampf(1.0 - r / max_r, 0.0, 1.0)
-		var c: Color = rg["col"] as Color
-		var col := Color(c.r, c.g, c.b, a * 0.88)
-		var center: Vector2 = PFGrid.snap_vec2(rg["pos"] as Vector2)
-		var segs: int = maxi(16, int(r * 0.8))
-		var prev := Vector2.ZERO
-		for i in range(segs + 1):
-			var ang: float = (float(i) / float(segs)) * TAU
-			var pt: Vector2 = PFGrid.snap_vec2(center + Vector2(cos(ang) * r, sin(ang) * r))
-			if i > 0:
-				draw_line(prev, pt, col, 1.0)
-			prev = pt
-
-	for sp in _sparks:
-		var p: Vector2 = PFGrid.snap_vec2(sp["pos"] as Vector2)
-		var a: float = clampf(float(sp["life"]) / float(sp["max_life"]), 0.0, 1.0)
-		var c: Color = sp["col"] as Color
-		var sz: float = 2.0 if a > 0.55 else 1.0
-		draw_rect(Rect2(p, Vector2(sz, sz)), Color(c.r, c.g, c.b, a))

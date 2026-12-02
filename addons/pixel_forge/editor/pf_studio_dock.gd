@@ -52,7 +52,7 @@ func _build_ui() -> void:
 	_ver_lbl = Label.new()
 	var imp_cnt: int = _registry.get_implemented_modules().size() if _registry != null else 0
 	var tot_cnt: int = _registry.modules.size() if _registry != null else 0
-	_ver_lbl.text = "v2.0 (%d/%d)" % [imp_cnt, tot_cnt]
+	_ver_lbl.text = "v3.2 (%d/%d)" % [imp_cnt, tot_cnt]
 	_ver_lbl.add_theme_color_override("font_color", Color("#ffe39c"))
 	hdr.add_child(_ver_lbl)
 
@@ -122,7 +122,7 @@ func _build_ui() -> void:
 	qa_scroll.add_child(_qa_box)
 
 	_status_lbl = Label.new()
-	_status_lbl.text = "Pixel Forge Stage 3 готов."
+	_status_lbl.text = "Pixel Forge Stage 4A готов."
 	_status_lbl.add_theme_color_override("font_color", Color("#9bb0c4"))
 	add_child(_status_lbl)
 

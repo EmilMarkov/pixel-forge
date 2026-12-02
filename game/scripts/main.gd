@@ -423,9 +423,13 @@ func _run_qa_sequence() -> void:
 	hero.input_override_active = true
 	await _wait_frames(18)
 
-	# Проверка 1: Инициализация Pixel Forge v3 и комнаты 1
+	# Проверка 1: Инициализация Pixel Forge v3.2 (16 активных модулей, включая Stage 4A VFX & Trails)
+	var reg := PFRegistry.new()
+	reg.build_catalog()
+	_qa_check(reg.get_implemented_modules().size() == 16, "PFRegistry active modules count == 16 (Stage 1-4A)")
 	_qa_check(pixel_viewport != null and pixel_viewport.virtual_resolution == Vector2i(480, 270), "PFPixelViewport 480x270 active")
 	_qa_check(hero != null and hero.skin != null and hero.skeleton != null and hero.anim_controller != null, "Hybrid Pixel Animation Pipeline bound on Hero")
+	_qa_check(hero.dash_afterimage != null and hero.weapon_trail != null and hero.dust_vfx != null, "3.1 Pixel VFX Studio & 3.3 Advanced Trails 2D bound on Hero")
 	_qa_check(hero.skin.get_output_sprite() != null and hero.skin.get_output_sprite().texture != null, "Hero SubViewport skin texture valid")
 	var hdiag: Dictionary = hero.anim_controller.get_diagnostics_snapshot()
 	_qa_check((hdiag["pipeline_order"] as Array).size() == 15, "Deterministic 15-stage pipeline executed cleanly")
@@ -435,7 +439,7 @@ func _run_qa_sequence() -> void:
 	_qa_check(pier.banners.size() == 2 and pier.chains.size() == 1, "2.5 PFClothBanner2D & 2.3 PFVerletChain2D active in Pier")
 	_qa_check(absf(hero.global_position.y - RoomPier.sample_terrain_y(hero.global_position.x)) <= 1.5, "Hero feet grounded cleanly on Pier stone")
 
-	# КАДР 1: Открывающий кадр «Колокольный причал» (башня, фонари, отражения, знамя, герой на камне)
+	# КАДР 1: Открывающий кадр «Колокольный причал» (башня, фонари, искры, отражения, знамя, герой на камне)
 	hero.global_position = Vector2(216.0, RoomPier.sample_terrain_y(216.0))
 	hero.facing_left = false
 	hero.foot_stepper.snap_feet_to_ground()
@@ -443,9 +447,16 @@ func _run_qa_sequence() -> void:
 	await _wait_frames(14)
 	await _capture_shot("01_pier_opening.png")
 
+	# Проверка рывка с пиксельными afterimage-призраками (3.3 Advanced Trails 2D)
+	hero.trigger_dash()
+	await _wait_frames(7)
+	_qa_check(hero.dash_afterimage.get_active_ghost_count() >= 2, "3.3 PFAfterimageEmitter2D spawns frozen dash silhouettes")
+	await _capture_shot("01b_pier_dash_afterimage.png")
+	await _wait_frames(14)
+
 	# Движение к Колоколу Причала через ступени и удар камертоном!
 	hero.override_move_x = 1.0
-	await _wait_frames(40)
+	await _wait_frames(26)
 	hero.override_move_x = 0.0
 	hero.global_position = Vector2(486.0, RoomPier.sample_terrain_y(486.0))
 	hero.facing_left = false
@@ -454,10 +465,11 @@ func _run_qa_sequence() -> void:
 	await _wait_frames(10)
 	hero.trigger_attack()
 	await _wait_frames(13)
-	# КАДР 2: Удар камертоном по Колоколу Причала (резонансное кольцо, искры, подъём ворот!)
+	_qa_check(hero.weapon_trail.get_point_count() >= 2, "3.3 PFMotionTrail2D tracks tuning-fork swing arc")
+	# КАДР 2: Удар камертоном по Колоколу Причала (шлейф, преломляющая ударная волна PFShockwave2D, искры, ворота!)
 	await _capture_shot("02_pier_run_and_strike.png")
 	await _wait_frames(18)
-	_qa_check(pier.gate_open and _bells_rung[0], "Pier Bell struck -> resonance ring & Iron Gate opened")
+	_qa_check(pier.gate_open and _bells_rung[0], "Pier Bell struck -> PFShockwave2D resonance & Iron Gate opened")
 
 	# Переход в Комнату 2 — «Зал Восьмого Звона»
 	_load_room(1, 56.0, false)
@@ -491,15 +503,18 @@ func _run_qa_sequence() -> void:
 	await _wait_frames(22)
 	_qa_check(hall.watchman.hp < hall.watchman.max_hp, "Watchman hit detection & Game Juice feedback working")
 
-	# Добиваем Дозорного и поднимаемся по ступеням к Великому Восьмому Колоколу
+	# Добиваем Дозорного и проверяем 3.1 PFVfxTimeline + PFDissolveController (пиксельное растворение + пепел!)
 	hall.watchman.take_hit(hero.global_position.x, 5)
-	await _wait_frames(18)
-	# Дожидаемся окончания slow-motion от boss_finisher перед финальным ударом по Колоколу
+	await _wait_frames(22)
+	# Дожидаемся окончания slow-motion от boss_finisher перед проверкой растворения и ударом по Колоколу
 	var wait_guard: int = 0
 	while Engine.time_scale < 0.95 and wait_guard < 90:
 		await get_tree().process_frame
 		wait_guard += 1
+	await _wait_frames(12)
 	_qa_check(not hall.watchman.is_alive(), "Watchman defeated cleanly")
+	_qa_check(hall.watchman.dissolve_ctrl != null and hall.watchman.dissolve_ctrl.dissolve_amount > 0.08, "3.1 PFDissolveController & PFVfxTimeline banish active on Watchman")
+	await _capture_shot("04b_watchman_banish_dissolve.png")
 
 	hero.global_position = Vector2(588.0, RoomBellHall.sample_terrain_y(588.0))
 	hero.facing_left = false
@@ -507,10 +522,10 @@ func _run_qa_sequence() -> void:
 	camera.set_target(hero, true)
 	await _wait_frames(22)
 	hero.trigger_attack()
-	await _wait_frames(14)
-	# КАДР 5: Кульминация у Великого Восьмого Колокола (паук с IK-лапами на ступенях, удар, двойная волна, финал!)
+	await _wait_frames(28)
+	# КАДР 5: Кульминация у Великого Восьмого Колокола (паук с IK-лапами на ступенях, удар, двойная волна PFShockwave2D, искры, финал!)
 	await _capture_shot("05_hall_eighth_bell_climax.png")
-	await _wait_frames(14)
+	await _wait_frames(8)
 	_qa_check(hall.great_bell_awakened and _bells_rung[1], "Great Eighth Bell climax awakened")
 
 	# КАДР 6: Аудит светотеневой иерархии (F3 grayscale_audit)

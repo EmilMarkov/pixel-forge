@@ -28,12 +28,37 @@ uniform float flash_amount : hint_range(0.0, 1.0) = 0.0;
 uniform vec4 ghost_color : source_color = vec4(0.42, 0.84, 0.78, 0.58);
 uniform float ghost_amount : hint_range(0.0, 1.0) = 0.0;
 
+uniform float dissolve_amount : hint_range(0.0, 1.0) = 0.0;
+uniform float dissolve_edge_width : hint_range(0.0, 0.35) = 0.14;
+uniform vec4 dissolve_edge_color : source_color = vec4(0.55, 0.96, 0.90, 1.0);
+uniform vec2 dissolve_direction = vec2(0.0, -1.0);
+uniform float dissolve_cell_px : hint_range(1.0, 4.0, 1.0) = 1.0;
+
 uniform float cel_steps : hint_range(2.0, 8.0, 1.0) = 4.0;
 uniform float bounce_strength : hint_range(0.0, 1.0) = 0.12;
 uniform vec4 bounce_tint : source_color = vec4(0.24, 0.34, 0.48, 1.0);
 
 varying vec3 v_bevel_n;
 varying float v_is_emissive;
+
+float pf_skin_hash12(vec2 p) {
+	vec3 p3 = fract(vec3(p.xyx) * 0.1031);
+	p3 += dot(p3, p3.yzx + 33.33);
+	return fract((p3.x + p3.y) * p3.z);
+}
+
+float pf_skin_bayer4(vec2 px_coord) {
+	int x = int(mod(floor(px_coord.x), 4.0));
+	int y = int(mod(floor(px_coord.y), 4.0));
+	int idx = y * 4 + x;
+	const float m[16] = float[16](
+		0.0, 8.0, 2.0, 10.0,
+		12.0, 4.0, 14.0, 6.0,
+		3.0, 11.0, 1.0, 9.0,
+		15.0, 7.0, 13.0, 5.0
+	);
+	return (m[idx] + 0.5) / 16.0;
+}
 
 void fragment() {
 	vec2 px = TEXTURE_PIXEL_SIZE;
@@ -127,6 +152,25 @@ void fragment() {
 			v_is_emissive = max(v_is_emissive, ghost_amount * 0.6);
 		}
 		COLOR = vec4(rgb, out_a);
+	}
+
+	if (dissolve_amount > 0.001) {
+		vec2 dcell = floor((UV / px) / max(1.0, dissolve_cell_px));
+		float dh = pf_skin_hash12(dcell + vec2(19.0, 31.0));
+		float db = pf_skin_bayer4(dcell);
+		float dpat = mix(dh, db, 0.35);
+		float dlen = length(dissolve_direction);
+		float dsweep = dlen > 0.001 ? clamp(dot(UV - vec2(0.5), dissolve_direction / dlen) + 0.5, 0.0, 1.0) : 0.5;
+		float dmap = mix(dpat, dsweep, 0.42);
+		float dcut = dissolve_amount * (1.0 + dissolve_edge_width);
+		if (dmap < dcut - dissolve_edge_width) {
+			discard;
+		} else if (dmap < dcut && dissolve_edge_width > 0.001) {
+			float et = clamp((dmap - (dcut - dissolve_edge_width)) / dissolve_edge_width, 0.0, 1.0);
+			vec3 hot = mix(vec3(1.0, 0.96, 0.84), dissolve_edge_color.rgb, et) * 1.4;
+			COLOR = vec4(hot, COLOR.a);
+			v_is_emissive = 1.0;
+		}
 	}
 }
 

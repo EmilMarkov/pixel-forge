@@ -29,13 +29,17 @@ var skin: PFPixelSkin2D = null
 var animator: PFLayeredAnimator2D = null
 var foot_stepper: PFFootStepper2D = null
 var drop_shadow: PFDropShadow2D = null
+var hit_sparks: PFVfxEmitter2D = null
+var ember_vfx: PFVfxEmitter2D = null
+var dissolve_ctrl: PFDissolveController = null
+var banish_timeline: PFVfxTimeline = null
+var weapon_trail: PFMotionTrail2D = null
 
 var _terrain_sampler: Callable = Callable()
 var _target_node: Node2D = null
 var _state_t: float = 0.0
 var _patrol_dir: float = -1.0
 var _hit_emitted: bool = false
-var _sparks: Array[Dictionary] = []
 
 
 func _ready() -> void:
@@ -96,6 +100,52 @@ func _build_rig() -> void:
 	anim_controller.rebind_components(animator, skeleton, skin, foot_stepper, null, null)
 	anim_controller.setup_standard_library("heavy_watchman")
 
+	# 3.1 Pixel VFX Studio — искры удара с отскоком от камня, пепел и растворение при изгнании!
+	hit_sparks = PFVfxEmitter2D.new()
+	hit_sparks.name = "WatchmanHitSparks"
+	hit_sparks.preset_name = "hit_sparks"
+	hit_sparks.world_space = true
+	hit_sparks.editor_preview = false
+	hit_sparks.z_index = 4
+	add_child(hit_sparks)
+
+	ember_vfx = PFVfxEmitter2D.new()
+	ember_vfx.name = "WatchmanEmberAsh"
+	ember_vfx.preset_name = "ember_dissolve"
+	ember_vfx.world_space = true
+	ember_vfx.editor_preview = false
+	ember_vfx.z_index = 4
+	add_child(ember_vfx)
+
+	dissolve_ctrl = PFDissolveController.new()
+	dissolve_ctrl.name = "WatchmanDissolve"
+	dissolve_ctrl.edge_color = Color("#7cf0e4")
+	dissolve_ctrl.edge_width = 0.16
+	dissolve_ctrl.default_duration = 0.92
+	add_child(dissolve_ctrl)
+	dissolve_ctrl.bind_target(skin, ember_vfx)
+
+	banish_timeline = PFVfxTimeline.new()
+	banish_timeline.name = "WatchmanBanishTimeline"
+	banish_timeline.auto_create_children = true
+	banish_timeline.z_index = 5
+	add_child(banish_timeline)
+	banish_timeline.emitter_path = banish_timeline.get_path_to(hit_sparks)
+	banish_timeline.dissolve_path = banish_timeline.get_path_to(dissolve_ctrl)
+	banish_timeline.load_preset("boss_banish_combo")
+
+	# 3.3 Advanced Trails 2D — багровый шлейф тяжёлой булавы при замахе
+	weapon_trail = PFMotionTrail2D.new()
+	weapon_trail.name = "WatchmanWeaponTrail"
+	weapon_trail.preset_name = "crimson_blood_echo"
+	weapon_trail.emitting = false
+	weapon_trail.width_start_px = 6.0
+	weapon_trail.width_end_px = 1.0
+	weapon_trail.point_lifetime = 0.22
+	weapon_trail.z_index = 2
+	add_child(weapon_trail)
+	weapon_trail.bind_skeleton_joint(skeleton, "item_tip")
+
 
 func setup(terrain_cb: Callable, target: Node2D, spawn_x: float) -> void:
 	_terrain_sampler = terrain_cb
@@ -107,6 +157,13 @@ func setup(terrain_cb: Callable, target: Node2D, spawn_x: float) -> void:
 	global_position = Vector2(spawn_x, gy)
 	if foot_stepper != null:
 		foot_stepper.set_ground_sampler(terrain_cb)
+	if hit_sparks != null:
+		hit_sparks.set_ground_sampler(terrain_cb)
+	if dissolve_ctrl != null:
+		dissolve_ctrl.reset_dissolve()
+	if weapon_trail != null:
+		weapon_trail.set_emitting(false)
+		weapon_trail.clear_trail()
 	if skin != null:
 		skin.set_telegraph(0.0)
 		skin.set_flash(0.0)
@@ -136,7 +193,8 @@ func take_hit(from_x: float, damage: int = 1) -> bool:
 	hp = maxi(0, hp - damage)
 	var kb_dir: float = 1.0 if global_position.x >= from_x else -1.0
 	velocity_x = kb_dir * 78.0
-	_spawn_sparks(Vector2(0.0, -24.0), 10 if hp > 0 else 22)
+	if hit_sparks != null and hp > 0:
+		hit_sparks.emit_burst(14, global_position + Vector2(0.0, -24.0), Vector2(kb_dir, -0.45))
 
 	var mgr: PFJuiceManager = PFJuiceManager.find(get_tree())
 	if mgr != null:
@@ -147,15 +205,21 @@ func take_hit(from_x: float, damage: int = 1) -> bool:
 		_state_t = 0.0
 		if skin != null:
 			skin.set_telegraph(0.0)
+		if weapon_trail != null:
+			weapon_trail.set_emitting(false)
 		if anim_controller != null:
 			anim_controller.auto_locomotion_enabled = false
 			anim_controller.force_base_clip("death", 0.05)
+		if banish_timeline != null:
+			banish_timeline.play(global_position, kb_dir)
 		defeated.emit(global_position)
 	else:
 		state = State.STAGGER
 		_state_t = 0.30
 		if skin != null:
 			skin.set_telegraph(0.0)
+		if weapon_trail != null:
+			weapon_trail.set_emitting(false)
 		if anim_controller != null:
 			anim_controller.auto_locomotion_enabled = false
 			anim_controller.force_base_clip("stagger", 0.03)
@@ -174,19 +238,6 @@ func force_telegraph_pose() -> void:
 	if anim_controller != null:
 		anim_controller.auto_locomotion_enabled = false
 		anim_controller.force_base_clip("attack_anticipation", 0.04)
-
-
-func _spawn_sparks(local_p: Vector2, count: int) -> void:
-	for i in count:
-		var ang: float = randf_range(-PI * 0.9, -0.1)
-		var spd: float = randf_range(34.0, 96.0)
-		_sparks.append({
-			"pos": local_p + Vector2(randf_range(-4.0, 4.0), randf_range(-4.0, 4.0)),
-			"vel": Vector2(cos(ang), sin(ang)) * spd,
-			"life": randf_range(0.22, 0.50),
-			"max_life": 0.50,
-			"col": Color("#fff0b5") if (i % 2 == 0) else Color("#88f0e2"),
-		})
 
 
 func _process(delta: float) -> void:
@@ -240,6 +291,8 @@ func _process(delta: float) -> void:
 				var lunge_dir: float = -1.0 if facing_left else 1.0
 				velocity_x = lunge_dir * 82.0
 				swing_sound_requested.emit()
+				if weapon_trail != null:
+					weapon_trail.set_emitting(true)
 				if skin != null:
 					skin.set_telegraph(0.45, Color("#ffd166"))
 				if anim_controller != null:
@@ -255,6 +308,8 @@ func _process(delta: float) -> void:
 			if _state_t <= 0.0:
 				state = State.RECOVER
 				_state_t = 0.56
+				if weapon_trail != null:
+					weapon_trail.set_emitting(false)
 				if skin != null:
 					skin.set_telegraph(0.0)
 				if anim_controller != null:
@@ -282,16 +337,8 @@ func _process(delta: float) -> void:
 	if anim_controller != null:
 		anim_controller.set_motion_state(Vector2(velocity_x, 0.0), true, facing_left, false, false)
 
-	var alive: Array[Dictionary] = []
-	for sp in _sparks:
-		sp["life"] = float(sp["life"]) - dt
-		if float(sp["life"]) > 0.0:
-			var vel: Vector2 = sp["vel"] as Vector2
-			vel.y += 140.0 * dt
-			sp["vel"] = vel
-			sp["pos"] = (sp["pos"] as Vector2) + vel * dt
-			alive.append(sp)
-	_sparks = alive
+	if drop_shadow != null and dissolve_ctrl != null:
+		drop_shadow.modulate.a = clampf(1.0 - dissolve_ctrl.dissolve_amount, 0.0, 1.0)
 	queue_redraw()
 
 
@@ -303,9 +350,3 @@ func _draw() -> void:
 		draw_rect(Rect2(Vector2(ox - 1.0, oy - 1.0), Vector2(bw + 2.0, 4.0)), Color("#120e16"))
 		var fill: float = bw * (float(hp) / float(max_hp))
 		draw_rect(Rect2(Vector2(ox, oy), Vector2(fill, 2.0)), Color("#e85d52"))
-
-	for sp in _sparks:
-		var p: Vector2 = PFGrid.snap_vec2(sp["pos"] as Vector2)
-		var a: float = clampf(float(sp["life"]) / float(sp["max_life"]), 0.0, 1.0)
-		var c: Color = sp["col"] as Color
-		draw_rect(Rect2(p, Vector2(2.0 if a > 0.5 else 1.0, 2.0 if a > 0.5 else 1.0)), Color(c.r, c.g, c.b, a))
