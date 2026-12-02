@@ -29,7 +29,7 @@ var _hovered: bool = false
 func _ready() -> void:
 	PFGrid.apply_nearest(self)
 	focus_mode = Control.FOCUS_NONE
-	if preset_name != "custom":
+	if preset_name != "custom" and owner == null and scene_file_path == "":
 		PFUiPreset.builtin(preset_name).apply_to(self)
 	else:
 		apply_pixel_style()

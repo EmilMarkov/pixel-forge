@@ -92,7 +92,7 @@ func _ready() -> void:
 	PFGrid.apply_nearest(self)
 	_allocate_pool()
 	_sync_material()
-	if preset_name != "custom":
+	if preset_name != "custom" and owner == null and scene_file_path == "":
 		PFVfxPreset.builtin(preset_name).apply_to(self)
 
 

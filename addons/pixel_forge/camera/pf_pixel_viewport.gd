@@ -34,7 +34,7 @@ extends Node
 
 
 func _ready() -> void:
-	if preset_name != "custom":
+	if preset_name != "custom" and owner == null and scene_file_path == "":
 		PFPixelPreset.builtin(preset_name).apply_to(self)
 	apply_settings()
 

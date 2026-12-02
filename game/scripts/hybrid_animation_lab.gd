@@ -25,6 +25,10 @@ const PRESET_NAMES: Array[String] = [
 	"7:FinalHybrid",
 ]
 
+@export_group("Scene References")
+@export var hero_scene: PackedScene = null
+@export var watchman_scene: PackedScene = null
+
 var pixel_viewport: PFPixelViewport = null
 var hero: HeroController = null
 var old_twin_sk: PFPixelSkeleton2D = null
@@ -72,9 +76,9 @@ var _qa_fail: int = 0
 func _ready() -> void:
 	PFGrid.apply_nearest(self)
 	_parse_args()
-	_build_stage()
-	_build_characters()
-	_build_hud()
+	_bind_stage()
+	_bind_characters()
+	_bind_hud()
 	_apply_lab_preset(_preset_idx as LabPreset)
 	if _qa_mode:
 		call_deferred("_run_lab_qa")
@@ -90,166 +94,77 @@ func _parse_args() -> void:
 			_shot_dir = a.substr("--shotdir=".length())
 
 
-func _build_stage() -> void:
-	pixel_viewport = PFPixelViewport.new()
-	pixel_viewport.name = "LabPixelViewport"
-	pixel_viewport.virtual_resolution = Vector2i(480, 270)
-	add_child(pixel_viewport)
-
-	var env := PFLightEnvironment.new()
-	env.name = "LabEnv"
-	env.mood = "custom"
-	env.ambient_color = Color("#727e9c")
-	add_child(env)
-
-	var lt1 := PFLight2D.new()
-	lt1.name = "LabKeyLight"
-	lt1.preset_name = "cathedral_candle"
-	lt1.light_color = Color("#ffcf80")
-	lt1.energy = 1.15
-	lt1.radius_px = 220
-	lt1.cast_shadows = false
-	lt1.position = Vector2(210.0, 118.0)
-	add_child(lt1)
-
-	var lt2 := PFLight2D.new()
-	lt2.name = "LabRimLight"
-	lt2.preset_name = "biolum_jade"
-	lt2.light_color = Color("#7ee8de")
-	lt2.energy = 0.85
-	lt2.radius_px = 180
-	lt2.cast_shadows = false
-	lt2.position = Vector2(395.0, 138.0)
-	add_child(lt2)
-
-	moving_plat = Node2D.new()
-	moving_plat.name = "MovingPlatform"
-	moving_plat.position = _plat_base
-	add_child(moving_plat)
+func _bind_stage() -> void:
+	pixel_viewport = get_node_or_null("LabPixelViewport") as PFPixelViewport
+	moving_plat = get_node_or_null("MovingPlatform") as Node2D
+	if moving_plat != null:
+		_plat_base = moving_plat.position
 
 
-func _build_characters() -> void:
-	# 1. Главный персонаж — стартует в HYBRID_PARTS (а НЕ в скрывающем IK FULL_FRAME_OVERRIDE!)
-	hero = HeroController.new()
-	hero.name = "HybridHero"
-	hero.use_art_sprites = false
-	hero.z_index = 10
-	add_child(hero)
-	hero.configure_room(Callable(self, "sample_lab_surface"), 18.0, 458.0, 74.0, false)
-	hero.anim_controller.debug_draw_enabled = true
+func _bind_characters() -> void:
+	hero = get_node_or_null("HybridHero") as HeroController
+	if hero != null:
+		hero.configure_room(Callable(self, "sample_lab_surface"), 18.0, 458.0, 74.0, false)
+		if hero.anim_controller != null:
+			hero.anim_controller.debug_draw_enabled = true
 
-	# 2. Двойник-призрак СТАРОЙ синусоидальной системы (для сравнения Old vs New!)
-	old_twin_root = Node2D.new()
-	old_twin_root.name = "OldSineTwin"
-	old_twin_root.visible = false
-	old_twin_root.z_index = 8
-	add_child(old_twin_root)
+	old_twin_root = get_node_or_null("OldSineTwin") as Node2D
+	if old_twin_root != null:
+		old_twin_sk = old_twin_root.get_node_or_null("OldSk") as PFPixelSkeleton2D
+		old_twin_skin = old_twin_root.get_node_or_null("OldSkin") as PFPixelSkin2D
+		if old_twin_skin != null:
+			old_twin_skin.set_ghost(0.75, Color(1.0, 0.42, 0.42, 0.65))
 
-	old_twin_sk = PFPixelSkeleton2D.new()
-	old_twin_sk.name = "OldSk"
-	old_twin_sk.profile = PFRigProfile.builtin("bell_tuner")
-	old_twin_sk.pelvis_adaptation_enabled = false
-	old_twin_sk.preview_idle_in_editor = false
-	old_twin_root.add_child(old_twin_sk)
+	fast_spider = get_node_or_null("LabTripodSpider") as PFMultiLegCreature2D
+	if fast_spider != null:
+		fast_spider.set_ground_sampler(Callable(self, "sample_lab_surface"))
 
-	old_twin_skin = PFPixelSkin2D.new()
-	old_twin_skin.name = "OldSkin"
-	old_twin_skin.profile_preset = "bell_tuner"
-	old_twin_root.add_child(old_twin_skin)
-	old_twin_skin.skeleton_path = old_twin_skin.get_path_to(old_twin_sk)
-	old_twin_skin.set_ghost(0.75, Color(1.0, 0.42, 0.42, 0.65))
+	slow_centipede = get_node_or_null("LabWaveCentipede") as PFMultiLegCreature2D
+	if slow_centipede != null:
+		slow_centipede.set_ground_sampler(Callable(self, "sample_lab_surface"))
 
-	# 3. Два процедурных существа разных стилей (быстрый Tripod паук + медленный Wave многоножка!)
-	fast_spider = PFMultiLegCreature2D.new()
-	fast_spider.name = "LabTripodSpider"
-	fast_spider.preset_name = "spider_crawler"
-	fast_spider.gait_type = PFMultiLegCreature2D.GaitType.TRIPOD
-	fast_spider.leg_pairs = 3
-	fast_spider.upper_length = 9.0
-	fast_spider.lower_length = 11.0
-	fast_spider.leg_spread_px = 14.0
-	fast_spider.step_duration = 0.10
-	fast_spider.ground_y_offset = 10.0
-	fast_spider.body_color = Color("#3a322d")
-	fast_spider.limb_color = Color("#a8895e")
-	fast_spider.eye_color = Color("#7ff0e6")
-	fast_spider.debug_draw_ik = true
-	fast_spider.position = Vector2(246.0, 200.0)
-	fast_spider.z_index = 9
-	add_child(fast_spider)
-	fast_spider.set_ground_sampler(Callable(self, "sample_lab_surface"))
-
-	slow_centipede = PFMultiLegCreature2D.new()
-	slow_centipede.name = "LabWaveCentipede"
-	slow_centipede.preset_name = "centipede_stalker"
-	slow_centipede.gait_type = PFMultiLegCreature2D.GaitType.WAVE
-	slow_centipede.leg_pairs = 5
-	slow_centipede.upper_length = 7.0
-	slow_centipede.lower_length = 8.0
-	slow_centipede.leg_spread_px = 16.0
-	slow_centipede.step_duration = 0.22
-	slow_centipede.ground_y_offset = 8.0
-	slow_centipede.body_color = Color("#2e2736")
-	slow_centipede.limb_color = Color("#827494")
-	slow_centipede.eye_color = Color("#ffba5c")
-	slow_centipede.debug_draw_ik = true
-	slow_centipede.position = Vector2(154.0, 210.0)
-	slow_centipede.z_index = 9
-	add_child(slow_centipede)
-	slow_centipede.set_ground_sampler(Callable(self, "sample_lab_surface"))
-
-	# 4. Эталон №3 — Художественный бархатный занавес (Fixed Timestep + спутный поток от героя!)
-	lab_curtain = PFClothCurtain2D.new()
-	lab_curtain.name = "LabVelvetCurtain"
-	lab_curtain.position = Vector2(94.0, 168.0)
-	lab_curtain.z_index = 12
-	add_child(lab_curtain)
-	lab_curtain.interactor_paths = [lab_curtain.get_path_to(hero)]
+	lab_curtain = get_node_or_null("LabVelvetCurtain") as PFClothCurtain2D
+	if lab_curtain != null and hero != null and lab_curtain.interactor_paths.is_empty():
+		lab_curtain.interactor_paths = [lab_curtain.get_path_to(hero)]
 
 
-func _build_hud() -> void:
-	_hud_layer = CanvasLayer.new()
-	_hud_layer.name = "LabHud"
-	_hud_layer.layer = 30
-	add_child(_hud_layer)
-
-	var top := VBoxContainer.new()
-	top.position = Vector2(6.0, 4.0)
-	top.add_theme_constant_override("separation", 2)
-	_hud_layer.add_child(top)
-
-	var row1 := HBoxContainer.new()
-	row1.add_theme_constant_override("separation", 3)
-	top.add_child(row1)
-
-	_add_btn(row1, "Preset[1]", _cycle_preset)
-	_add_btn(row1, "View[2]", _cycle_view)
-	_add_btn(row1, "Slow[3]", _cycle_slowmo)
-	_add_btn(row1, "Style[4]", _cycle_style)
-	_add_btn(row1, "FPS[5]", _cycle_fps)
-	_add_btn(row1, "Spd[6]", _cycle_speed)
-	_add_btn(row1, "Old/New[7]", _toggle_old_compare)
-	_add_btn(row1, "Dbg[8]", _toggle_debug)
-	_add_btn(row1, "Onion[9]", _toggle_onion)
-	_add_btn(row1, "Pause[Spc]", _toggle_pause)
-	_add_btn(row1, "+1f[.]", _step_once)
-	_add_btn(row1, "IK/Pelv[0]", _cycle_components)
-	_add_btn(row1, "Game[Esc]", func() -> void: get_tree().change_scene_to_file("res://game/scenes/main.tscn"))
-
-	_status_label = Label.new()
-	_status_label.add_theme_font_size_override("font_size", 8)
-	_status_label.add_theme_color_override("font_color", Color("#cde9f7"))
-	top.add_child(_status_label)
+func _bind_hud() -> void:
+	_hud_layer = get_node_or_null("LabHud") as CanvasLayer
+	_status_label = get_node_or_null("LabHud/TopVBox/StatusLabel") as Label
+	var row1: Node = get_node_or_null("LabHud/TopVBox/ControlsRow")
+	if row1 != null:
+		var btn_map: Dictionary = {
+			"BtnPreset": _cycle_preset,
+			"BtnView": _cycle_view,
+			"BtnSlow": _cycle_slowmo,
+			"BtnStyle": _cycle_style,
+			"BtnFps": _cycle_fps,
+			"BtnSpd": _cycle_speed,
+			"BtnOldNew": _toggle_old_compare,
+			"BtnDbg": _toggle_debug,
+			"BtnOnion": _toggle_onion,
+			"BtnPause": _toggle_pause,
+			"BtnStep": _step_once,
+			"BtnComp": _cycle_components,
+			"BtnGame": func() -> void: get_tree().change_scene_to_file("res://game/scenes/main.tscn"),
+		}
+		for bname in btn_map.keys():
+			var b: BaseButton = row1.get_node_or_null(String(bname)) as BaseButton
+			if b != null:
+				var cb: Callable = btn_map[bname] as Callable
+				if not b.pressed.is_connected(cb):
+					b.pressed.connect(cb)
 	_refresh_status()
 
 
-func _add_btn(parent: HBoxContainer, txt: String, cb: Callable) -> void:
-	var b := Button.new()
-	b.text = txt
-	b.focus_mode = Control.FOCUS_NONE
-	b.add_theme_font_size_override("font_size", 7)
-	b.pressed.connect(cb)
-	parent.add_child(b)
+func _instantiate_hero() -> HeroController:
+	var ps: PackedScene = hero_scene if hero_scene != null else (load("res://game/scenes/actors/hero.tscn") as PackedScene)
+	return ps.instantiate() as HeroController if ps != null else HeroController.new()
+
+
+func _instantiate_watchman() -> WatchmanEnemy:
+	var ps: PackedScene = watchman_scene if watchman_scene != null else (load("res://game/scenes/actors/watchman.tscn") as PackedScene)
+	return ps.instantiate() as WatchmanEnemy if ps != null else WatchmanEnemy.new()
 
 
 func _apply_lab_preset(p: LabPreset) -> void:
@@ -1024,7 +939,7 @@ func _run_lab_qa() -> void:
 	hero.on_floor = true
 	hero.anim_controller.auto_locomotion_enabled = true
 
-	var wm := WatchmanEnemy.new()
+	var wm: WatchmanEnemy = _instantiate_watchman()
 	wm.name = "LabWatchman"
 	wm.use_art_sprites = false
 	wm.z_index = 10
@@ -2574,7 +2489,7 @@ func _run_lab_qa() -> void:
 
 	var swarm: Array[HeroController] = []
 	for s_i in 10:
-		var hc := HeroController.new()
+		var hc: HeroController = _instantiate_hero()
 		hc.use_art_sprites = false
 		add_child(hc)
 		hc.configure_room(Callable(self, "sample_lab_surface"), 18.0, 458.0, 30.0 + float(s_i) * 20.0, false)

@@ -28,7 +28,7 @@ var _mist: Array[Dictionary] = []
 
 func _ready() -> void:
 	PFGrid.apply_nearest(self)
-	if preset_name != "custom":
+	if preset_name != "custom" and owner == null and scene_file_path == "":
 		PFWaterPreset.builtin(preset_name).apply_to(self)
 	_bind_water_body()
 

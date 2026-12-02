@@ -76,7 +76,7 @@ var _prev_actor_pos: Dictionary = {}
 
 func _ready() -> void:
 	PFGrid.apply_nearest(self)
-	if preset_name != "custom":
+	if preset_name != "custom" and owner == null and scene_file_path == "":
 		PFFluidPreset.builtin(preset_name).apply_to(self)
 	_allocate_grid()
 	_resolve_interactors()

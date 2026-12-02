@@ -30,6 +30,28 @@
 
 ---
 
+## Scene-First архитектура демо-проекта (работа через редактор Godot 4)
+
+Демонстрационный проект собран как **полноценный сценовый проект Godot 4** — каждый персонаж, интерактивный проп, комната, интерфейс и лаборатория оформлены как самостоятельные редактируемые `.tscn`-сцены и `.tres`-ресурсы, готовые к визуальной настройке и интеграции геймплейных систем (GAS, Combat, Interaction):
+
+- **Главные сцены (`game/scenes/`):**
+  - `main.tscn` — корневая сцена шоукейса (`PFPixelViewport`, `ShowcaseAudio`, `RoomHolder`, вложенный инстанс `Hero`, `ShowcaseCamera`, `JuiceManager`, `PostProcess`, `HudLayer` с `@tool`-узлом `HudCanvas`, студийной панелью `StudioBar` и 10 кнопками `PFAnimatedButton`, `@export room_scenes`).
+  - `hybrid_animation_lab.tscn` — сцена полигона анимаций (`LabPixelViewport`, `LabEnv`, `LabKeyLight`, `LabRimLight`, `MovingPlatform`, вложенный `HybridHero`, `OldSineTwin`, `LabTripodSpider`, `LabWaveCentipede`, `LabVelvetCurtain`, `LabHud`).
+- **Сцены акторов и пропов (`game/scenes/actors/`, `game/scenes/props/`):**
+  - `actors/hero.tscn` — Мира со всеми 13 дочерними узлами Pixel Forge (`HeroShadow`, `HeroSkeleton`, `HeroSkin`, `HeroAnimator`, `HeroFootIK`, `HeroHeadLook`, `HeroProcedural`, `HeroAnimController`, VFX/Trails/Footprints), связанными через `NodePath` и общий ресурс `mira_rig_profile.tres`.
+  - `actors/watchman.tscn` — Дозорный со всеми 11 узлами (`WatchmanSkeleton`, `WatchmanSkin`, `WatchmanAnimController`, `WatchmanDissolve`, `WatchmanBanishTimeline`, `WatchmanWeaponTrail`) и ресурсом `watchman_rig_profile.tres`.
+  - `props/pier_bell.tscn` и `props/great_bell.tscn` — интерактивные колокола (`BellStand`, `BellPivot/BellSprite`, `BellLight`, `BellShockwave`, `BellResonanceVfx`, `BellVfxTimeline`).
+- **Сцены комнат (`game/scenes/rooms/`):**
+  - `rooms/room_pier.tscn` (`RoomPier`) — причал с `TileMapLayer`, `PFParallaxRig2D`, `PFSmartTileDecorator`, вложенным `PierBell`, воротами, вымпелами, цепью, камышом, водой, отражениями, погодой, мировыми часами, разрушаемыми ящиками и маркерами спавна.
+  - `rooms/room_bridge.tscn` (`RoomBridge`) — служебный мостик с каналом, цепью крана, знаменем и вложенным инстансом `BridgeWatchman` (`watchman.tscn`).
+  - `rooms/room_workshop.tscn` (`RoomBellHall`) — мастерская с вложенным `GreatEighthBell` (`great_bell.tscn`), бархатным занавесом `PFClothCurtain2D`, часовым пауком `PFMultiLegCreature2D`, флюидом `PFGridFluid2D`, зоной камеры `PFCameraZone2D` и окклюзией звука `PFOccludedAudio2D`.
+- **Общие ресурсы (`game/resources/`):**
+  - `profiles/` — `mira_rig_profile.tres`, `watchman_rig_profile.tres` (`PFRigProfile` со всеми привязанными `PFSkinPartConfig` и Angle Atlas).
+  - `tilesets/` — `c1_pier_tileset.tres`, `c1_bridge_tileset.tres`, `c1_workshop_tileset.tres` (`TileSet` для нативных `TileMapLayer`).
+  - `sprite_frames/` — 13 общих `SpriteFrames` `.tres` ресурсов для анимированных пропов и NPC.
+
+---
+
 ## Управление и запуск QA
 
 - **В игре (`game/scenes/main.tscn`)**: `A/D` бег (`Alt` — ходьба, `S` — присед), `Space` прыжок, `J` удар, `Shift` рывок, `E` взаимодействие, `F1` студийная панель, `F6` FK/IK + Visual Sockets диагностика, **`F7` открыть Animation Quality Lab**.

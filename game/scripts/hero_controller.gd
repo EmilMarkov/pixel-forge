@@ -58,15 +58,18 @@ const MIRA_EVENT_MAP := {
 	"dash": "dash_burst",
 }
 
+@export_group("Character Settings")
+@export var use_art_sprites: bool = true
+@export var max_hp: int = 3
+@export var facing_left: bool = false
+@export var bounds_min_x: float = 22.0
+@export var bounds_max_x: float = 696.0
+@export var art_manifest_path: String = MIRA_MANIFEST_PATH
+
 var velocity: Vector2 = Vector2.ZERO
-var facing_left: bool = false
 var on_floor: bool = true
 var crouching: bool = false
-var max_hp: int = 3
 var hp: int = 3
-var bounds_min_x: float = 22.0
-var bounds_max_x: float = 696.0
-var use_art_sprites: bool = true
 var art_clips_attached: int = 0
 
 # AI/QA override controls
@@ -111,11 +114,71 @@ var _step_alt_near: bool = true
 
 func _ready() -> void:
 	PFGrid.apply_nearest(self)
-	_build_rig()
+	hp = max_hp
+	if has_node("HeroSkeleton"):
+		_bind_scene_rig()
+	else:
+		_build_rig_fallback()
+	_wire_runtime_rig()
 	set_use_art_sprites(use_art_sprites)
 
 
-func _build_rig() -> void:
+func _bind_scene_rig() -> void:
+	drop_shadow = get_node_or_null("HeroShadow") as PFDropShadow2D
+	skeleton = get_node_or_null("HeroSkeleton") as PFPixelSkeleton2D
+	skin = get_node_or_null("HeroSkin") as PFPixelSkin2D
+	animator = get_node_or_null("HeroAnimator") as PFLayeredAnimator2D
+	foot_stepper = get_node_or_null("HeroFootIK") as PFFootStepper2D
+	head_look = get_node_or_null("HeroHeadLook") as PFHeadLook2D
+	proc_rig = get_node_or_null("HeroProcedural") as PFProceduralRig2D
+	anim_controller = get_node_or_null("HeroAnimController") as PFAnimationController2D
+	dust_vfx = get_node_or_null("HeroDustVfx") as PFVfxEmitter2D
+	impact_vfx = get_node_or_null("HeroStrikeFlashVfx") as PFVfxEmitter2D
+	dash_afterimage = get_node_or_null("HeroDashAfterimage") as PFAfterimageEmitter2D
+	weapon_trail = get_node_or_null("HeroWeaponTrail") as PFMotionTrail2D
+	footprint_emitter = get_node_or_null("HeroFootprints") as PFFootprintEmitter2D
+	if skeleton != null:
+		skeleton.preview_idle_in_editor = false
+	if skin != null and skin.profile != null and skin.profile.part_configs.is_empty():
+		HYBRID_ASSETS.apply_mira_hybrid_parts(skin)
+
+
+func _wire_runtime_rig() -> void:
+	if anim_controller != null:
+		anim_controller.rebind_components(animator, skeleton, skin, foot_stepper, head_look, proc_rig)
+		anim_controller.setup_standard_library("agile_tuner")
+		if not anim_controller.step_confirmed.is_connected(_on_step_confirmed):
+			anim_controller.step_confirmed.connect(_on_step_confirmed)
+		if not anim_controller.clip_finished.is_connected(_on_controller_clip_finished):
+			anim_controller.clip_finished.connect(_on_controller_clip_finished)
+		if not anim_controller.clip_interrupted.is_connected(_on_controller_clip_interrupted):
+			anim_controller.clip_interrupted.connect(_on_controller_clip_interrupted)
+		if not anim_controller.animation_event.is_connected(_on_controller_anim_event):
+			anim_controller.animation_event.connect(_on_controller_anim_event)
+
+	if animator != null and skeleton != null:
+		art_clips_attached = PFSpriteSheetAdapter.attach_manifest_to_animator(
+			animator,
+			art_manifest_path,
+			MIRA_ART_MAP,
+			skeleton.profile,
+			MIRA_EVENT_MAP
+		)
+		animator.play_pose("idle", "base", 0.0, false, "ease_out", true)
+
+	if dash_afterimage != null and skin != null:
+		dash_afterimage.bind_target(skin)
+
+	if weapon_trail != null and skeleton != null and anim_controller != null:
+		# Визуальный шлейф камертона привязан СТРОГО к Rendered Pose (Visual Sockets), а хитбокс — к Logical Pose!
+		weapon_trail.bind_skeleton_joint(skeleton, "item_tip")
+		weapon_trail.bind_position_provider(
+			anim_controller.get_visual_socket_world.bind("item_tip"),
+			anim_controller.get_visual_joint_world.bind("shoulder_n")
+		)
+
+
+func _build_rig_fallback() -> void:
 	# 1. Контактная тень под ступнями
 	drop_shadow = PFDropShadow2D.new()
 	drop_shadow.name = "HeroShadow"
@@ -201,23 +264,6 @@ func _build_rig() -> void:
 	anim_controller.walk_speed_threshold = 8.0
 	anim_controller.run_speed_threshold = 56.0
 	add_child(anim_controller)
-	anim_controller.rebind_components(animator, skeleton, skin, foot_stepper, head_look, proc_rig)
-	anim_controller.setup_standard_library("agile_tuner")
-	anim_controller.step_confirmed.connect(_on_step_confirmed)
-	anim_controller.clip_finished.connect(_on_controller_clip_finished)
-	anim_controller.clip_interrupted.connect(_on_controller_clip_interrupted)
-	anim_controller.animation_event.connect(_on_controller_anim_event)
-
-	# Привязываем оригинальные художественные спрайты Миры ПРЯМО внутрь единых PFPixelPoseClip!
-	art_clips_attached = PFSpriteSheetAdapter.attach_manifest_to_animator(
-		animator,
-		MIRA_MANIFEST_PATH,
-		MIRA_ART_MAP,
-		skeleton.profile,
-		MIRA_EVENT_MAP
-	)
-	# Перезапускаем стартовый клип idle уже с прикреплёнными sprite_frames!
-	animator.play_pose("idle", "base", 0.0, false, "ease_out", true)
 
 	# 9. 3.1 Pixel VFX Studio — пыль шагов/рывков и вспышка контакта камертона
 	dust_vfx = PFVfxEmitter2D.new()
@@ -245,7 +291,6 @@ func _build_rig() -> void:
 	dash_afterimage.emitting = false
 	dash_afterimage.z_index = -1
 	add_child(dash_afterimage)
-	dash_afterimage.bind_target(skin)
 
 	weapon_trail = PFMotionTrail2D.new()
 	weapon_trail.name = "HeroWeaponTrail"
@@ -259,12 +304,6 @@ func _build_rig() -> void:
 	weapon_trail.crescent_taper = true
 	weapon_trail.z_index = 2
 	add_child(weapon_trail)
-	# Визуальный шлейф камертона привязан СТРОГО к Rendered Pose (Visual Sockets), а хитбокс — к Logical Pose!
-	weapon_trail.bind_skeleton_joint(skeleton, "item_tip")
-	weapon_trail.bind_position_provider(
-		anim_controller.get_visual_socket_world.bind("item_tip"),
-		anim_controller.get_visual_joint_world.bind("shoulder_n")
-	)
 
 	# 11. Dynamic Decals — отпечатки шагов и трещины приземления (по подтверждённым контактам!)
 	footprint_emitter = PFFootprintEmitter2D.new()

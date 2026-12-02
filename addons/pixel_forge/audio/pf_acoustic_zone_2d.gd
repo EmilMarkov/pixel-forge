@@ -71,7 +71,7 @@ static func find_zone_at(tree: SceneTree, world_pos: Vector2) -> PFAcousticZone2
 func _ready() -> void:
 	if not is_in_group(&"pf_acoustic_zones"):
 		add_to_group(&"pf_acoustic_zones")
-	if preset_name != "custom":
+	if preset_name != "custom" and owner == null and scene_file_path == "":
 		PFAudioPreset.builtin(preset_name).apply_to(self)
 	if not Engine.is_editor_hint():
 		ensure_spatial_bus()

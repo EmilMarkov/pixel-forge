@@ -46,7 +46,7 @@ func _ready() -> void:
 	PFGrid.apply_nearest(self)
 	if not is_in_group(&"pf_decal_managers"):
 		add_to_group(&"pf_decal_managers")
-	if preset_name != "custom":
+	if preset_name != "custom" and owner == null and scene_file_path == "":
 		PFDecalPreset.builtin(preset_name).apply_to(self)
 
 

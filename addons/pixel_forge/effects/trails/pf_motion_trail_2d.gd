@@ -57,7 +57,7 @@ func _ready() -> void:
 		var m := CanvasItemMaterial.new()
 		m.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
 		material = m
-	if preset_name != "custom":
+	if preset_name != "custom" and owner == null and scene_file_path == "":
 		PFTrailPreset.builtin(preset_name).apply_to(self)
 	_bind_targets()
 

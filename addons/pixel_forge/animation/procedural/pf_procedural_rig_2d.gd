@@ -90,7 +90,7 @@ var _applying: bool = false
 
 func _ready() -> void:
 	rebind_target()
-	if preset_name != "custom" and preset == null:
+	if preset_name != "custom" and preset == null and owner == null and scene_file_path == "":
 		_applying = true
 		PFProceduralPreset.builtin(preset_name).apply_to(self)
 		_applying = false

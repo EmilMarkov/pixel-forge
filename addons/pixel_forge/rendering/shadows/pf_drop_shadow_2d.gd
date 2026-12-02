@@ -84,7 +84,7 @@ func _ready() -> void:
 	var unshaded := CanvasItemMaterial.new()
 	unshaded.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
 	material = unshaded
-	if preset_name != "custom" and not _preset_applied:
+	if preset_name != "custom" and not _preset_applied and owner == null and scene_file_path == "":
 		_applying_preset = true
 		_preset_applied = true
 		PFShadowPreset.builtin(preset_name).apply_to(self)

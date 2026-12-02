@@ -8,9 +8,11 @@ extends Node2D
 
 signal bell_rung(bell_id: String, world_pos: Vector2)
 
-var bell_id: String = "pier_bell"
-var hit_radius: float = 34.0
-var is_great_bell: bool = false
+@export var bell_id: String = "pier_bell"
+@export var hit_radius: float = 36.0
+@export var is_great_bell: bool = false
+@export_range(0.05, 2.0, 0.02) var base_light_energy: float = 0.40
+
 var rung_once: bool = false
 var ring_count: int = 0
 
@@ -26,7 +28,23 @@ var _light: PFLight2D = null
 var _angle: float = 0.0
 var _ang_vel: float = 0.0
 var _glow_boost: float = 0.0
-var _base_energy: float = 0.48
+
+
+func _ready() -> void:
+	PFGrid.apply_nearest(self)
+	_bind_scene_nodes()
+
+
+func _bind_scene_nodes() -> void:
+	_stand_sprite = get_node_or_null("BellStand") as PFMaterialSprite2D
+	_pivot = get_node_or_null("BellPivot") as Node2D
+	_sprite = get_node_or_null("BellPivot/BellSprite") as PFMaterialSprite2D
+	_light = get_node_or_null("BellLight") as PFLight2D
+	shockwave = get_node_or_null("BellShockwave") as PFShockwave2D
+	sparks_vfx = get_node_or_null("BellResonanceVfx") as PFVfxEmitter2D
+	vfx_timeline = get_node_or_null("BellVfxTimeline") as PFVfxTimeline
+	if _light != null and base_light_energy <= 0.0:
+		base_light_energy = _light.energy
 
 
 ## Разделяет оригинальный bell_stand.png (44×52) на неподвижную деревянную стойку и качающийся латунный колокол!
@@ -97,8 +115,8 @@ func setup(id: String, tex: Texture2D, pivot_y_offset: float, great: bool = fals
 	_light.name = "BellLight"
 	_light.preset_name = "biolum_jade" if great else "cathedral_candle"
 	_light.light_color = Color("#6be0d4") if great else Color("#f5be6a")
-	_base_energy = 0.48 if great else 0.40
-	_light.energy = _base_energy
+	base_light_energy = 0.48 if great else 0.40
+	_light.energy = base_light_energy
 	_light.radius_px = 112 if great else 82
 	_light.falloff_steps = 8
 	_light.dither_falloff = true
@@ -187,6 +205,6 @@ func _process(delta: float) -> void:
 	# Затухание импульса свечения (без выжигания бронзы в белый пересвет!)
 	_glow_boost = maxf(0.0, _glow_boost - dt * 1.15)
 	if _light != null:
-		_light.energy = _base_energy + _glow_boost * (0.58 if is_great_bell else 0.48)
+		_light.energy = base_light_energy + _glow_boost * (0.58 if is_great_bell else 0.48)
 	if _sprite != null:
 		_sprite.emission_energy = (0.42 if is_great_bell else 0.32) + _glow_boost * 0.45

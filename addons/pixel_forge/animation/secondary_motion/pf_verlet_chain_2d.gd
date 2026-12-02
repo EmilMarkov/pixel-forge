@@ -81,7 +81,7 @@ const _MAX_STEP_PX: float = 12.0
 
 func _ready() -> void:
 	PFGrid.apply_nearest(self)
-	if preset_name != "custom" and not _preset_applied:
+	if preset_name != "custom" and not _preset_applied and owner == null and scene_file_path == "":
 		_applying_preset = true
 		_preset_applied = true
 		PFSecondaryPreset.builtin(preset_name).apply_to(self)

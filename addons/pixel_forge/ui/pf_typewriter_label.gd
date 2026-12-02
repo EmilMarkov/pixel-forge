@@ -53,7 +53,7 @@ var _fade_alpha: float = 1.0
 func _ready() -> void:
 	PFGrid.apply_nearest(self)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
-	if preset_name != "custom":
+	if preset_name != "custom" and owner == null and scene_file_path == "":
 		PFUiPreset.builtin(preset_name).apply_to(self)
 	if Engine.is_editor_hint():
 		_visible_chars = full_text.length()

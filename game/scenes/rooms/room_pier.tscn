@@ -1,0 +1,977 @@
+[gd_scene format=4]
+
+[ext_resource type="Script" path="res://game/scripts/room_pier.gd" id="1_kkg1r"]
+[ext_resource type="Script" path="res://addons/pixel_forge/rendering/lighting/pf_light_environment.gd" id="2_4dter"]
+[ext_resource type="Script" path="res://addons/pixel_forge/camera/pf_parallax_rig_2d.gd" id="3_vi7wp"]
+[ext_resource type="Script" path="res://addons/pixel_forge/camera/pf_parallax_layer_2d.gd" id="4_t60bj"]
+[ext_resource type="Texture2D" path="res://game/assets/orig/art/backgrounds/c1_pier.png" id="5_mr6dr"]
+[ext_resource type="SpriteFrames" path="res://game/resources/sprite_frames/tower_light.tres" id="6_s6l3y"]
+[ext_resource type="Script" path="res://addons/pixel_forge/rendering/lighting/pf_light_2d.gd" id="7_llc7u"]
+[ext_resource type="SpriteFrames" path="res://game/resources/sprite_frames/lighthouse_beam.tres" id="8_k6nmm"]
+[ext_resource type="SpriteFrames" path="res://game/resources/sprite_frames/lantern_reflection.tres" id="9_nh1b0"]
+[ext_resource type="Texture2D" path="res://game/assets/orig/art/backgrounds/clouds_c1.png" id="10_ij3r8"]
+[ext_resource type="Texture2D" path="res://game/assets/orig/art/backgrounds/mid_c1_pier.png" id="11_esv61"]
+[ext_resource type="SpriteFrames" path="res://game/resources/sprite_frames/lamp_gas.tres" id="12_64jrx"]
+[ext_resource type="SpriteFrames" path="res://game/resources/sprite_frames/lamplighter.tres" id="13_60ue2"]
+[ext_resource type="Script" path="res://addons/pixel_forge/rendering/materials/pf_material_sprite_2d.gd" id="14_045ag"]
+[ext_resource type="Texture2D" path="res://game/assets/orig/art/props/bollard.png" id="15_m5yb1"]
+[ext_resource type="Texture2D" path="res://game/assets/orig/art/props/crate_big.png" id="16_pv83k"]
+[ext_resource type="Texture2D" path="res://game/assets/orig/art/props/boat.png" id="17_0w46y"]
+[ext_resource type="Texture2D" path="res://game/assets/orig/art/props/crate.png" id="18_pthfb"]
+[ext_resource type="Texture2D" path="res://game/assets/orig/art/props/fish_crates.png" id="19_2b3go"]
+[ext_resource type="Texture2D" path="res://game/assets/orig/art/props/barrel_stack.png" id="20_ajv0f"]
+[ext_resource type="Texture2D" path="res://game/assets/orig/art/props/rope_coil.png" id="21_8ttvj"]
+[ext_resource type="Texture2D" path="res://game/assets/orig/art/props/anchor.png" id="22_niu6g"]
+[ext_resource type="Texture2D" path="res://game/assets/orig/art/props/oars.png" id="23_0g5w8"]
+[ext_resource type="Texture2D" path="res://game/assets/orig/art/props/net_pile.png" id="24_173f1"]
+[ext_resource type="Texture2D" path="res://game/assets/orig/art/props/sack_pile.png" id="25_hi117"]
+[ext_resource type="Texture2D" path="res://game/assets/orig/art/props/life_ring.png" id="26_motnc"]
+[ext_resource type="SpriteFrames" path="res://game/resources/sprite_frames/gull.tres" id="27_wxlq0"]
+[ext_resource type="Texture2D" path="res://game/assets/orig/art/props/buoy.png" id="28_1327k"]
+[ext_resource type="TileSet" path="res://game/resources/tilesets/c1_pier_tileset.tres" id="29_yv2vj"]
+[ext_resource type="SpriteFrames" path="res://game/resources/sprite_frames/puddle.tres" id="30_l3165"]
+[ext_resource type="SpriteFrames" path="res://game/resources/sprite_frames/bronze_platform.tres" id="31_v5wjr"]
+[ext_resource type="Texture2D" path="res://game/assets/orig/art/props/fg_c1_rigging.png" id="32_rdlxg"]
+[ext_resource type="Texture2D" path="res://game/assets/orig/art/props/fg_c1_post.png" id="33_035xj"]
+[ext_resource type="Texture2D" path="res://game/assets/orig/art/props/fg_c1_wires.png" id="34_j4gjc"]
+[ext_resource type="Script" path="res://addons/pixel_forge/effects/particles/pf_destructible_2d.gd" id="35_sn7yp"]
+[ext_resource type="Texture2D" path="res://game/assets/orig/anim/props/breakable_crate_idle.png" id="36_m2h0m"]
+[ext_resource type="Script" path="res://addons/pixel_forge/tools/pf_sprite_mask_tool.gd" id="37_23mhy"]
+[ext_resource type="PackedScene" path="res://game/scenes/props/pier_bell.tscn" id="38_r4lwu"]
+[ext_resource type="Script" path="res://game/scripts/bell_mechanism.gd" id="39_ts8sy"]
+[ext_resource type="SpriteFrames" path="res://game/resources/sprite_frames/gate.tres" id="40_ljghk"]
+[ext_resource type="Script" path="res://addons/pixel_forge/animation/cloth/pf_cloth_banner_2d.gd" id="41_buss1"]
+[ext_resource type="Script" path="res://addons/pixel_forge/animation/secondary_motion/pf_verlet_chain_2d.gd" id="42_7it0n"]
+[ext_resource type="Script" path="res://addons/pixel_forge/environment/tilemap/pf_smart_tile_decorator.gd" id="43_fb1g0"]
+[ext_resource type="Script" path="res://addons/pixel_forge/effects/distortion/pf_decal_manager_2d.gd" id="44_b6ky4"]
+[ext_resource type="Script" path="res://addons/pixel_forge/environment/foliage/pf_wind_sway_tree_2d.gd" id="45_gcxyr"]
+[ext_resource type="Script" path="res://addons/pixel_forge/environment/foliage/pf_foliage_field_2d.gd" id="46_tk61c"]
+[ext_resource type="Script" path="res://addons/pixel_forge/rendering/reflections/pf_reflection_surface_2d.gd" id="47_4w6y0"]
+[ext_resource type="Script" path="res://addons/pixel_forge/environment/water/pf_water_body_2d.gd" id="48_210gg"]
+[ext_resource type="Script" path="res://addons/pixel_forge/environment/water/pf_waterfall_2d.gd" id="49_ujdb4"]
+[ext_resource type="Script" path="res://addons/pixel_forge/environment/atmosphere/pf_volumetric_fog_2d.gd" id="50_gkyls"]
+[ext_resource type="Script" path="res://addons/pixel_forge/environment/atmosphere/pf_atmosphere_2d.gd" id="51_vh8yo"]
+[ext_resource type="Script" path="res://addons/pixel_forge/environment/weather/pf_weather_controller_2d.gd" id="52_2pcnw"]
+[ext_resource type="Script" path="res://addons/pixel_forge/environment/atmosphere/pf_world_clock_2d.gd" id="53_yy42p"]
+[ext_resource type="Script" path="res://addons/pixel_forge/audio/pf_acoustic_zone_2d.gd" id="54_t74hm"]
+[ext_resource type="Script" path="res://addons/pixel_forge/audio/pf_occluded_audio_2d.gd" id="55_jiqq1"]
+
+[node name="RoomPier" type="Node2D" unique_id=1436199277]
+texture_filter = 1
+script = ExtResource("1_kkg1r")
+
+[node name="RoomLightEnv" type="Node2D" parent="." unique_id=1586819323]
+script = ExtResource("2_4dter")
+mood = "custom"
+ambient_color = Color(0.6039216, 0.65882355, 0.7607843, 1)
+bounce_light_mult = 0.85
+
+[node name="RoomParallaxRig" type="Node2D" parent="." unique_id=103540472]
+z_index = -20
+script = ExtResource("3_vi7wp")
+preset_name = "custom"
+aerial_haze_strength = 0.0
+
+[node name="BgLayer" type="Node2D" parent="RoomParallaxRig" unique_id=1422668888]
+script = ExtResource("4_t60bj")
+depth_factor = 0.6
+vertical_factor = 1.0
+aerial_override = 0.0
+
+[node name="BgImage" type="Sprite2D" parent="RoomParallaxRig/BgLayer" unique_id=109360084]
+texture_filter = 1
+texture = ExtResource("5_mr6dr")
+centered = false
+
+[node name="TowerLight" type="AnimatedSprite2D" parent="RoomParallaxRig/BgLayer" unique_id=1977658352]
+modulate = Color(1.4722078, 1.3728571, 1.2263918, 1)
+z_index = 1
+texture_filter = 1
+position = Vector2(640, 100)
+sprite_frames = ExtResource("6_s6l3y")
+animation = &"on"
+autoplay = "on"
+centered = false
+offset = Vector2(-4, -8)
+
+[node name="LanternLight" type="Node2D" parent="RoomParallaxRig/BgLayer" unique_id=194297593]
+position = Vector2(640, 96)
+script = ExtResource("7_llc7u")
+preset_name = "custom"
+light_color = Color(0.9411765, 0.627451, 0.3137255, 1)
+energy = 0.37632000000000004
+radius_px = 40
+cast_shadows = false
+bounce_enabled = false
+flicker_mode = "candle"
+flicker_speed = 6.5
+
+[node name="LanternLight2" type="Node2D" parent="RoomParallaxRig/BgLayer" unique_id=1846566044]
+position = Vector2(70, 102)
+script = ExtResource("7_llc7u")
+preset_name = "custom"
+light_color = Color(0.9411765, 0.7607843, 0.47843137, 1)
+energy = 0.28224000000000005
+radius_px = 50
+cast_shadows = false
+bounce_enabled = false
+flicker_mode = "candle"
+flicker_speed = 6.5
+flicker_amount = 0.09000000000000001
+
+[node name="LighthouseBeam" type="AnimatedSprite2D" parent="RoomParallaxRig/BgLayer" unique_id=223683919]
+modulate = Color(1.4722078, 1.3728571, 1.2263918, 1)
+z_index = 1
+texture_filter = 1
+position = Vector2(70, 102)
+sprite_frames = ExtResource("8_k6nmm")
+animation = &"loop"
+autoplay = "loop"
+centered = false
+offset = Vector2(-96, -24)
+
+[node name="LanternReflection" type="AnimatedSprite2D" parent="RoomParallaxRig/BgLayer" unique_id=587701688]
+modulate = Color(1.4722078, 1.3728571, 1.2263918, 1)
+z_index = 1
+texture_filter = 1
+position = Vector2(70, 175)
+sprite_frames = ExtResource("9_nh1b0")
+animation = &"loop"
+autoplay = "loop"
+centered = false
+offset = Vector2(-8, 0)
+
+[node name="LanternReflection2" type="AnimatedSprite2D" parent="RoomParallaxRig/BgLayer" unique_id=192158024]
+modulate = Color(1.4722078, 1.3728571, 1.2263918, 1)
+z_index = 1
+texture_filter = 1
+position = Vector2(170, 175)
+sprite_frames = ExtResource("9_nh1b0")
+animation = &"loop"
+autoplay = "loop"
+frame = 3
+centered = false
+offset = Vector2(-8, 0)
+
+[node name="LanternReflection3" type="AnimatedSprite2D" parent="RoomParallaxRig/BgLayer" unique_id=1186101541]
+modulate = Color(1.4722078, 1.3728571, 1.2263918, 1)
+z_index = 1
+texture_filter = 1
+position = Vector2(230, 175)
+sprite_frames = ExtResource("9_nh1b0")
+animation = &"loop"
+autoplay = "loop"
+frame = 6
+centered = false
+offset = Vector2(-8, 0)
+
+[node name="LanternReflection4" type="AnimatedSprite2D" parent="RoomParallaxRig/BgLayer" unique_id=1717592740]
+modulate = Color(1.4722078, 1.3728571, 1.2263918, 1)
+z_index = 1
+texture_filter = 1
+position = Vector2(290, 175)
+sprite_frames = ExtResource("9_nh1b0")
+animation = &"loop"
+autoplay = "loop"
+frame = 1
+centered = false
+offset = Vector2(-8, 0)
+
+[node name="LanternReflection5" type="AnimatedSprite2D" parent="RoomParallaxRig/BgLayer" unique_id=871092427]
+modulate = Color(1.4722078, 1.3728571, 1.2263918, 1)
+z_index = 1
+texture_filter = 1
+position = Vector2(720, 175)
+sprite_frames = ExtResource("9_nh1b0")
+animation = &"loop"
+autoplay = "loop"
+frame = 4
+centered = false
+offset = Vector2(-8, 0)
+
+[node name="LanternReflection6" type="AnimatedSprite2D" parent="RoomParallaxRig/BgLayer" unique_id=563486366]
+modulate = Color(1.4722078, 1.3728571, 1.2263918, 1)
+z_index = 1
+texture_filter = 1
+position = Vector2(780, 175)
+sprite_frames = ExtResource("9_nh1b0")
+animation = &"loop"
+autoplay = "loop"
+frame = 7
+centered = false
+offset = Vector2(-8, 0)
+
+[node name="LanternReflection7" type="AnimatedSprite2D" parent="RoomParallaxRig/BgLayer" unique_id=1351845621]
+modulate = Color(1.4722078, 1.3728571, 1.2263918, 1)
+z_index = 1
+texture_filter = 1
+position = Vector2(840, 175)
+sprite_frames = ExtResource("9_nh1b0")
+animation = &"loop"
+autoplay = "loop"
+frame = 2
+centered = false
+offset = Vector2(-8, 0)
+
+[node name="DriftingClouds" type="Node2D" parent="RoomParallaxRig" unique_id=2107725724]
+z_index = 1
+script = ExtResource("4_t60bj")
+depth_factor = 0.28
+vertical_factor = 1.0
+auto_scroll_px_s = Vector2(2.6, 0)
+wrap_width_px = 480.0
+base_tint = Color(0.84, 0.9, 0.98, 0.24)
+aerial_override = 0.0
+
+[node name="Cloud0" type="Sprite2D" parent="RoomParallaxRig/DriftingClouds" unique_id=1238279825]
+texture_filter = 1
+position = Vector2(-480, 0)
+texture = ExtResource("10_ij3r8")
+centered = false
+
+[node name="Cloud1" type="Sprite2D" parent="RoomParallaxRig/DriftingClouds" unique_id=720815264]
+texture_filter = 1
+texture = ExtResource("10_ij3r8")
+centered = false
+
+[node name="Cloud2" type="Sprite2D" parent="RoomParallaxRig/DriftingClouds" unique_id=86745127]
+texture_filter = 1
+position = Vector2(480, 0)
+texture = ExtResource("10_ij3r8")
+centered = false
+
+[node name="mid_c1_pier" type="Node2D" parent="RoomParallaxRig" unique_id=1211578016]
+z_index = 2
+script = ExtResource("4_t60bj")
+depth_factor = 0.8
+vertical_factor = 1.0
+aerial_override = 0.0
+
+[node name="MidImage" type="Sprite2D" parent="RoomParallaxRig/mid_c1_pier" unique_id=565926504]
+texture_filter = 1
+texture = ExtResource("11_esv61")
+centered = false
+
+[node name="DecorBack" type="Node2D" parent="." unique_id=170988543]
+z_index = 2
+
+[node name="LampGas" type="AnimatedSprite2D" parent="DecorBack" unique_id=910895215]
+modulate = Color(1.4722078, 1.3728571, 1.2263918, 1)
+z_index = -2
+z_as_relative = false
+texture_filter = 1
+position = Vector2(330, 153)
+sprite_frames = ExtResource("12_64jrx")
+animation = &"on"
+autoplay = "on"
+centered = false
+offset = Vector2(-8, -32)
+
+[node name="Lamplighter" type="AnimatedSprite2D" parent="DecorBack" unique_id=486584778]
+texture_filter = 1
+position = Vector2(328, 208)
+sprite_frames = ExtResource("13_60ue2")
+animation = &"light"
+autoplay = "light"
+centered = false
+offset = Vector2(-32, -76)
+
+[node name="Lamplighter2" type="AnimatedSprite2D" parent="DecorBack" unique_id=610145596]
+modulate = Color(0.7490196, 0.92941177, 0.89411765, 0.5)
+z_index = -2
+z_as_relative = false
+texture_filter = 1
+position = Vector2(337, 208)
+sprite_frames = ExtResource("13_60ue2")
+animation = &"light"
+autoplay = "light"
+frame = 4
+centered = false
+offset = Vector2(-32, -76)
+
+[node name="LampGas2" type="AnimatedSprite2D" parent="DecorBack" unique_id=698323674]
+modulate = Color(1.4722078, 1.3728571, 1.2263918, 1)
+texture_filter = 1
+position = Vector2(584, 208)
+sprite_frames = ExtResource("12_64jrx")
+animation = &"on"
+autoplay = "on"
+centered = false
+offset = Vector2(-8, -32)
+
+[node name="LampGas3" type="AnimatedSprite2D" parent="DecorBack" unique_id=1099633505]
+modulate = Color(1.4722078, 1.3728571, 1.2263918, 1)
+texture_filter = 1
+position = Vector2(840, 208)
+sprite_frames = ExtResource("12_64jrx")
+animation = &"on"
+autoplay = "on"
+centered = false
+offset = Vector2(-8, -32)
+
+[node name="Bollard" type="Sprite2D" parent="DecorBack" unique_id=64633259]
+texture_filter = 1
+position = Vector2(136, 208)
+centered = false
+offset = Vector2(-8, -16)
+script = ExtResource("14_045ag")
+metallic = 0.68
+roughness = 0.42
+wetness = 0.1
+spec_intensity = 0.65
+albedo_texture = ExtResource("15_m5yb1")
+normal_strength = 2.8
+bounce_tint = Color(0.22745098, 0.3529412, 0.53333336, 1)
+bounce_strength = 0.28
+rim_color = Color(0.8039216, 0.9019608, 1, 1)
+rim_strength = 0.52
+
+[node name="CrateBig" type="Sprite2D" parent="DecorBack" unique_id=1396176435]
+texture_filter = 1
+position = Vector2(248, 208)
+centered = false
+offset = Vector2(-16, -32)
+script = ExtResource("14_045ag")
+metallic = 0.08
+roughness = 0.72
+wetness = 0.05
+spec_intensity = 0.45
+albedo_texture = ExtResource("16_pv83k")
+normal_strength = 2.2
+bounce_tint = Color(0.3882353, 0.24705882, 0.14901961, 1)
+rim_color = Color(0.8784314, 0.72156864, 0.5411765, 1)
+rim_strength = 0.16
+
+[node name="Boat" type="Sprite2D" parent="DecorBack" unique_id=1849472404]
+z_index = -2
+z_as_relative = false
+texture_filter = 1
+position = Vector2(536, 258)
+centered = false
+offset = Vector2(-32, -24)
+script = ExtResource("14_045ag")
+metallic = 0.08
+roughness = 0.72
+wetness = 0.05
+spec_intensity = 0.45
+albedo_texture = ExtResource("17_0w46y")
+normal_strength = 2.2
+bounce_tint = Color(0.3882353, 0.24705882, 0.14901961, 1)
+rim_color = Color(0.8784314, 0.72156864, 0.5411765, 1)
+rim_strength = 0.16
+
+[node name="Boat2" type="Sprite2D" parent="DecorBack" unique_id=1544183867]
+z_index = -2
+z_as_relative = false
+texture_filter = 1
+position = Vector2(776, 258)
+centered = false
+offset = Vector2(-32, -24)
+flip_h = true
+script = ExtResource("14_045ag")
+metallic = 0.08
+roughness = 0.72
+wetness = 0.05
+spec_intensity = 0.45
+albedo_texture = ExtResource("17_0w46y")
+normal_strength = 2.2
+bounce_tint = Color(0.3882353, 0.24705882, 0.14901961, 1)
+rim_color = Color(0.8784314, 0.72156864, 0.5411765, 1)
+rim_strength = 0.16
+
+[node name="Bollard2" type="Sprite2D" parent="DecorBack" unique_id=350550060]
+texture_filter = 1
+position = Vector2(904, 208)
+centered = false
+offset = Vector2(-8, -16)
+script = ExtResource("14_045ag")
+metallic = 0.68
+roughness = 0.42
+wetness = 0.1
+spec_intensity = 0.65
+albedo_texture = ExtResource("15_m5yb1")
+normal_strength = 2.8
+bounce_tint = Color(0.22745098, 0.3529412, 0.53333336, 1)
+bounce_strength = 0.28
+rim_color = Color(0.8039216, 0.9019608, 1, 1)
+rim_strength = 0.52
+
+[node name="Crate" type="Sprite2D" parent="DecorBack" unique_id=818506423]
+texture_filter = 1
+position = Vector2(248, 176)
+centered = false
+offset = Vector2(-8, -16)
+script = ExtResource("14_045ag")
+metallic = 0.08
+roughness = 0.72
+wetness = 0.05
+spec_intensity = 0.45
+albedo_texture = ExtResource("18_pthfb")
+normal_strength = 2.2
+bounce_tint = Color(0.3882353, 0.24705882, 0.14901961, 1)
+rim_color = Color(0.8784314, 0.72156864, 0.5411765, 1)
+rim_strength = 0.16
+
+[node name="FishCrates" type="Sprite2D" parent="DecorBack" unique_id=895572874]
+texture_filter = 1
+position = Vector2(88, 208)
+centered = false
+offset = Vector2(-16, -26)
+script = ExtResource("14_045ag")
+metallic = 0.08
+roughness = 0.72
+wetness = 0.05
+spec_intensity = 0.45
+albedo_texture = ExtResource("19_2b3go")
+normal_strength = 2.2
+bounce_tint = Color(0.3882353, 0.24705882, 0.14901961, 1)
+rim_color = Color(0.8784314, 0.72156864, 0.5411765, 1)
+rim_strength = 0.16
+
+[node name="BarrelStack" type="Sprite2D" parent="DecorBack" unique_id=1893989170]
+texture_filter = 1
+position = Vector2(184, 208)
+centered = false
+offset = Vector2(-16, -46)
+script = ExtResource("14_045ag")
+metallic = 0.08
+roughness = 0.72
+wetness = 0.05
+spec_intensity = 0.45
+albedo_texture = ExtResource("20_ajv0f")
+normal_strength = 2.2
+bounce_tint = Color(0.3882353, 0.24705882, 0.14901961, 1)
+rim_color = Color(0.8784314, 0.72156864, 0.5411765, 1)
+rim_strength = 0.16
+
+[node name="RopeCoil" type="Sprite2D" parent="DecorBack" unique_id=987352310]
+texture_filter = 1
+position = Vector2(376, 208)
+texture = ExtResource("21_8ttvj")
+centered = false
+offset = Vector2(-9, -11)
+
+[node name="Anchor" type="Sprite2D" parent="DecorBack" unique_id=674013656]
+texture_filter = 1
+position = Vector2(478, 208)
+centered = false
+offset = Vector2(-13, -34)
+script = ExtResource("14_045ag")
+metallic = 0.68
+roughness = 0.42
+wetness = 0.1
+spec_intensity = 0.65
+albedo_texture = ExtResource("22_niu6g")
+normal_strength = 2.8
+bounce_tint = Color(0.22745098, 0.3529412, 0.53333336, 1)
+bounce_strength = 0.28
+rim_color = Color(0.8039216, 0.9019608, 1, 1)
+rim_strength = 0.52
+
+[node name="Oars" type="Sprite2D" parent="DecorBack" unique_id=1311712569]
+texture_filter = 1
+position = Vector2(648, 208)
+centered = false
+offset = Vector2(-9, -58)
+script = ExtResource("14_045ag")
+metallic = 0.08
+roughness = 0.72
+wetness = 0.05
+spec_intensity = 0.45
+albedo_texture = ExtResource("23_0g5w8")
+normal_strength = 2.2
+bounce_tint = Color(0.3882353, 0.24705882, 0.14901961, 1)
+rim_color = Color(0.8784314, 0.72156864, 0.5411765, 1)
+rim_strength = 0.16
+
+[node name="NetPile" type="Sprite2D" parent="DecorBack" unique_id=1505281172]
+texture_filter = 1
+position = Vector2(728, 208)
+texture = ExtResource("24_173f1")
+centered = false
+offset = Vector2(-16, -14)
+
+[node name="SackPile" type="Sprite2D" parent="DecorBack" unique_id=1749579203]
+texture_filter = 1
+position = Vector2(872, 208)
+texture = ExtResource("25_hi117")
+centered = false
+offset = Vector2(-17, -26)
+
+[node name="LifeRing" type="Sprite2D" parent="DecorBack" unique_id=277323699]
+texture_filter = 1
+position = Vector2(936, 202)
+texture = ExtResource("26_motnc")
+centered = false
+offset = Vector2(-10, -22)
+
+[node name="Gull" type="AnimatedSprite2D" parent="DecorBack" unique_id=1334075369]
+texture_filter = 1
+position = Vector2(136, 192)
+sprite_frames = ExtResource("27_wxlq0")
+animation = &"idle"
+autoplay = "idle"
+centered = false
+offset = Vector2(-8, -16)
+
+[node name="Gull2" type="AnimatedSprite2D" parent="DecorBack" unique_id=2117824566]
+texture_filter = 1
+position = Vector2(904, 192)
+sprite_frames = ExtResource("27_wxlq0")
+animation = &"idle"
+autoplay = "idle"
+frame = 3
+centered = false
+offset = Vector2(-8, -16)
+flip_h = true
+
+[node name="Buoy" type="Sprite2D" parent="DecorBack" unique_id=806134105]
+texture_filter = 1
+position = Vector2(150, 250)
+texture = ExtResource("28_1327k")
+centered = false
+offset = Vector2(-9, -26)
+
+[node name="RoomTiles" type="TileMapLayer" parent="." unique_id=300218318]
+texture_filter = 1
+tile_map_data = PackedByteArray("AAAOAAoAAgAAAAAAAAAPAAoAAgABAAAAAAAQAAoAAgACAAAAAAAAAA0AAQACAAIAAAABAA0AAQACAAIAAAACAA0AAQACAAIAAAADAA0ABgACAAAAAAAEAA0AAQACAAIAAAAFAA0AAQACAAIAAAAGAA0AAQACAAIAAAAHAA0AAQACAAIAAAAIAA0AAQACAAIAAAAJAA0AAQACAAIAAAAKAA0AAQACAAIAAAALAA0ABgAGAAAAAAAMAA0AAQACAAIAAAANAA0AAQACAAIAAAAOAA0AAQACAAIAAAAPAA0AAQACAAIAAAAQAA0AAQACAAIAAAARAA0AAQACAAIAAAASAA0AAQACAAIAAAATAA0ABgACAAAAAAAUAA0AAQACAAIAAAAVAA0AAQACAAIAAAAWAA0AAQACAAIAAAAXAA0AAQACAAIAAAAYAA0AAQACAAIAAAAZAA0AAQAAAAMAAAAcAA0AAQACAAEAAAAdAA0AAQACAAIAAAAeAA0AAQACAAIAAAAfAA0AAQACAAIAAAAgAA0AAQACAAIAAAAhAA0AAQACAAIAAAAiAA0AAQACAAIAAAAjAA0AAQACAAIAAAAkAA0AAQACAAMAAAAlAA0AAQACAAIAAAAmAA0AAQACAAIAAAAnAA0AAQACAAIAAAAoAA0AAQACAAIAAAApAA0AAQACAAIAAAAqAA0AAQACAAIAAAArAA0AAQACAAIAAAAsAA0AAQACAAMAAAAtAA0AAQACAAIAAAAuAA0AAQACAAIAAAAvAA0AAQACAAIAAAAwAA0AAQACAAIAAAAxAA0AAQACAAIAAAAyAA0AAQACAAIAAAAzAA0AAQACAAIAAAA0AA0AAQACAAMAAAA1AA0AAQACAAIAAAA2AA0AAQACAAIAAAA3AA0AAQACAAIAAAA4AA0AAQACAAIAAAA5AA0AAQACAAIAAAA6AA0AAQACAAIAAAA7AA0AAQACAAIAAAADAA4AAQABAAAAAAALAA4AAQABAAAAAAATAA4AAQABAAAAAAAZAA4AAQABAAAAAAAcAA4AAQABAAAAAAAkAA4AAQABAAAAAAAsAA4AAQABAAAAAAA0AA4AAQABAAAAAAA=")
+tile_set = ExtResource("29_yv2vj")
+collision_enabled = false
+
+[node name="Entities" type="Node2D" parent="." unique_id=816783160]
+z_index = 5
+
+[node name="Puddle" type="AnimatedSprite2D" parent="Entities" unique_id=319227409]
+modulate = Color(1.4722078, 1.3728571, 1.2263918, 1)
+texture_filter = 1
+position = Vector2(216, 213)
+sprite_frames = ExtResource("30_l3165")
+animation = &"loop"
+autoplay = "loop"
+frame = 2
+centered = false
+offset = Vector2(-16, -6)
+
+[node name="Puddle2" type="AnimatedSprite2D" parent="Entities" unique_id=956829215]
+modulate = Color(1.4722078, 1.3728571, 1.2263918, 1)
+texture_filter = 1
+position = Vector2(536, 213)
+sprite_frames = ExtResource("30_l3165")
+animation = &"loop"
+autoplay = "loop"
+frame = 2
+centered = false
+offset = Vector2(-16, -6)
+
+[node name="Puddle3" type="AnimatedSprite2D" parent="Entities" unique_id=423762248]
+modulate = Color(1.4722078, 1.3728571, 1.2263918, 1)
+texture_filter = 1
+position = Vector2(792, 213)
+sprite_frames = ExtResource("30_l3165")
+animation = &"loop"
+autoplay = "loop"
+frame = 2
+centered = false
+offset = Vector2(-16, -6)
+
+[node name="Puddle4" type="AnimatedSprite2D" parent="Entities" unique_id=1445922961]
+modulate = Color(1.4722078, 1.3728571, 1.2263918, 1)
+texture_filter = 1
+position = Vector2(104, 213)
+sprite_frames = ExtResource("30_l3165")
+animation = &"loop"
+autoplay = "loop"
+frame = 4
+centered = false
+offset = Vector2(-16, -6)
+
+[node name="PierBridgePlatform" type="AnimatedSprite2D" parent="Entities" unique_id=894997599]
+z_index = 1
+texture_filter = 1
+position = Vector2(432, 208)
+sprite_frames = ExtResource("31_v5wjr")
+animation = &"on"
+autoplay = "on"
+centered = false
+offset = Vector2(-24, 0)
+
+[node name="RoomLights" type="Node2D" parent="." unique_id=2108753567]
+z_index = 4
+
+[node name="LanternLight" type="Node2D" parent="RoomLights" unique_id=399999024]
+position = Vector2(330, 138)
+script = ExtResource("7_llc7u")
+preset_name = "custom"
+light_color = Color(0.9411765, 0.7607843, 0.47843137, 1)
+energy = 0.47040000000000004
+radius_px = 110
+cast_shadows = false
+bounce_enabled = false
+flicker_mode = "candle"
+flicker_speed = 6.5
+flicker_amount = 0.1125
+
+[node name="LanternLight2" type="Node2D" parent="RoomLights" unique_id=1882960347]
+position = Vector2(584, 176)
+script = ExtResource("7_llc7u")
+preset_name = "custom"
+light_color = Color(0.9411765, 0.7607843, 0.47843137, 1)
+energy = 0.39984000000000003
+radius_px = 100
+cast_shadows = false
+bounce_enabled = false
+flicker_mode = "candle"
+flicker_speed = 6.5
+flicker_amount = 0.09000000000000001
+
+[node name="LanternLight3" type="Node2D" parent="RoomLights" unique_id=58090453]
+position = Vector2(840, 176)
+script = ExtResource("7_llc7u")
+preset_name = "custom"
+light_color = Color(0.9411765, 0.7607843, 0.47843137, 1)
+energy = 0.39984000000000003
+radius_px = 100
+cast_shadows = false
+bounce_enabled = false
+flicker_mode = "candle"
+flicker_speed = 6.5
+flicker_amount = 0.09000000000000001
+
+[node name="DecorFront" type="Node2D" parent="." unique_id=1793125577]
+z_index = 14
+
+[node name="FgC1Rigging" type="Sprite2D" parent="DecorFront" unique_id=1654793991]
+texture_filter = 1
+position = Vector2(56, 64)
+texture = ExtResource("32_rdlxg")
+centered = false
+offset = Vector2(-56, -64)
+
+[node name="FgC1Post" type="Sprite2D" parent="DecorFront" unique_id=1661091640]
+texture_filter = 1
+position = Vector2(152, 272)
+texture = ExtResource("33_035xj")
+centered = false
+offset = Vector2(-24, -128)
+
+[node name="FgC1Wires" type="Sprite2D" parent="DecorFront" unique_id=1529158703]
+texture_filter = 1
+position = Vector2(712, 48)
+texture = ExtResource("34_j4gjc")
+centered = false
+offset = Vector2(-120, -48)
+
+[node name="FgC1Post2" type="Sprite2D" parent="DecorFront" unique_id=16347647]
+texture_filter = 1
+position = Vector2(904, 272)
+texture = ExtResource("33_035xj")
+centered = false
+offset = Vector2(-24, -128)
+
+[node name="Destructibles" type="Node2D" parent="." unique_id=835941133]
+
+[node name="PierDestructibleCrate0" type="Node2D" parent="Destructibles" unique_id=284688086]
+z_index = 4
+position = Vector2(296, 196)
+script = ExtResource("35_sn7yp")
+preset_name = "custom"
+prop_texture = ExtResource("36_m2h0m")
+bounce_restitution = 0.38
+
+[node name="PierDestructibleCrate1" type="Node2D" parent="Destructibles" unique_id=285187563]
+z_index = 4
+position = Vector2(702, 196)
+script = ExtResource("35_sn7yp")
+preset_name = "custom"
+prop_texture = ExtResource("36_m2h0m")
+bounce_restitution = 0.38
+
+[node name="PierSpriteGen" type="Node" parent="." unique_id=144361080]
+script = ExtResource("37_23mhy")
+preset_name = "custom"
+source_texture = ExtResource("18_pthfb")
+hue_shift = 0.04
+sat_mult = 1.3
+tint_color = Color(0.9411765, 0.7764706, 0.42352942, 1)
+tint_mix = 0.22
+outline_color = Color(0.14117648, 0.09803922, 0.05490196, 1)
+
+[node name="RelicCrate" type="Sprite2D" parent="." unique_id=2116422006]
+z_index = 2
+texture_filter = 1
+position = Vector2(156, 200)
+script = ExtResource("14_045ag")
+metallic = 0.0
+roughness = 0.88
+wetness = 0.05
+spec_intensity = 0.32
+albedo_texture = ExtResource("18_pthfb")
+normal_strength = 2.2
+bounce_tint = Color(0.3882353, 0.24705882, 0.14901961, 1)
+rim_color = Color(0.8784314, 0.72156864, 0.5411765, 1)
+rim_strength = 0.16
+
+[node name="PierBell" type="Node2D" parent="." unique_id=45622944 instance=ExtResource("38_r4lwu")]
+z_index = 4
+texture_filter = 1
+position = Vector2(508, 164)
+script = ExtResource("39_ts8sy")
+
+[node name="PierExitGate" type="AnimatedSprite2D" parent="." unique_id=995775813]
+z_index = 4
+texture_filter = 1
+position = Vector2(916, 208)
+sprite_frames = ExtResource("40_ljghk")
+animation = &"closed"
+autoplay = "closed"
+centered = false
+offset = Vector2(-8, -48)
+
+[node name="GateSealLight" type="Node2D" parent="." unique_id=443270653]
+z_index = 4
+position = Vector2(916, 180)
+script = ExtResource("7_llc7u")
+preset_name = "custom"
+light_color = Color(0.41960785, 0.9098039, 0.8627451, 1)
+energy = 0.2
+radius_px = 78
+falloff_steps = 4
+cast_shadows = false
+bounce_enabled = false
+bounce_tint = Color(0.1764706, 0.56078434, 0.52156866, 1)
+bounce_strength = 0.4
+flicker_mode = "pulse"
+flicker_speed = 2.6
+flicker_amount = 0.18
+
+[node name="PierBannerMid" type="Node2D" parent="." unique_id=982277766]
+z_index = 3
+position = Vector2(587, 178)
+script = ExtResource("41_buss1")
+preset_name = "custom"
+pin_mode = 1
+cloth_size = Vector2(20, 11)
+grid_cols = 8
+grid_rows = 6
+gravity = Vector2(0, 130)
+wind_velocity = Vector2(24, -2)
+wind_freq = 4.6
+damping = 0.972
+structural_v_stiffness = 0.94
+structural_h_stiffness = 0.56
+shear_stiffness = 0.055
+bend_stiffness = 0.032
+swallowtail_cut = false
+cloth_color = Color(0.56078434, 0.17254902, 0.22745098, 1)
+shade_color = Color(0.3019608, 0.08627451, 0.1254902, 1)
+highlight_color = Color(0.7490196, 0.2627451, 0.32156864, 1)
+accent_color = Color(0.8901961, 0.74509805, 0.40784314, 1)
+outline_color = Color(0.047058824, 0.07058824, 0.12941177, 1)
+
+[node name="PierFlagEast" type="Node2D" parent="." unique_id=70141388]
+z_index = 3
+position = Vector2(843, 178)
+script = ExtResource("41_buss1")
+preset_name = "custom"
+pin_mode = 1
+cloth_size = Vector2(20, 11)
+grid_cols = 8
+grid_rows = 6
+gravity = Vector2(0, 130)
+wind_velocity = Vector2(26, -2)
+wind_turbulence = 20.0
+wind_freq = 4.6
+damping = 0.972
+structural_v_stiffness = 0.94
+structural_h_stiffness = 0.56
+shear_stiffness = 0.055
+bend_stiffness = 0.032
+swallowtail_cut = false
+cloth_color = Color(0.20392157, 0.34901962, 0.4, 1)
+shade_color = Color(0.10980392, 0.19607843, 0.23137255, 1)
+highlight_color = Color(0.32941177, 0.52156866, 0.5803922, 1)
+accent_color = Color(0.5411765, 0.9019608, 0.84705883, 1)
+outline_color = Color(0.047058824, 0.07058824, 0.12941177, 1)
+
+[node name="PierMooringChain" type="Node2D" parent="." unique_id=81757364]
+z_index = 3
+position = Vector2(312, 218)
+script = ExtResource("42_7it0n")
+preset_name = "custom"
+render_style = 3
+node_count = 8
+segment_length = 4.0
+gravity = Vector2(0, 260)
+wind_velocity = Vector2(4, 0)
+wind_turbulence = 6.0
+damping = 0.96
+tip_width = 4.0
+base_color = Color(0.5411765, 0.6117647, 0.7607843, 1)
+shade_color = Color(0.27450982, 0.3254902, 0.4392157, 1)
+outline_color = Color(0.05882353, 0.07450981, 0.12156863, 1)
+tip_accent_color = Color(0.84313726, 0.8980392, 1, 1)
+
+[node name="PierTileDetails" type="Node2D" parent="." unique_id=1222862569]
+z_index = 1
+script = ExtResource("43_fb1g0")
+preset_name = "custom"
+tilemap_layer_path = NodePath("../RoomTiles")
+detail_seed = 104
+crack_density = 0.22
+moss_density = 0.24
+pebble_density = 0.14
+drip_density = 0.26
+crack_color = Color(0.101960786, 0.07058824, 0.05490196, 1)
+moss_dark = Color(0.16078432, 0.23921569, 0.19607843, 1)
+moss_light = Color(0.30980393, 0.43137255, 0.3372549, 1)
+pebble_color = Color(0.47843137, 0.38431373, 0.2901961, 1)
+accent_rivet_color = Color(0.61960787, 0.54901963, 0.44705883, 1)
+
+[node name="PierDecals" type="Node2D" parent="." unique_id=18171452]
+z_index = 5
+script = ExtResource("44_b6ky4")
+preset_name = "custom"
+scorch_color = Color(0.101960786, 0.08235294, 0.10980392, 1)
+
+[node name="PierWillow" type="Node2D" parent="." unique_id=2020119389]
+z_index = 1
+position = Vector2(12, 208)
+script = ExtResource("45_gcxyr")
+preset_name = "custom"
+trunk_height_px = 18.0
+crown_width_px = 20.0
+leaf_shed_rate = 0.4
+leaf_particle_color = Color(0.34117648, 0.5019608, 0.4862745, 1)
+
+[node name="PierReedsLeft" type="Node2D" parent="." unique_id=1832341661]
+z_index = 6
+position = Vector2(114, 208)
+script = ExtResource("46_tk61c")
+preset_name = "custom"
+field_width_px = 42.0
+blade_count = 14
+blade_height_max = 12.0
+flower_ratio = 0.2
+layout_seed = 41
+
+[node name="PierReedsRight" type="Node2D" parent="." unique_id=1919660014]
+z_index = 6
+position = Vector2(458, 208)
+script = ExtResource("46_tk61c")
+preset_name = "custom"
+field_width_px = 48.0
+blade_count = 16
+blade_height_max = 12.0
+flower_ratio = 0.2
+layout_seed = 77
+
+[node name="HarborReflection" type="Node2D" parent="." unique_id=1546238463]
+z_index = 9
+texture_filter = 1
+position = Vector2(0, 244)
+script = ExtResource("47_4w6y0")
+preset_name = "custom"
+surface_size = Vector2(960, 28)
+reflection_scale_y = 0.94
+wave_amp_px = 1.5
+wave_speed = 2.2
+reflection_opacity = 0.62
+brightness = 1.05
+tint_color = Color(0.0627451, 0.13333334, 0.19607843, 1)
+tint_mix = 0.38
+shoreline_color = Color(0.52, 0.76, 0.88, 0.52)
+
+[node name="HarborWater" type="Node2D" parent="." unique_id=1432081534]
+z_index = 9
+position = Vector2(0, 244)
+script = ExtResource("48_210gg")
+preset_name = "custom"
+water_size = Vector2(960, 28)
+surface_overlay_only = true
+ambient_swell_px = 0.75
+caustic_strength = 0.28
+bubble_rate = 1.8
+shallow_color = Color(0.12, 0.24, 0.36, 0.48)
+deep_color = Color(0.05, 0.09, 0.18, 0.84)
+
+[node name="PierDrainWaterfall" type="Node2D" parent="." unique_id=674494007]
+z_index = 9
+position = Vector2(414, 224)
+script = ExtResource("49_ujdb4")
+preset_name = "custom"
+width_px = 4.0
+height_px = 22.0
+flow_speed_px = 72.0
+water_color = Color(0.12, 0.24, 0.36, 0.78)
+deep_stream_color = Color(0.05, 0.09, 0.18, 0.82)
+foam_color = Color(0.6039216, 0.8392157, 0.91764706, 1)
+
+[node name="HarborFog" type="Node2D" parent="." unique_id=1452056757]
+z_index = 10
+texture_filter = 1
+position = Vector2(0, 214)
+script = ExtResource("50_gkyls")
+preset_name = "custom"
+area_size = Vector2(960, 56)
+fog_color = Color(0.46, 0.64, 0.78, 0.14)
+fog_shadow_color = Color(0.1, 0.18, 0.28, 0.1)
+density = 0.55
+
+[node name="PierAtmosphere" type="Node2D" parent="." unique_id=32428410]
+z_index = 10
+script = ExtResource("51_vh8yo")
+preset_name = "custom"
+bounds_size = Vector2(960, 230)
+mote_count = 24
+mote_color = Color(0.76, 0.88, 0.96, 0.36)
+cloud_shadows_enabled = false
+
+[node name="PierWeather" type="Node2D" parent="." unique_id=1233489509]
+z_index = 12
+script = ExtResource("52_2pcnw")
+preset_name = "custom"
+area_rect = Rect2(0, 0, 960, 272)
+rain_intensity = 0.22
+wind_strength = 16.0
+wind_gust_strength = 12.0
+current_wetness = 0.34
+target_wetness = 0.38
+lightning_color = Color(0.84705883, 0.93333334, 1, 1)
+material_wetness_boost = 0.34
+puddle_zones = Array[Rect2]([Rect2(200, 208, 32, 2), Rect2(520, 208, 32, 2), Rect2(776, 208, 32, 2), Rect2(88, 208, 32, 2)])
+
+[node name="PierWorldClock" type="Node2D" parent="." unique_id=1443346026]
+z_index = -19
+script = ExtResource("53_yy42p")
+preset_name = "custom"
+sky_rect = Rect2(140, 18, 620, 88)
+draw_celestial_body = false
+ambient_blend_weight = 0.42
+
+[node name="PierAcousticZone" type="Node2D" parent="." unique_id=888583707]
+script = ExtResource("54_t74hm")
+preset_name = "custom"
+zone_name = "OpenHarbor"
+zone_rect = Rect2(0, 0, 960, 272)
+reverb_room_size = 0.45
+reverb_wet = 0.14
+reverb_damping = 0.58
+lowpass_cutoff_hz = 16500.0
+echo_delay_sec = 0.08
+echo_feedback = 0.1
+
+[node name="PierBellSpatialAudio" type="Node2D" parent="." unique_id=1747978148]
+position = Vector2(508, 182)
+script = ExtResource("55_jiqq1")
+max_distance_px = 520.0
+
+[node name="Markers" type="Node2D" parent="." unique_id=471358945]
+
+[node name="SpawnDefault" type="Marker2D" parent="Markers" unique_id=1645724772]
+position = Vector2(72, 208)
+
+[node name="SpawnFromBridge" type="Marker2D" parent="Markers" unique_id=829915775]
+position = Vector2(888, 208)
+
+[node name="ExitPortal" type="Marker2D" parent="Markers" unique_id=445204771]
+position = Vector2(932, 208)

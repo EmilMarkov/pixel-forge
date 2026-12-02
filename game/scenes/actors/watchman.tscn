@@ -1,0 +1,173 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/scripts/watchman_enemy.gd" id="1_2xpwg"]
+[ext_resource type="Script" path="res://addons/pixel_forge/rendering/shadows/pf_drop_shadow_2d.gd" id="2_pb65f"]
+[ext_resource type="Script" path="res://addons/pixel_forge/animation/skinning/pf_pixel_skeleton_2d.gd" id="3_g76ee"]
+[ext_resource type="Resource" path="res://game/resources/profiles/watchman_rig_profile.tres" id="4_w258s"]
+[ext_resource type="Script" path="res://addons/pixel_forge/animation/skinning/pf_pixel_skin_2d.gd" id="5_1spvo"]
+[ext_resource type="Script" path="res://addons/pixel_forge/animation/sprite_animator/pf_layered_animator_2d.gd" id="6_a7irc"]
+[ext_resource type="Script" path="res://addons/pixel_forge/animation/inverse_kinematics/pf_foot_stepper_2d.gd" id="7_p2k8h"]
+[ext_resource type="Script" path="res://addons/pixel_forge/animation/skinning/pf_animation_controller_2d.gd" id="8_jwtsc"]
+[ext_resource type="Script" path="res://addons/pixel_forge/effects/particles/pf_vfx_emitter_2d.gd" id="9_cc6md"]
+[ext_resource type="Script" path="res://addons/pixel_forge/effects/particles/pf_dissolve_controller.gd" id="10_krv05"]
+[ext_resource type="Script" path="res://addons/pixel_forge/effects/particles/pf_vfx_timeline.gd" id="11_83cbs"]
+[ext_resource type="Script" path="res://addons/pixel_forge/effects/particles/pf_vfx_cue.gd" id="12_0tjt2"]
+[ext_resource type="Script" path="res://addons/pixel_forge/effects/trails/pf_motion_trail_2d.gd" id="13_inok5"]
+
+[sub_resource type="Resource" id="Resource_02yv0"]
+script = ExtResource("12_0tjt2")
+label = "hit_sparks"
+local_offset = Vector2(0, -24)
+count = 20
+color_override = Color(1, 0.9490196, 0.74509805, 1)
+signal_tag = "finisher_sparks"
+
+[sub_resource type="Resource" id="Resource_0fjbv"]
+script = ExtResource("12_0tjt2")
+time_sec = 0.04
+action = 1
+label = "bell_shockwave"
+preset_id = "bell_shockwave"
+local_offset = Vector2(0, -24)
+count = 1
+duration_sec = 0.56
+color_override = Color(0.4862745, 0.9411765, 0.89411765, 1)
+signal_tag = "banish_ring"
+
+[sub_resource type="Resource" id="Resource_fqbla"]
+script = ExtResource("12_0tjt2")
+time_sec = 0.12
+action = 3
+label = "banish_dissolve"
+preset_id = ""
+count = 1
+duration_sec = 0.95
+color_override = Color(0.4862745, 0.9411765, 0.89411765, 1)
+signal_tag = "banish_dissolve"
+
+[sub_resource type="Resource" id="Resource_gr56a"]
+script = ExtResource("12_0tjt2")
+time_sec = 0.18
+label = "ember_dissolve"
+preset_id = "ember_dissolve"
+local_offset = Vector2(0, -20)
+count = 24
+duration_sec = 0.85
+signal_tag = "banish_ash"
+
+[node name="Watchman" type="Node2D" unique_id=2126172720]
+texture_filter = 1
+script = ExtResource("1_2xpwg")
+
+[node name="WatchmanShadow" type="Node2D" parent="." unique_id=1530267287]
+script = ExtResource("2_pb65f")
+preset_name = "custom"
+shadow_color = Color(0.03, 0.03, 0.09, 0.65)
+contact_radius = Vector2(11, 3)
+sun_direction = Vector2(0, 0.15)
+cast_silhouette = false
+silhouette_skew = 0.0
+silhouette_scale_y = 0.25
+silhouette_opacity = 0.35
+
+[node name="WatchmanSkeleton" type="Node2D" parent="." unique_id=527165442]
+script = ExtResource("3_g76ee")
+profile = ExtResource("4_w258s")
+facing_left = true
+
+[node name="WatchmanSkin" type="Node2D" parent="." unique_id=950205904]
+script = ExtResource("5_1spvo")
+profile_preset = "custom"
+profile = ExtResource("4_w258s")
+skeleton_path = NodePath("../WatchmanSkeleton")
+render_mode = 1
+selout_lit_mix = 0.44
+relight_key_amt = 0.22
+
+[node name="WatchmanAnimator" type="Node2D" parent="." unique_id=468353122]
+script = ExtResource("6_a7irc")
+skeleton_path = NodePath("../WatchmanSkeleton")
+
+[node name="WatchmanFootIK" type="Node2D" parent="." unique_id=2131251285]
+script = ExtResource("7_p2k8h")
+skeleton_path = NodePath("../WatchmanSkeleton")
+draw_standalone_legs = false
+
+[node name="WatchmanAnimController" type="Node2D" parent="." unique_id=2129890148]
+script = ExtResource("8_jwtsc")
+display_mode = 0
+movement_style = "heavy_watchman"
+procedural_weight = 0.35
+walk_speed_threshold = 4.0
+run_speed_threshold = 58.0
+animator_path = NodePath("../WatchmanAnimator")
+skeleton_path = NodePath("../WatchmanSkeleton")
+skin_path = NodePath("../WatchmanSkin")
+foot_stepper_path = NodePath("../WatchmanFootIK")
+
+[node name="WatchmanHitSparks" type="Node2D" parent="." unique_id=1071377700]
+z_index = 4
+script = ExtResource("9_cc6md")
+preset_name = "custom"
+emit_rate = 14.0
+base_angle_deg = -75.0
+spread_deg = 145.0
+lifetime_min = 0.2
+lifetime_max = 0.44
+speed_min = 48.0
+speed_max = 128.0
+gravity = Vector2(0, 220)
+drag = 2.0
+bounce_restitution = 0.45
+color_core = Color(1, 0.96862745, 0.85882354, 1)
+editor_preview = false
+
+[node name="WatchmanEmberAsh" type="Node2D" parent="." unique_id=843034264]
+z_index = 4
+script = ExtResource("9_cc6md")
+preset_name = "custom"
+style = 0
+emit_rate = 14.0
+default_burst_count = 24
+spawn_box = Vector2(14, 26)
+spread_deg = 70.0
+lifetime_min = 0.45
+lifetime_max = 0.95
+speed_min = 12.0
+speed_max = 42.0
+gravity = Vector2(6, -34)
+drag = 1.4
+swirl_strength = 2.2
+bounce_restitution = 0.35
+color_core = Color(0.95686275, 1, 0.9882353, 1)
+color_mid = Color(0.42352942, 0.9098039, 0.8627451, 1)
+color_end = Color(0.22745098, 0.30588236, 0.41960785, 1)
+editor_preview = false
+
+[node name="WatchmanDissolve" type="Node" parent="." unique_id=1287277800]
+script = ExtResource("10_krv05")
+edge_width = 0.16
+default_duration = 0.92
+
+[node name="WatchmanBanishTimeline" type="Node2D" parent="." unique_id=130448019]
+z_index = 5
+script = ExtResource("11_83cbs")
+cues = Array[ExtResource("12_0tjt2")]([SubResource("Resource_02yv0"), SubResource("Resource_0fjbv"), SubResource("Resource_fqbla"), SubResource("Resource_gr56a")])
+total_duration = 1.25
+emitter_path = NodePath("../WatchmanHitSparks")
+dissolve_path = NodePath("../WatchmanDissolve")
+
+[node name="WatchmanWeaponTrail" type="Node2D" parent="." unique_id=1387402266]
+z_index = 2
+script = ExtResource("13_inok5")
+preset_name = "custom"
+emitting = false
+point_lifetime = 0.22
+min_sample_dist_px = 4.0
+width_start_px = 6.0
+width_end_px = 1.0
+color_start = Color(1, 0.83137256, 0.83137256, 1)
+color_mid = Color(0.8392157, 0.23137255, 0.29803923, 1)
+color_end = Color(0.22745098, 0.105882354, 0.27058825, 1)
+base_opacity = 0.74
+dissolve_strength = 0.85

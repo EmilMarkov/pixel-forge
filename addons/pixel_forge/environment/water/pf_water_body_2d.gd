@@ -81,7 +81,7 @@ func _ready() -> void:
 		add_to_group(&"pf_water_bodies")
 	_ensure_gpu_nodes()
 	_rebuild_columns()
-	if preset_name != "custom":
+	if preset_name != "custom" and owner == null and scene_file_path == "":
 		PFWaterPreset.builtin(preset_name).apply_to(self)
 	_layout_gpu_layer()
 	_resolve_interactors()

@@ -128,7 +128,7 @@ func _ready() -> void:
 	unshaded.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
 	material = unshaded
 	_ensure_buffers()
-	if preset_name != "custom" and not _preset_applied:
+	if preset_name != "custom" and not _preset_applied and owner == null and scene_file_path == "":
 		_applying_preset = true
 		_preset_applied = true
 		PFAnimatorPreset.builtin(preset_name).apply_to(self)

@@ -70,7 +70,7 @@ func _ready() -> void:
 	var unsh := CanvasItemMaterial.new()
 	unsh.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
 	material = unsh
-	if preset_name != "custom":
+	if preset_name != "custom" and owner == null and scene_file_path == "":
 		PFWorldTimePreset.builtin(preset_name).apply_to(self)
 	if auto_bind_environment and not Engine.is_editor_hint():
 		call_deferred("refresh_scene_links")

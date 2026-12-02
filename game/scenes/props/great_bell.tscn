@@ -1,0 +1,146 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/scripts/bell_mechanism.gd" id="1_ekwn4"]
+[ext_resource type="Script" path="res://addons/pixel_forge/rendering/materials/pf_material_sprite_2d.gd" id="2_jw1nl"]
+[ext_resource type="Texture2D" path="res://game/assets/hybrid/props/pier_bell_body.png" id="3_o1pug"]
+[ext_resource type="Script" path="res://addons/pixel_forge/rendering/lighting/pf_light_2d.gd" id="4_fyuoe"]
+[ext_resource type="Script" path="res://addons/pixel_forge/effects/particles/pf_shockwave_2d.gd" id="5_fadrn"]
+[ext_resource type="Script" path="res://addons/pixel_forge/effects/particles/pf_vfx_emitter_2d.gd" id="6_lw064"]
+[ext_resource type="Script" path="res://addons/pixel_forge/effects/particles/pf_vfx_timeline.gd" id="7_yqk65"]
+[ext_resource type="Script" path="res://addons/pixel_forge/effects/particles/pf_vfx_cue.gd" id="8_d1w8j"]
+
+[sub_resource type="Resource" id="Resource_j1xml"]
+script = ExtResource("8_d1w8j")
+label = "impact_flash"
+preset_id = "impact_flash"
+count = 6
+duration_sec = 0.22
+color_override = Color(1, 0.96862745, 0.85882354, 1)
+signal_tag = "flash"
+
+[sub_resource type="Resource" id="Resource_52woo"]
+script = ExtResource("8_d1w8j")
+action = 1
+label = "bell_shockwave"
+preset_id = "bell_shockwave"
+count = 1
+duration_sec = 0.72
+color_override = Color(0.4862745, 0.9490196, 0.9019608, 1)
+signal_tag = "wave_primary"
+
+[sub_resource type="Resource" id="Resource_6iy7l"]
+script = ExtResource("8_d1w8j")
+label = "resonance_burst"
+preset_id = "resonance_burst"
+count = 24
+duration_sec = 0.65
+signal_tag = "sparks_main"
+
+[sub_resource type="Resource" id="Resource_opukx"]
+script = ExtResource("8_d1w8j")
+time_sec = 0.16
+action = 1
+label = "bell_shockwave"
+preset_id = "bell_shockwave"
+count = 1
+duration_sec = 0.68
+color_override = Color(1, 0.8784314, 0.5568628, 1)
+signal_tag = "wave_echo"
+
+[sub_resource type="Resource" id="Resource_74nqx"]
+script = ExtResource("8_d1w8j")
+time_sec = 0.28
+label = "arcane_sigil"
+preset_id = "arcane_sigil"
+local_offset = Vector2(0, -8)
+duration_sec = 0.75
+signal_tag = "rising_motes"
+
+[node name="GreatEighthBell" type="Node2D" unique_id=938299713]
+texture_filter = 1
+script = ExtResource("1_ekwn4")
+bell_id = "great_bell"
+hit_radius = 48.0
+is_great_bell = true
+base_light_energy = 0.48
+
+[node name="BellPivot" type="Node2D" parent="." unique_id=2108532927]
+
+[node name="BellSprite" type="Sprite2D" parent="BellPivot" unique_id=1763725162]
+texture_filter = 1
+position = Vector2(0, 20)
+script = ExtResource("2_jw1nl")
+metallic = 0.72
+roughness = 0.36
+wetness = 0.18
+spec_intensity = 0.78
+emission_enabled = true
+emission_luma_threshold = 0.8
+emission_sat_threshold = 0.28
+emission_color = Color(0.44705883, 0.8784314, 0.83137256, 1)
+emission_energy = 0.34
+emission_pulse_speed = 1.6
+emission_pulse_amount = 0.12
+albedo_texture = ExtResource("3_o1pug")
+normal_strength = 2.8
+bounce_tint = Color(0.1254902, 0.43137255, 0.38431373, 1)
+bounce_strength = 0.36
+rim_color = Color(0.45490196, 0.9490196, 0.80784315, 1)
+rim_strength = 0.34
+
+[node name="BellLight" type="Node2D" parent="." unique_id=30198902]
+position = Vector2(0, 30)
+script = ExtResource("4_fyuoe")
+preset_name = "custom"
+light_color = Color(0.41960785, 0.8784314, 0.83137256, 1)
+energy = 0.48
+radius_px = 112
+cast_shadows = false
+bounce_enabled = false
+bounce_tint = Color(0.1764706, 0.56078434, 0.52156866, 1)
+bounce_strength = 0.4
+flicker_mode = "pulse"
+flicker_speed = 2.6
+flicker_amount = 0.18
+
+[node name="BellShockwave" type="Node2D" parent="." unique_id=107868264]
+z_index = 6
+script = ExtResource("5_fadrn")
+max_radius_px = 114.0
+duration_sec = 0.72
+double_ring = true
+ring_color = Color(0.44705883, 0.9019608, 0.85490197, 1)
+core_color = Color(0.78431374, 0.972549, 0.9411765, 1)
+ring_opacity = 0.64
+
+[node name="BellResonanceVfx" type="Node2D" parent="." unique_id=2112153250]
+z_index = 7
+script = ExtResource("6_lw064")
+preset_name = "custom"
+style = 5
+emit_rate = 14.0
+default_burst_count = 20
+spawn_box = Vector2(10, 10)
+spread_deg = 360.0
+lifetime_min = 0.3
+lifetime_max = 0.68
+speed_min = 26.0
+speed_max = 88.0
+gravity = Vector2(0, 38)
+drag = 2.6
+swirl_strength = 1.4
+bounce_restitution = 0.2
+size_start_px = 3.0
+color_core = Color(0.9490196, 1, 0.9882353, 1)
+color_mid = Color(0.4862745, 0.9411765, 0.89411765, 1)
+color_end = Color(0.9098039, 0.7529412, 0.43137255, 1)
+editor_preview = false
+
+[node name="BellVfxTimeline" type="Node2D" parent="." unique_id=1134421208]
+z_index = 7
+script = ExtResource("7_yqk65")
+cues = Array[ExtResource("8_d1w8j")]([SubResource("Resource_j1xml"), SubResource("Resource_52woo"), SubResource("Resource_6iy7l"), SubResource("Resource_opukx"), SubResource("Resource_74nqx")])
+total_duration = 1.1
+auto_create_children = false
+emitter_path = NodePath("../BellResonanceVfx")
+shockwave_path = NodePath("../BellShockwave")

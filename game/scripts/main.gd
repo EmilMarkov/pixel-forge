@@ -3,6 +3,12 @@ extends Node2D
 ## Точная ручная графика, 4×4 автотайлы и покадровые спрайты оригинальной «Ниже звона»
 ## (c1_pier -> c1_bridge -> c1_workshop), усиленные всеми 29 активными модулями addons/pixel_forge/.
 
+@export_group("Scene References")
+@export var room_scenes: Array[PackedScene] = []
+@export var start_room_index: int = 0
+@export var start_spawn_x: float = 72.0
+@export var use_art_sprites: bool = true
+
 var pixel_viewport: PFPixelViewport = null
 var juice_manager: PFJuiceManager = null
 var camera: PFCinematicCamera2D = null
@@ -12,13 +18,13 @@ var hero: HeroController = null
 
 var _room_holder: Node2D = null
 var _current_room: Node2D = null
-var _room_index: int = 0  # 0 = Причал (c1_pier), 1 = Служебный мостик (c1_bridge), 2 = Мастерская (c1_workshop)
+var _room_index: int = 0  # 0 = Причал (room_pier), 1 = Служебный мостик (room_bridge), 2 = Мастерская (room_workshop)
 var _bells_rung: Array[bool] = [false, false]
 var _transitioning: bool = false
 
-# Лаконичный HUD строго в верхней полосе y = 0..20 (никогда не заслоняет сцену и ноги!)
+# Лаконичный HUD строго в верхней полосе y = 0..20 (узлы прямо в сцене main.tscn!)
 var _hud_layer: CanvasLayer = null
-var _hud_canvas: _ShowcaseHudCanvas = null
+var _hud_canvas: ShowcaseHudCanvas = null
 var _fade_rect: ColorRect = null
 var _dev_transition: PFUiPanelTransition = null
 var _dev_panel: PanelContainer = null
@@ -45,10 +51,11 @@ var _qa_fail: int = 0
 
 func _ready() -> void:
 	PFGrid.apply_nearest(self)
+	_use_art_sprites = use_art_sprites
 	_parse_args()
-	_build_core_systems()
-	_build_hud()
-	_load_room(0, 72.0, false)
+	_bind_core_systems()
+	_bind_hud()
+	_load_room(start_room_index, start_spawn_x, false)
 
 	if _qa_mode:
 		call_deferred("_run_qa_sequence")
@@ -65,150 +72,80 @@ func _parse_args() -> void:
 			_shot_dir = a.substr("--shotdir=".length())
 
 
-func _build_core_systems() -> void:
-	# 1. Pixel Perfect Viewport Controller (480x270, integer scaling, NEAREST)
-	pixel_viewport = PFPixelViewport.new()
-	pixel_viewport.name = "PixelViewport"
-	pixel_viewport.preset_name = "hd_pixel_480x270"
-	pixel_viewport.virtual_resolution = Vector2i(480, 270)
-	pixel_viewport.integer_scaling = true
-	pixel_viewport.apply_to_window = false
-	add_child(pixel_viewport)
+func _bind_core_systems() -> void:
+	pixel_viewport = get_node_or_null("PixelViewport") as PFPixelViewport
+	audio = get_node_or_null("ShowcaseAudio") as ShowcaseAudio
+	_room_holder = get_node_or_null("RoomHolder") as Node2D
+	hero = get_node_or_null("Hero") as HeroController
+	camera = get_node_or_null("ShowcaseCamera") as PFCinematicCamera2D
+	juice_manager = get_node_or_null("JuiceManager") as PFJuiceManager
+	post_fx = get_node_or_null("PostProcess") as PFPostProcessLayer
 
-	# 2. Процедурный звук
-	audio = ShowcaseAudio.new()
-	audio.name = "ShowcaseAudio"
-	add_child(audio)
+	if hero != null:
+		hero.set_use_art_sprites(_use_art_sprites)
+		if not hero.strike_impact.is_connected(_on_hero_strike):
+			hero.strike_impact.connect(_on_hero_strike)
+		hero.step_sound_requested.connect(func(heavy: bool) -> void:
+			if audio != null:
+				audio.play("land" if heavy else "step", 0.08, -10.0)
+		)
+		hero.dash_sound_requested.connect(func() -> void:
+			if audio != null:
+				audio.play("dash", 0.06, -9.0)
+		)
+		hero.swing_sound_requested.connect(func() -> void:
+			if audio != null:
+				audio.play("fork_swing", 0.08, -9.0)
+		)
+		hero.hp_changed.connect(func(_hp: int, _mhp: int) -> void: _refresh_hud())
 
-	# 3. Контейнер текущей комнаты
-	_room_holder = Node2D.new()
-	_room_holder.name = "RoomHolder"
-	add_child(_room_holder)
-
-	# 4. Герой (Мира — Настройщик колоколов: ручные спрайты mira_*.png + гибридный 15-этапный конвейер!)
-	hero = HeroController.new()
-	hero.name = "Hero"
-	hero.use_art_sprites = _use_art_sprites
-	hero.z_index = 8
-	add_child(hero)
-	hero.strike_impact.connect(_on_hero_strike)
-	hero.step_sound_requested.connect(func(heavy: bool) -> void: audio.play("land" if heavy else "step", 0.08, -10.0))
-	hero.dash_sound_requested.connect(func() -> void: audio.play("dash", 0.06, -9.0))
-	hero.swing_sound_requested.connect(func() -> void: audio.play("fork_swing", 0.08, -9.0))
-	hero.hp_changed.connect(func(_hp: int, _mhp: int) -> void: _refresh_hud())
-
-	# 5. Кинематографическая камера Pixel Forge (плавный трекинг, упреждение, зоны зума и pixel-snap)
-	camera = PFCinematicCamera2D.new()
-	camera.name = "ShowcaseCamera"
-	camera.enabled = true
-	camera.follow_smooth = 8.0
-	camera.follow_offset = Vector2(0.0, -34.0)
-	camera.look_ahead_px = 24.0
-	camera.look_ahead_smooth = 4.5
-	camera.deadzone_px = Vector2(4.0, 3.0)
-	camera.base_zoom = 1.0
-	camera.zoom_smooth = 5.5
-	camera.pixel_snap = true
-	camera.limit_left = 0
-	camera.limit_right = 960
-	camera.limit_top = 0
-	camera.limit_bottom = 270
-	add_child(camera)
-	camera.set_target(hero, true)
-
-	# 6. Центральный менеджер отдачи Game Juice Engine
-	juice_manager = PFJuiceManager.new()
-	juice_manager.name = "JuiceManager"
-	juice_manager.default_shake_max_px = 6.0
-	add_child(juice_manager)
-	juice_manager.register_camera(camera)
-
-	# 7. Стек пиксельной постобработки (бережно настроен под оригинальную палитру «Ниже звона» — ноль пересвета!)
-	post_fx = PFPostProcessLayer.new()
-	post_fx.name = "PostProcess"
-	post_fx.layer = 20
-	post_fx.preset_name = "industrial_night"
-	post_fx.virtual_resolution = Vector2(480.0, 270.0)
-	post_fx.bloom_intensity = 0.14
-	post_fx.bloom_threshold = 0.78
-	post_fx.dither_strength = 0.06
-	post_fx.vignette_strength = 0.24
-	post_fx.split_tone_strength = 0.06
-	add_child(post_fx)
+	if camera != null and hero != null:
+		camera.set_target(hero, true)
+	if juice_manager != null and camera != null:
+		juice_manager.register_camera(camera)
 
 
-func _build_hud() -> void:
-	_hud_layer = CanvasLayer.new()
-	_hud_layer.name = "HudLayer"
-	_hud_layer.layer = 40
-	add_child(_hud_layer)
+func _bind_hud() -> void:
+	_hud_layer = get_node_or_null("HudLayer") as CanvasLayer
+	_hud_canvas = get_node_or_null("HudLayer/HudCanvas") as ShowcaseHudCanvas
+	_fade_rect = get_node_or_null("HudLayer/RoomFade") as ColorRect
+	_dev_transition = get_node_or_null("HudLayer/StudioBarTransition") as PFUiPanelTransition
+	_dev_panel = get_node_or_null("HudLayer/StudioBarTransition/StudioBar") as PanelContainer
+	_finale_banner = get_node_or_null("HudLayer/FinaleTypewriterBanner") as PFTypewriterLabel
 
-	_hud_canvas = _ShowcaseHudCanvas.new()
-	_hud_canvas.name = "HudCanvas"
-	_hud_layer.add_child(_hud_canvas)
-
-	_fade_rect = ColorRect.new()
-	_fade_rect.name = "RoomFade"
-	_fade_rect.color = Color(0.04, 0.05, 0.09, 0.0)
-	_fade_rect.set_anchors_preset(Control.PRESET_FULL_RECT)
-	_fade_rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	_hud_layer.add_child(_fade_rect)
-
-	# Скрываемая студийная панель Pixel Forge (F1) на модуле Pixel UI Engine
-	_dev_transition = PFUiPanelTransition.new()
-	_dev_transition.name = "StudioBarTransition"
-	_dev_transition.mode = PFUiPanelTransition.TransitionMode.SLIDE_TOP
-	_dev_transition.slide_distance_px = 18.0
-	_dev_transition.position = Vector2(6.0, 24.0)
-	_dev_transition.visible = false
-	_hud_layer.add_child(_dev_transition)
-
-	_dev_panel = PanelContainer.new()
-	_dev_panel.name = "StudioBar"
-	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.07, 0.08, 0.13, 0.88)
-	style.border_color = Color(0.45, 0.56, 0.68, 0.85)
-	style.set_border_width_all(1)
-	style.set_content_margin_all(3)
-	style.anti_aliasing = false
-	_dev_panel.add_theme_stylebox_override("panel", style)
-	_dev_transition.add_child(_dev_panel)
-
-	var hbox := HBoxContainer.new()
-	hbox.add_theme_constant_override("separation", 3)
-	_dev_panel.add_child(hbox)
-
-	_add_dev_btn(hbox, "FX[F2]", _cycle_post_preset)
-	_add_dev_btn(hbox, "Aud[F3]", _toggle_grayscale_audit)
-	_add_dev_btn(hbox, "On[F4]", _toggle_onion_skin)
-	_add_dev_btn(hbox, "Mat[F5]", _cycle_material_debug)
-	_add_dev_btn(hbox, "IK[F6]", _toggle_anim_debug)
-	_add_dev_btn(hbox, "Lab[F7]", _open_anim_lab)
-	_add_dev_btn(hbox, "Wth[F8]", _cycle_weather_preset)
-	_add_dev_btn(hbox, "Tim[F9]", _cycle_world_time)
-	_add_dev_btn(hbox, "Art[F10]", _toggle_art_rig_mode)
-	_add_dev_btn(hbox, "Rm[Tab]", _toggle_room_quick)
-
-	# Пиксельный баннер пробуждения Восьмого звона (PFTypewriterLabel!)
-	_finale_banner = PFTypewriterLabel.new()
-	_finale_banner.name = "FinaleTypewriterBanner"
-	_finale_banner.preset_name = "jade_resonance"
-	_finale_banner.position = Vector2(118.0, 26.0)
-	_finale_banner.size = Vector2(244.0, 22.0)
-	_finale_banner.font_size = 11
-	_finale_banner.chars_per_sec = 64.0
-	_finale_banner.text_effect = PFTypewriterLabel.TextEffect.RESONANCE_SHIMMER
-	_finale_banner.visible = false
-	_hud_layer.add_child(_finale_banner)
+	var btn_map: Dictionary = {
+		"BtnFx": _cycle_post_preset,
+		"BtnAudit": _toggle_grayscale_audit,
+		"BtnOnion": _toggle_onion_skin,
+		"BtnMat": _cycle_material_debug,
+		"BtnIk": _toggle_anim_debug,
+		"BtnLab": _open_anim_lab,
+		"BtnWeather": _cycle_weather_preset,
+		"BtnTime": _cycle_world_time,
+		"BtnArt": _toggle_art_rig_mode,
+		"BtnRoom": _toggle_room_quick,
+	}
+	var row: Node = get_node_or_null("HudLayer/StudioBarTransition/StudioBar/ButtonRow")
+	if row != null:
+		for btn_name in btn_map.keys():
+			var b: BaseButton = row.get_node_or_null(String(btn_name)) as BaseButton
+			if b != null:
+				var cb: Callable = btn_map[btn_name] as Callable
+				if not b.pressed.is_connected(cb):
+					b.pressed.connect(cb)
 
 
-func _add_dev_btn(parent: HBoxContainer, caption: String, cb: Callable) -> void:
-	var btn := PFAnimatedButton.new()
-	btn.preset_name = "jade_resonance"
-	btn.pixel_font_size = 7
-	btn.text = caption
-	btn.pressed.connect(cb)
-	parent.add_child(btn)
+func _instantiate_room(idx: int) -> Node2D:
+	if idx >= 0 and idx < room_scenes.size() and room_scenes[idx] != null:
+		return room_scenes[idx].instantiate() as Node2D
+	var fallback_paths: Array[String] = [
+		"res://game/scenes/rooms/room_pier.tscn",
+		"res://game/scenes/rooms/room_bridge.tscn",
+		"res://game/scenes/rooms/room_workshop.tscn",
+	]
+	var p: String = fallback_paths[clampi(idx, 0, fallback_paths.size() - 1)]
+	var ps: PackedScene = load(p) as PackedScene
+	return ps.instantiate() as Node2D if ps != null else null
 
 
 func _load_room(idx: int, spawn_x: float, face_left: bool) -> void:
@@ -217,22 +154,24 @@ func _load_room(idx: int, spawn_x: float, face_left: bool) -> void:
 		_current_room = null
 
 	_room_index = idx
-	if idx == 0:
-		var pier := RoomPier.new()
-		pier.name = "RoomPier"
-		_room_holder.add_child(pier)
-		pier.build_room(hero)
+	var room_node: Node2D = _instantiate_room(idx)
+	if room_node == null:
+		push_error("Main: failed to instantiate room index %d" % idx)
+		return
+	_room_holder.add_child(room_node)
+	_current_room = room_node
+
+	if room_node is RoomPier:
+		var pier: RoomPier = room_node as RoomPier
+		pier.bind_hero(hero)
 		pier.pier_bell_rung.connect(_on_pier_bell_rung)
 		pier.exit_gate_entered.connect(func() -> void: _transition_to_room(1, 36.0, false))
-		_current_room = pier
-		camera.limit_right = int(RoomPier.ROOM_WIDTH)
+		camera.limit_right = int(pier.room_width)
 		hero.configure_room(Callable(RoomPier, "sample_terrain_y"), 18.0, pier.get_walk_max_x(), spawn_x, face_left)
 		hero.set_look_target_provider(Callable(pier, "get_point_of_interest"))
-	elif idx == 1:
-		var bridge := RoomBridge.new()
-		bridge.name = "RoomBridge"
-		_room_holder.add_child(bridge)
-		bridge.build_room(hero)
+	elif room_node is RoomBridge:
+		var bridge: RoomBridge = room_node as RoomBridge
+		bridge.bind_hero(hero)
 		bridge.watchman_defeated.connect(_on_watchman_defeated)
 		bridge.back_door_entered.connect(func() -> void: _transition_to_room(0, 888.0, true))
 		bridge.next_door_entered.connect(func() -> void: _transition_to_room(2, 36.0, false))
@@ -240,19 +179,15 @@ func _load_room(idx: int, spawn_x: float, face_left: bool) -> void:
 			bridge.watchman.set_use_art_sprites(_use_art_sprites)
 			bridge.watchman.attack_hit_check.connect(_on_watchman_attack)
 			bridge.watchman.swing_sound_requested.connect(func() -> void: audio.play("watchman_swing", 0.06, -7.0))
-		_current_room = bridge
-		camera.limit_right = int(RoomBridge.ROOM_WIDTH)
+		camera.limit_right = int(bridge.room_width)
 		hero.configure_room(Callable(RoomBridge, "sample_terrain_y"), 16.0, 464.0, spawn_x, face_left)
 		hero.set_look_target_provider(Callable(bridge, "get_point_of_interest"))
-	else:
-		var hall := RoomBellHall.new()
-		hall.name = "RoomBellHall"
-		_room_holder.add_child(hall)
-		hall.build_room(hero)
+	elif room_node is RoomBellHall:
+		var hall: RoomBellHall = room_node as RoomBellHall
+		hall.bind_hero(hero)
 		hall.great_bell_rung.connect(_on_great_bell_rung)
 		hall.back_door_entered.connect(func() -> void: _transition_to_room(1, 444.0, true))
-		_current_room = hall
-		camera.limit_right = int(RoomBellHall.ROOM_WIDTH)
+		camera.limit_right = int(hall.room_width)
 		hero.configure_room(Callable(RoomBellHall, "sample_terrain_y"), 18.0, 444.0, spawn_x, face_left)
 		hero.set_look_target_provider(Callable(hall, "get_point_of_interest"))
 
@@ -727,45 +662,3 @@ func _run_qa_sequence() -> void:
 	print("[QA SUMMARY] PASS=%d FAIL=%d" % [_qa_pass, _qa_fail])
 	if _quit_when_done:
 		get_tree().quit(0 if _qa_fail == 0 else 1)
-
-
-# ============================================================================== ЛАКОНИЧНЫЙ ВЕРХНИЙ HUD (y = 0..20)
-class _ShowcaseHudCanvas extends Node2D:
-	var hp: int = 3
-	var max_hp: int = 3
-	var bell_pier_rung: bool = false
-	var bell_great_rung: bool = false
-	var room_title: String = "КОЛОКОЛЬНЫЙ ПРИЧАЛ"
-	var finale_alpha: float = 0.0
-	var audit_active: bool = false
-
-	func _draw() -> void:
-		var font: Font = ThemeDB.fallback_font
-		draw_rect(Rect2(Vector2(0.0, 0.0), Vector2(480.0, 20.0)), Color(0.04, 0.05, 0.09, 0.42))
-		draw_line(Vector2(0.0, 20.0), Vector2(480.0, 20.0), Color(0.32, 0.40, 0.50, 0.35), 1.0)
-
-		for i in max_hp:
-			var px: float = 10.0 + float(i) * 11.0
-			draw_rect(Rect2(Vector2(px - 1.0, 6.0), Vector2(9.0, 8.0)), Color("#14121b"))
-			var col: Color = Color("#e3bc68") if i < hp else Color("#282e3b")
-			draw_rect(Rect2(Vector2(px, 7.0), Vector2(7.0, 6.0)), col)
-			if i < hp:
-				draw_rect(Rect2(Vector2(px, 7.0), Vector2(7.0, 2.0)), Color("#fff2cc"))
-
-		for b in 2:
-			var bx: float = 54.0 + float(b) * 14.0
-			var by: float = 10.0
-			var rung: bool = bell_pier_rung if b == 0 else bell_great_rung
-			var pts := PackedVector2Array([
-				Vector2(bx, by - 4.0),
-				Vector2(bx + 4.0, by),
-				Vector2(bx, by + 4.0),
-				Vector2(bx - 4.0, by),
-			])
-			draw_colored_polygon(pts, Color("#7ff0e6") if rung else Color("#2a3444"))
-			draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]]), Color("#12161e"), 1.0)
-
-		if font != null:
-			var title_str: String = room_title + (" [AUDIT]" if audit_active else "")
-			draw_string(font, Vector2(158.0, 14.0), title_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("#dce6f2"))
-			draw_string(font, Vector2(354.0, 14.0), "A/D · SPACE · J · F1", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(0.68, 0.76, 0.86, 0.78))

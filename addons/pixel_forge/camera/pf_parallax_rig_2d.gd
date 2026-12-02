@@ -32,7 +32,7 @@ var _layers: Array[PFParallaxLayer2D] = []
 
 func _ready() -> void:
 	PFGrid.apply_nearest(self)
-	if preset_name != "custom":
+	if preset_name != "custom" and owner == null and scene_file_path == "":
 		PFParallaxPreset.builtin(preset_name).apply_to(self)
 	sync_layers()
 

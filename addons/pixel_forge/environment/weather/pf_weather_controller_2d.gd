@@ -99,7 +99,7 @@ func _ready() -> void:
 		m.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
 		material = m
 	_allocate_pool()
-	if preset_name != "custom":
+	if preset_name != "custom" and owner == null and scene_file_path == "":
 		PFWeatherPreset.builtin(preset_name).apply_to(self)
 	_seed_particles()
 	if not Engine.is_editor_hint():

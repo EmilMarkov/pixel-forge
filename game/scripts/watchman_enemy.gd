@@ -34,18 +34,21 @@ const WATCHMAN_EVENT_MAP := {
 	"hit": "attack_hit",
 }
 
-var patrol_min_x: float = 316.0
-var patrol_max_x: float = 442.0
+@export_group("Enemy Settings")
+@export var use_art_sprites: bool = true
+@export var max_hp: int = 3
+@export var patrol_min_x: float = 316.0
+@export var patrol_max_x: float = 442.0
+@export var facing_left: bool = true
+@export var art_manifest_path: String = WATCHMAN_MANIFEST_PATH
+
 const PATROL_SPEED := 34.0
 const DETECT_RANGE := 132.0
 const ATTACK_RANGE := 52.0
 
 var state: State = State.PATROL
 var hp: int = 3
-var max_hp: int = 3
-var facing_left: bool = true
 var velocity_x: float = 0.0
-var use_art_sprites: bool = true
 var art_clips_attached: int = 0
 
 var anim_controller: PFAnimationController2D = null
@@ -69,11 +72,59 @@ var _hit_emitted: bool = false
 
 func _ready() -> void:
 	PFGrid.apply_nearest(self)
-	_build_rig()
+	hp = max_hp
+	if has_node("WatchmanSkeleton"):
+		_bind_scene_rig()
+	else:
+		_build_rig_fallback()
+	_wire_runtime_rig()
 	set_use_art_sprites(use_art_sprites)
 
 
-func _build_rig() -> void:
+func _bind_scene_rig() -> void:
+	drop_shadow = get_node_or_null("WatchmanShadow") as PFDropShadow2D
+	skeleton = get_node_or_null("WatchmanSkeleton") as PFPixelSkeleton2D
+	skin = get_node_or_null("WatchmanSkin") as PFPixelSkin2D
+	animator = get_node_or_null("WatchmanAnimator") as PFLayeredAnimator2D
+	foot_stepper = get_node_or_null("WatchmanFootIK") as PFFootStepper2D
+	anim_controller = get_node_or_null("WatchmanAnimController") as PFAnimationController2D
+	hit_sparks = get_node_or_null("WatchmanHitSparks") as PFVfxEmitter2D
+	ember_vfx = get_node_or_null("WatchmanEmberAsh") as PFVfxEmitter2D
+	dissolve_ctrl = get_node_or_null("WatchmanDissolve") as PFDissolveController
+	banish_timeline = get_node_or_null("WatchmanBanishTimeline") as PFVfxTimeline
+	weapon_trail = get_node_or_null("WatchmanWeaponTrail") as PFMotionTrail2D
+	if skeleton != null:
+		skeleton.preview_idle_in_editor = false
+	if skin != null and skin.profile != null and skin.profile.part_configs.is_empty():
+		HYBRID_ASSETS.apply_watchman_hybrid_parts(skin)
+
+
+func _wire_runtime_rig() -> void:
+	if animator != null and not animator.frame_event.is_connected(_on_anim_event):
+		animator.frame_event.connect(_on_anim_event)
+	if anim_controller != null:
+		anim_controller.rebind_components(animator, skeleton, skin, foot_stepper, null, null)
+		anim_controller.setup_standard_library("heavy_watchman")
+	if animator != null and skeleton != null:
+		art_clips_attached = PFSpriteSheetAdapter.attach_manifest_to_animator(
+			animator,
+			art_manifest_path,
+			WATCHMAN_ART_MAP,
+			skeleton.profile,
+			WATCHMAN_EVENT_MAP
+		)
+		animator.play_pose("idle", "base", 0.0, false, "ease_out", true)
+	if dissolve_ctrl != null and skin != null:
+		dissolve_ctrl.bind_target(skin, ember_vfx)
+	if weapon_trail != null and skeleton != null and anim_controller != null:
+		weapon_trail.bind_skeleton_joint(skeleton, "item_tip")
+		weapon_trail.bind_position_provider(
+			anim_controller.get_authoritative_socket_world.bind("item_tip"),
+			anim_controller.get_authoritative_joint_world.bind("shoulder_n")
+		)
+
+
+func _build_rig_fallback() -> void:
 	drop_shadow = PFDropShadow2D.new()
 	drop_shadow.name = "WatchmanShadow"
 	drop_shadow.preset_name = "contact_oval"
@@ -105,7 +156,6 @@ func _build_rig() -> void:
 	animator.name = "WatchmanAnimator"
 	add_child(animator)
 	animator.skeleton_path = animator.get_path_to(skeleton)
-	animator.frame_event.connect(_on_anim_event)
 
 	foot_stepper = PFFootStepper2D.new()
 	foot_stepper.name = "WatchmanFootIK"
@@ -125,18 +175,6 @@ func _build_rig() -> void:
 	anim_controller.ik_master_weight = 1.0
 	anim_controller.procedural_weight = 0.35
 	add_child(anim_controller)
-	anim_controller.rebind_components(animator, skeleton, skin, foot_stepper, null, null)
-	anim_controller.setup_standard_library("heavy_watchman")
-
-	# Привязываем оригинальные художественные спрайты Дозорного ПРЯМО в единые PFPixelPoseClip!
-	art_clips_attached = PFSpriteSheetAdapter.attach_manifest_to_animator(
-		animator,
-		WATCHMAN_MANIFEST_PATH,
-		WATCHMAN_ART_MAP,
-		skeleton.profile,
-		WATCHMAN_EVENT_MAP
-	)
-	animator.play_pose("idle", "base", 0.0, false, "ease_out", true)
 
 	# 3.1 Pixel VFX Studio — искры удара с отскоком от камня, пепел и растворение при изгнании!
 	hit_sparks = PFVfxEmitter2D.new()
@@ -161,7 +199,6 @@ func _build_rig() -> void:
 	dissolve_ctrl.edge_width = 0.16
 	dissolve_ctrl.default_duration = 0.92
 	add_child(dissolve_ctrl)
-	dissolve_ctrl.bind_target(skin, ember_vfx)
 
 	banish_timeline = PFVfxTimeline.new()
 	banish_timeline.name = "WatchmanBanishTimeline"
@@ -182,11 +219,11 @@ func _build_rig() -> void:
 	weapon_trail.point_lifetime = 0.22
 	weapon_trail.z_index = 2
 	add_child(weapon_trail)
-	weapon_trail.bind_skeleton_joint(skeleton, "item_tip")
-	weapon_trail.bind_position_provider(
-		anim_controller.get_authoritative_socket_world.bind("item_tip"),
-		anim_controller.get_authoritative_joint_world.bind("shoulder_n")
-	)
+
+
+## Привязывает Дозорного (уже размещённого на сцене комнаты в редакторе!) к полу и цели без сброса его позиции и патруля.
+func bind_runtime(terrain_cb: Callable, target: Node2D) -> void:
+	setup(terrain_cb, target, global_position.x, patrol_min_x, patrol_max_x)
 
 
 func setup(terrain_cb: Callable, target: Node2D, spawn_x: float, min_x: float = 316.0, max_x: float = 442.0) -> void:

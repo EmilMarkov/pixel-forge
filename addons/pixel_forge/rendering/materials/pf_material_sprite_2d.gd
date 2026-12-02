@@ -97,7 +97,7 @@ var _preset_applied: bool = false
 
 
 func _ready() -> void:
-	if material_preset != "custom" and not _preset_applied:
+	if material_preset != "custom" and not _preset_applied and owner == null and scene_file_path == "":
 		_applying_preset = true
 		_preset_applied = true
 		PFMaterialPreset.builtin(material_preset).apply_to(self)

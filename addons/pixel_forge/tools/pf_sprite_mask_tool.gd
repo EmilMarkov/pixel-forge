@@ -35,6 +35,11 @@ const _BAYER4: Array[int] = [
 @export var preview_emission_mask: Texture2D = null
 
 
+func _validate_property(property: Dictionary) -> void:
+	if property.name in ["preview_variant", "preview_outline_mask", "preview_flash_mask", "preview_emission_mask"]:
+		property.usage &= ~PROPERTY_USAGE_STORAGE
+
+
 func rebuild_all_masks() -> Dictionary:
 	if source_texture == null:
 		return {}

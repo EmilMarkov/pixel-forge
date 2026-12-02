@@ -66,7 +66,7 @@ func _ready() -> void:
 	var mat := CanvasItemMaterial.new()
 	mat.light_mode = CanvasItemMaterial.LIGHT_MODE_UNSHADED
 	material = mat
-	if preset_name != "custom" and not _preset_applied:
+	if preset_name != "custom" and not _preset_applied and owner == null and scene_file_path == "":
 		_applying_preset = true
 		_preset_applied = true
 		PFAtmospherePreset.builtin(preset_name).apply_to(self)

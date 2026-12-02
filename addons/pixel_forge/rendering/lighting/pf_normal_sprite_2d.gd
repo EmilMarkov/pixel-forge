@@ -71,6 +71,13 @@ var _lit_mat: ShaderMaterial = null
 var _unshaded_mat: CanvasItemMaterial = null
 
 
+func _validate_property(property: Dictionary) -> void:
+	if property.name == "texture" and _canvas_tex != null and texture == _canvas_tex:
+		property.usage &= ~PROPERTY_USAGE_STORAGE
+	elif property.name == "material" and (material == _lit_mat or material == _unshaded_mat):
+		property.usage &= ~PROPERTY_USAGE_STORAGE
+
+
 func _ready() -> void:
 	PFGrid.apply_nearest(self)
 	if albedo_texture == null and texture != null and not (texture is CanvasTexture):

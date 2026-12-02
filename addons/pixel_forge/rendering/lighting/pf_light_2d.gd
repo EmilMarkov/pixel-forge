@@ -13,6 +13,7 @@ extends Node2D
 		preset_name = v
 		if v != "custom" and not _applying_preset:
 			_applying_preset = true
+			_preset_applied = true
 			var p: PFLightPreset = PFLightPreset.builtin(v)
 			p.apply_to(self)
 			_applying_preset = false
@@ -117,13 +118,15 @@ var _t: float = 0.0
 var _env_energy_mult: float = 1.0
 var _env_bounce_mult: float = 1.0
 var _applying_preset: bool = false
+var _preset_applied: bool = false
 
 
 func _ready() -> void:
 	add_to_group(&"pf_lights")
 	_ensure_children()
-	if preset_name != "custom" and preset == null:
+	if preset_name != "custom" and preset == null and not _preset_applied and owner == null and scene_file_path == "":
 		_applying_preset = true
+		_preset_applied = true
 		PFLightPreset.builtin(preset_name).apply_to(self)
 		_applying_preset = false
 	else:

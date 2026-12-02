@@ -49,7 +49,7 @@ var _leaf_accum: float = 0.0
 
 func _ready() -> void:
 	PFGrid.apply_nearest(self)
-	if preset_name != "custom":
+	if preset_name != "custom" and owner == null and scene_file_path == "":
 		PFFoliagePreset.builtin(preset_name).apply_to(self)
 	else:
 		rebuild_tree()

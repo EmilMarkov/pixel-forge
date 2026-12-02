@@ -47,7 +47,7 @@ var _base_visual_pos: Vector2 = Vector2.ZERO
 func _ready() -> void:
 	PFGrid.apply_nearest(self)
 	hp = max_hp
-	if preset_name != "custom":
+	if preset_name != "custom" and owner == null and scene_file_path == "":
 		PFDestructionPreset.builtin(preset_name).apply_to(self)
 	_sync_visual_node()
 
