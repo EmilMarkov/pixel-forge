@@ -45,6 +45,8 @@ extends Node2D
 
 var _target_node: Node2D = null
 var _skeleton: PFPixelSkeleton2D = null
+var _pos_provider: Callable = Callable()
+var _pivot_provider: Callable = Callable()
 var _points: Array[Dictionary] = []  # { "pos": Vector2, "age": float, "life": float }
 var _was_emitting: bool = false
 
@@ -63,6 +65,11 @@ func _ready() -> void:
 func bind_skeleton_joint(sk: PFPixelSkeleton2D, joint_name: String = "item_tip") -> void:
 	_skeleton = sk
 	skeleton_joint = joint_name
+
+
+func bind_position_provider(pos_cb: Callable, pivot_cb: Callable = Callable()) -> void:
+	_pos_provider = pos_cb
+	_pivot_provider = pivot_cb
 
 
 func bind_target_node(n: Node2D) -> void:
@@ -108,10 +115,19 @@ func sample_now(custom_world_pos: Vector2 = Vector2(INF, INF)) -> void:
 		queue_redraw()
 		return
 	if dist >= min_sample_dist_px:
-		# Если шлейф привязан к оружию скелета и произошёл быстрый ступенчатый взмах (12-24 FPS),
+		# Если шлейф привязан к оружию скелета/контроллера и произошёл быстрый ступенчатый взмах (12-24 FPS),
 		# заполняем промежуточные точки по истинной дуге вокруг плеча (arc_pivot_joint), а не прямой хордой!
-		if enable_arc_subdivision and dist > 7.5 and _skeleton != null and is_instance_valid(_skeleton) and arc_pivot_joint != "" and _skeleton.joints.has(arc_pivot_joint):
-			var piv: Vector2 = _skeleton.get_joint_world(arc_pivot_joint)
+		var has_piv: bool = false
+		var piv: Vector2 = Vector2.ZERO
+		if _pivot_provider.is_valid():
+			var pv: Variant = _pivot_provider.call()
+			if pv is Vector2:
+				piv = pv as Vector2
+				has_piv = true
+		elif _skeleton != null and is_instance_valid(_skeleton) and arc_pivot_joint != "" and _skeleton.joints.has(arc_pivot_joint):
+			piv = _skeleton.get_joint_world(arc_pivot_joint)
+			has_piv = true
+		if enable_arc_subdivision and dist > 7.5 and has_piv:
 			var v0: Vector2 = head_p - piv
 			var v1: Vector2 = wp - piv
 			var r0: float = v0.length()
@@ -134,6 +150,10 @@ func sample_now(custom_world_pos: Vector2 = Vector2(INF, INF)) -> void:
 
 
 func _get_sample_world_pos() -> Vector2:
+	if _pos_provider.is_valid():
+		var v: Variant = _pos_provider.call()
+		if v is Vector2:
+			return v as Vector2
 	_bind_targets()
 	if _skeleton != null and is_instance_valid(_skeleton) and not _skeleton.joints.is_empty():
 		return _skeleton.get_joint_world(skeleton_joint)

@@ -72,6 +72,14 @@ var _buf_layer: PFPixelPose = null
 var _cached_skeleton: PFPixelSkeleton2D = null
 var _pending_events: Array[Dictionary] = []
 
+# Единый источник художественного кадра (Annotated Sprite Frame) в том же микшере!
+var sprite_frame_authoritative_events: bool = false
+var _active_sprite_frame: PFSpriteFrameMeta = null
+var _active_sprite_frame_idx: int = -1
+var _active_sprite_clip_name: String = ""
+var _active_sprite_layer_name: String = ""
+var _active_sprite_phase: float = 0.0
+
 
 func _ready() -> void:
 	PFGrid.apply_nearest(self)
@@ -156,6 +164,7 @@ func add_pose_layer(layer_name: String, priority: int = 0, mask: int = PFPixelPo
 		"xfade_dur": 0.0,
 		"xfade_elapsed": 0.0,
 		"xfade_curve": "ease_out",
+		"sprite_frame_idx": -1,
 	}
 	_rebuild_pose_order()
 
@@ -220,6 +229,7 @@ func play_pose(
 	st["playing"] = true
 	st["target_weight"] = 1.0
 	st["fade_speed"] = 1.0 / maxf(0.015, fade_sec) if fade_sec > 0.005 else 999.0
+	st["sprite_frame_idx"] = -1
 
 
 func stop_pose_layer(layer_name: String, fade_sec: float = 0.10) -> void:
@@ -258,7 +268,7 @@ func set_pose_layer_distance_driven(layer_name: String, enabled: bool) -> void:
 
 ## Продвинуть фазу слоя по пройденному расстоянию (для синхронизации локомоции без скольжения!).
 func advance_pose_layer_phase(layer_name: String, delta_phase_01: float) -> void:
-	if not _pose_layers.has(layer_name):
+	if not _pose_layers.has(layer_name) or delta_phase_01 <= 0.000001:
 		return
 	var st: Dictionary = _pose_layers[layer_name] as Dictionary
 	var clip: PFPixelPoseClip = st["clip"] as PFPixelPoseClip
@@ -276,14 +286,82 @@ func advance_pose_layer_phase(layer_name: String, delta_phase_01: float) -> void
 		next_t = clampf(next_t, 0.0, dur)
 	st["time"] = next_t
 	var cur_u: float = clampf(next_t / dur, 0.0, 1.0)
-	var evs: Array[String] = clip.collect_events(prev_u, cur_u, wrapped)
-	for ev_nm in evs:
-		_pending_events.append({
-			"layer": layer_name,
-			"clip": clip.clip_name,
-			"frame": int(roundf(cur_u * 10.0)),
-			"event": ev_nm,
-		})
+	if sprite_frame_authoritative_events and clip.has_sprite_frames() and clip.sprite_events_authoritative:
+		var prev_fi: int = int(st.get("sprite_frame_idx", -1))
+		var cur_fi: int = clip.sample_sprite_frame_index(cur_u)
+		_collect_sprite_frame_events(layer_name, clip, prev_fi, cur_fi, wrapped)
+		st["sprite_frame_idx"] = cur_fi
+	else:
+		var evs: Array[String] = clip.collect_events(prev_u, cur_u, wrapped)
+		for ev_nm in evs:
+			_pending_events.append({
+				"layer": layer_name,
+				"clip": clip.clip_name,
+				"frame": int(roundf(cur_u * 10.0)),
+				"event": ev_nm,
+				"source": "pose_clip",
+			})
+
+
+func _collect_sprite_frame_events(layer_name: String, clip: PFPixelPoseClip, prev_fi: int, cur_fi: int, wrapped: bool) -> void:
+	if clip == null or not clip.has_sprite_frames():
+		return
+	var n: int = clip.sprite_frames.size()
+	if cur_fi < 0 or cur_fi >= n:
+		return
+	var visited: Array[int] = []
+	if prev_fi < 0:
+		visited.append(cur_fi)
+	elif wrapped:
+		for i in range(prev_fi + 1, n):
+			visited.append(i)
+		for i in range(0, cur_fi + 1):
+			visited.append(i)
+	elif cur_fi > prev_fi:
+		for i in range(prev_fi + 1, cur_fi + 1):
+			visited.append(i)
+	for fi in visited:
+		var fm: PFSpriteFrameMeta = clip.get_sprite_frame(fi)
+		if fm == null or fm.events.is_empty():
+			continue
+		for ev_nm in fm.events:
+			_pending_events.append({
+				"layer": layer_name,
+				"clip": clip.clip_name,
+				"frame": fi,
+				"event": String(ev_nm),
+				"source": "sprite_frame",
+			})
+
+
+func get_active_sprite_frame() -> PFSpriteFrameMeta:
+	return _active_sprite_frame
+
+
+func get_active_sprite_frame_index() -> int:
+	return _active_sprite_frame_idx
+
+
+func get_active_sprite_clip_name() -> String:
+	return _active_sprite_clip_name
+
+
+func get_active_sprite_layer_name() -> String:
+	return _active_sprite_layer_name
+
+
+func get_active_pose_clip(layer_name: String = "base") -> PFPixelPoseClip:
+	if not _pose_layers.has(layer_name):
+		return null
+	return (_pose_layers[layer_name] as Dictionary).get("clip", null) as PFPixelPoseClip
+
+
+func has_any_sprite_frames() -> bool:
+	for k in _pose_clip_map.keys():
+		var c: PFPixelPoseClip = _pose_clip_map[k] as PFPixelPoseClip
+		if c != null and c.has_sprite_frames():
+			return true
+	return false
 
 
 func get_pose_layer_phase(layer_name: String) -> float:
@@ -379,12 +457,18 @@ func _sample_layer_pose_into(st: Dictionary, out: PFPixelPose) -> void:
 
 
 ## Детерминированный шаг микшера (Этапы 3–6 конвейера):
-## Заполняет `out_pose` (без аллокаций), а события складывает в очередь до flush_pending_events()!
+## Заполняет `out_pose` (без аллокаций), вычисляет единый активный `PFSpriteFrameMeta`
+## и складывает события в очередь строго до flush_pending_events()!
 func evaluate_pose_into(dt: float, out_pose: PFPixelPose, auto_flush_events: bool = false) -> bool:
 	if _pose_layers.is_empty():
 		return false
 	_ensure_buffers()
 	var has_pose: bool = false
+	_active_sprite_frame = null
+	_active_sprite_frame_idx = -1
+	_active_sprite_clip_name = ""
+	_active_sprite_layer_name = ""
+	_active_sprite_phase = 0.0
 
 	for ln in _pose_layer_order:
 		var st: Dictionary = _pose_layers[ln] as Dictionary
@@ -421,6 +505,7 @@ func evaluate_pose_into(dt: float, out_pose: PFPixelPose, auto_flush_events: boo
 				var eff_dt: float = dt * float(st["speed_scale"])
 				st["time"] = float(st["time"]) + eff_dt
 				var wrapped: bool = false
+				var finished_now: bool = false
 				if float(st["time"]) >= dur:
 					if clip.loop:
 						st["time"] = fposmod(float(st["time"]), dur)
@@ -428,17 +513,29 @@ func evaluate_pose_into(dt: float, out_pose: PFPixelPose, auto_flush_events: boo
 					else:
 						st["time"] = dur
 						st["playing"] = false
+						finished_now = true
 						if ln != "base":
 							st["target_weight"] = 0.0
-						var final_evs: Array[String] = clip.collect_events(prev_u, 1.0, false)
-						for ev_nm in final_evs:
-							_pending_events.append({"layer": ln, "clip": clip.clip_name, "frame": 10, "event": ev_nm})
-						_pending_events.append({"finished": true, "layer": ln, "clip": clip.clip_name})
 				var cur_u: float = clampf(float(st["time"]) / dur, 0.0, 1.0)
-				if bool(st["playing"]):
-					var evs: Array[String] = clip.collect_events(prev_u, cur_u, wrapped)
+				var use_sprite_ev: bool = sprite_frame_authoritative_events and clip.has_sprite_frames() and clip.sprite_events_authoritative
+				if use_sprite_ev:
+					var prev_fi: int = int(st.get("sprite_frame_idx", -1))
+					var cur_fi: int = clip.sample_sprite_frame_index(cur_u)
+					_collect_sprite_frame_events(ln, clip, prev_fi, cur_fi, wrapped)
+					st["sprite_frame_idx"] = cur_fi
+				else:
+					var end_u: float = 1.0 if finished_now else cur_u
+					var evs: Array[String] = clip.collect_events(prev_u, end_u, wrapped)
 					for ev_nm in evs:
-						_pending_events.append({"layer": ln, "clip": clip.clip_name, "frame": int(roundf(cur_u * 10.0)), "event": ev_nm})
+						_pending_events.append({
+							"layer": ln,
+							"clip": clip.clip_name,
+							"frame": 10 if finished_now else int(roundf(cur_u * 10.0)),
+							"event": ev_nm,
+							"source": "pose_clip",
+						})
+				if finished_now:
+					_pending_events.append({"finished": true, "layer": ln, "clip": clip.clip_name})
 
 		var layer_w: float = float(st["weight"])
 		if layer_w <= 0.001:
@@ -454,6 +551,31 @@ func evaluate_pose_into(dt: float, out_pose: PFPixelPose, auto_flush_events: boo
 			PFPixelPose.apply_additive_into(out_pose, _buf_layer, clip.reference_pose, layer_w, out_pose, mask_i)
 		else:
 			PFPixelPose.blend_into(out_pose, _buf_layer, layer_w, out_pose, mask_i)
+
+		# Выбираем авторитетный художественный кадр (наивысший активный non-additive слой с sprite_frames!)
+		if not is_add and clip.has_sprite_frames():
+			var fading_out: bool = (float(st["target_weight"]) <= 0.01 and layer_w < 0.35)
+			if not fading_out or _active_sprite_frame == null:
+				var u_layer: float = clampf(float(st["time"]) / maxf(0.04, clip.duration), 0.0, 1.0)
+				var s_fi: int = clip.sample_sprite_frame_index(u_layer)
+				var s_fm: PFSpriteFrameMeta = clip.get_sprite_frame(s_fi)
+				if s_fm != null:
+					_active_sprite_frame = s_fm
+					_active_sprite_frame_idx = s_fi
+					_active_sprite_clip_name = clip.clip_name
+					_active_sprite_layer_name = ln
+					_active_sprite_phase = u_layer
+					if int(st.get("sprite_frame_idx", -1)) < 0:
+						st["sprite_frame_idx"] = s_fi
+						if sprite_frame_authoritative_events and clip.sprite_events_authoritative and not s_fm.events.is_empty():
+							for ev_nm in s_fm.events:
+								_pending_events.append({
+									"layer": ln,
+									"clip": clip.clip_name,
+									"frame": s_fi,
+									"event": String(ev_nm),
+									"source": "sprite_frame",
+								})
 
 	if auto_flush_events:
 		flush_pending_events()

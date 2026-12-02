@@ -1,15 +1,37 @@
 class_name WatchmanEnemy
 extends Node2D
-## Дозорный колокольни — тяжёлый боевой противник (Pixel Forge v3 Hybrid Animation System):
-## - Стиль "heavy_watchman" (Blasphemous: массивная поступь 12 FPS, выраженная масса, глубокий замах с удержанием!);
-## - Единый PFAnimationController2D с синхронизацией фазы шага (нулевое скольжение стоп!) и Contact IK & Foot Locking;
-## - Чёткий красный телеграф замаха (set_telegraph), аддитивная отдача при попадании и драматичное поражение.
+## Дозорный колокольни — тяжёлый боевой противник (Pixel Forge v4 Unified Hybrid System):
+## ЕДИНЫЙ источник анимации, кадров, сокетов и событий — PFAnimationController2D + PFLayeredAnimator2D!
+## - ZERO параллельных таймеров спрайтов: художественные кадры watchman.json привязаны к PFPixelPoseClip;
+## - Стиль "heavy_watchman" (массивная поступь 10–12 FPS, выраженная масса, глубокий замах с удержанием!);
+## - Багровый шлейф булавы привязан к авторитетному сокету item_tip контроллера в любом DisplayMode!
 
 signal defeated(world_pos: Vector2)
 signal attack_hit_check(world_pos: Vector2, facing_dir: float, reach_px: float)
 signal swing_sound_requested()
 
 enum State { PATROL, WINDUP, SWING, RECOVER, STAGGER, DEFEATED }
+
+const WATCHMAN_MANIFEST_PATH := "res://game/assets/orig/anim/enemies/watchman.json"
+const WATCHMAN_ART_MAP := {
+	"idle": "idle",
+	"start_walk": "walk:0..2",
+	"walk": "walk",
+	"start_run": "walk:0..2",
+	"run": "walk",
+	"stop": "idle:0..2",
+	"turn": "turn",
+	"attack_anticipation": "windup",
+	"attack_action": "attack",
+	"attack_recovery": "recover",
+	"stagger": "block",
+	"hurt": "block",
+	"death": "death",
+}
+const WATCHMAN_EVENT_MAP := {
+	"step": "footstep",
+	"hit": "attack_hit",
+}
 
 var patrol_min_x: float = 316.0
 var patrol_max_x: float = 442.0
@@ -23,6 +45,7 @@ var max_hp: int = 3
 var facing_left: bool = true
 var velocity_x: float = 0.0
 var use_art_sprites: bool = true
+var art_clips_attached: int = 0
 
 var anim_controller: PFAnimationController2D = null
 var skeleton: PFPixelSkeleton2D = null
@@ -41,14 +64,10 @@ var _target_node: Node2D = null
 var _state_t: float = 0.0
 var _patrol_dir: float = -1.0
 var _hit_emitted: bool = false
-var _art_sheet: Dictionary = {}
-var _art_anim: StringName = &"idle"
-var _art_time: float = 0.0
 
 
 func _ready() -> void:
 	PFGrid.apply_nearest(self)
-	_art_sheet = OrigSheetLoader.load_sheet("res://game/assets/orig/anim/enemies/watchman.json")
 	_build_rig()
 	set_use_art_sprites(use_art_sprites)
 
@@ -84,6 +103,7 @@ func _build_rig() -> void:
 	animator.name = "WatchmanAnimator"
 	add_child(animator)
 	animator.skeleton_path = animator.get_path_to(skeleton)
+	animator.frame_event.connect(_on_anim_event)
 
 	foot_stepper = PFFootStepper2D.new()
 	foot_stepper.name = "WatchmanFootIK"
@@ -105,6 +125,16 @@ func _build_rig() -> void:
 	add_child(anim_controller)
 	anim_controller.rebind_components(animator, skeleton, skin, foot_stepper, null, null)
 	anim_controller.setup_standard_library("heavy_watchman")
+
+	# Привязываем оригинальные художественные спрайты Дозорного ПРЯМО в единые PFPixelPoseClip!
+	art_clips_attached = PFSpriteSheetAdapter.attach_manifest_to_animator(
+		animator,
+		WATCHMAN_MANIFEST_PATH,
+		WATCHMAN_ART_MAP,
+		skeleton.profile,
+		WATCHMAN_EVENT_MAP
+	)
+	animator.play_pose("idle", "base", 0.0, false, "ease_out", true)
 
 	# 3.1 Pixel VFX Studio — искры удара с отскоком от камня, пепел и растворение при изгнании!
 	hit_sparks = PFVfxEmitter2D.new()
@@ -140,7 +170,7 @@ func _build_rig() -> void:
 	banish_timeline.dissolve_path = banish_timeline.get_path_to(dissolve_ctrl)
 	banish_timeline.load_preset("boss_banish_combo")
 
-	# 3.3 Advanced Trails 2D — багровый шлейф тяжёлой булавы при замахе
+	# 3.3 Advanced Trails 2D — багровый шлейф тяжёлой булавы, привязанный к единому контроллеру!
 	weapon_trail = PFMotionTrail2D.new()
 	weapon_trail.name = "WatchmanWeaponTrail"
 	weapon_trail.preset_name = "crimson_blood_echo"
@@ -151,6 +181,10 @@ func _build_rig() -> void:
 	weapon_trail.z_index = 2
 	add_child(weapon_trail)
 	weapon_trail.bind_skeleton_joint(skeleton, "item_tip")
+	weapon_trail.bind_position_provider(
+		anim_controller.get_authoritative_socket_world.bind("item_tip"),
+		anim_controller.get_authoritative_joint_world.bind("shoulder_n")
+	)
 
 
 func setup(terrain_cb: Callable, target: Node2D, spawn_x: float, min_x: float = 316.0, max_x: float = 442.0) -> void:
@@ -178,71 +212,40 @@ func setup(terrain_cb: Callable, target: Node2D, spawn_x: float, min_x: float = 
 	if anim_controller != null:
 		anim_controller.auto_locomotion_enabled = true
 		anim_controller.set_motion_state(Vector2.ZERO, true, true, false, false)
+		anim_controller.force_base_clip("idle", 0.0)
 		anim_controller.notify_teleport()
 		anim_controller.step_pipeline(0.016)
-	_art_anim = &"idle"
-	_art_time = 0.0
-	_sync_art_frame(0.0)
+
+
+func set_display_mode(mode: PFAnimationController2D.DisplayMode) -> void:
+	var want_art: bool = (mode == PFAnimationController2D.DisplayMode.FULL_SPRITE) and art_clips_attached > 0
+	use_art_sprites = want_art
+	if anim_controller != null:
+		var eff_mode: PFAnimationController2D.DisplayMode = mode
+		if mode == PFAnimationController2D.DisplayMode.FULL_SPRITE and art_clips_attached <= 0:
+			eff_mode = PFAnimationController2D.DisplayMode.PROCEDURAL
+		anim_controller.set_display_mode(eff_mode)
+		anim_controller.step_pipeline(0.001)
 
 
 func set_use_art_sprites(enabled: bool) -> void:
-	use_art_sprites = enabled and not _art_sheet.is_empty()
-	if skin == null:
-		return
-	if use_art_sprites:
-		skin.render_mode = PFPixelSkin2D.SkinRenderMode.FULL_FRAME_OVERRIDE
-		skin.outline_enabled = false
-		skin.relight_key_amt = 0.05
-		skin.relight_front_amt = 0.03
-		skin.relight_rim_amt = 0.14
-		skin.relight_shade_amt = 0.0
-		_sync_art_frame(0.0)
-	else:
-		skin.render_mode = PFPixelSkin2D.SkinRenderMode.PROCEDURAL_GEOMETRY
-		skin.outline_enabled = true
-		skin.relight_key_amt = 0.22
-		skin.relight_front_amt = 0.12
-		skin.relight_rim_amt = 0.30
-		skin.relight_shade_amt = 0.18
-		skin.clear_override_frame()
+	set_display_mode(
+		PFAnimationController2D.DisplayMode.FULL_SPRITE if enabled else PFAnimationController2D.DisplayMode.PROCEDURAL
+	)
 
 
-func _sync_art_frame(dt: float) -> void:
-	if not use_art_sprites or _art_sheet.is_empty() or skin == null:
+func _on_anim_event(_layer: String, _clip: String, _frame: int, ev: String) -> void:
+	if ev == "attack_hit" and state == State.SWING and not _hit_emitted:
+		_emit_swing_hit()
+
+
+func _emit_swing_hit() -> void:
+	if _hit_emitted:
 		return
-	var desired: StringName = &"idle"
-	match state:
-		State.PATROL:
-			desired = &"walk" if absf(velocity_x) > 4.0 else &"idle"
-		State.WINDUP:
-			desired = &"windup"
-		State.SWING:
-			desired = &"attack"
-		State.RECOVER:
-			desired = &"recover"
-		State.STAGGER:
-			desired = &"block"
-		State.DEFEATED:
-			desired = &"death"
-	if desired != _art_anim:
-		_art_anim = desired
-		_art_time = 0.0
-	else:
-		_art_time += dt
-	var meta: Dictionary = _art_sheet["meta"] as Dictionary
-	var anims: Dictionary = meta.get("animations", {}) as Dictionary
-	var a_key: String = String(_art_anim)
-	if not anims.has(a_key):
-		a_key = "idle"
-	var a: Dictionary = anims.get(a_key, {}) as Dictionary
-	var fps: float = maxf(1.0, float(a.get("fps", 8.0)))
-	var cnt: int = maxi(1, int(a.get("frames", 1)))
-	var loop_b: bool = bool(a.get("loop", true))
-	var fi: int = int(floorf(_art_time * fps))
-	fi = (fi % cnt) if loop_b else clampi(fi, 0, cnt - 1)
-	var info: Dictionary = OrigSheetLoader.get_frame_tex_and_origin(_art_sheet, StringName(a_key), fi)
-	if not info.is_empty():
-		skin.set_override_frame(info["texture"] as Texture2D, info["origin"] as Vector2)
+	_hit_emitted = true
+	var fdir: float = -1.0 if facing_left else 1.0
+	var impact_p: Vector2 = anim_controller.get_authoritative_socket_world("item_tip") if anim_controller != null else (global_position + Vector2(fdir * 26.0, -22.0))
+	attack_hit_check.emit(impact_p, fdir, 34.0)
 
 
 func _sample_y(wx: float) -> float:
@@ -302,7 +305,7 @@ func force_telegraph_pose() -> void:
 	if state == State.DEFEATED:
 		return
 	state = State.WINDUP
-	_state_t = 0.48
+	_state_t = 0.42
 	_hit_emitted = false
 	if skin != null:
 		skin.set_telegraph(1.0, Color("#f23c38"))
@@ -331,7 +334,7 @@ func _process(delta: float) -> void:
 			if dist_to_hero <= ATTACK_RANGE:
 				facing_left = hero_dx < 0.0
 				state = State.WINDUP
-				_state_t = 0.48
+				_state_t = 0.42
 				_hit_emitted = false
 				velocity_x = 0.0
 				if anim_controller != null:
@@ -357,7 +360,7 @@ func _process(delta: float) -> void:
 				skin.set_telegraph(pulse, Color("#f23c38"))
 			if _state_t <= 0.0:
 				state = State.SWING
-				_state_t = 0.26
+				_state_t = 0.34
 				_hit_emitted = false
 				var lunge_dir: float = -1.0 if facing_left else 1.0
 				velocity_x = lunge_dir * 82.0
@@ -372,10 +375,8 @@ func _process(delta: float) -> void:
 		State.SWING:
 			velocity_x = move_toward(velocity_x, 0.0, 320.0 * dt)
 			_state_t -= dt
-			if not _hit_emitted and _state_t <= 0.16:
-				_hit_emitted = true
-				var fdir: float = -1.0 if facing_left else 1.0
-				attack_hit_check.emit(global_position + Vector2(fdir * 26.0, -22.0), fdir, 34.0)
+			if not _hit_emitted and _state_t <= 0.22:
+				_emit_swing_hit()
 			if _state_t <= 0.0:
 				state = State.RECOVER
 				_state_t = 0.56
@@ -407,7 +408,6 @@ func _process(delta: float) -> void:
 
 	if anim_controller != null:
 		anim_controller.set_motion_state(Vector2(velocity_x, 0.0), true, facing_left, false, false)
-	_sync_art_frame(dt)
 
 	if drop_shadow != null and dissolve_ctrl != null:
 		drop_shadow.modulate.a = clampf(1.0 - dissolve_ctrl.dissolve_amount, 0.0, 1.0)

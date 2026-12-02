@@ -1,11 +1,11 @@
 class_name HeroController
 extends Node2D
-## Герой шоукейса «Ниже звона» — Настройщик колоколов (Pixel Forge v3 Hybrid Animation System):
-## Управляется единым детерминированным 15-этапным PFAnimationController2D:
-## - Стиль "agile_tuner" (Dead Cells / Katana ZERO: резкие 16 FPS акценты, start/walk/run/stop/turn/crouch/jump/land/dash/strike);
-## - Синхронизация фазы шага с пройденным расстоянием (нулевое скольжение стоп!);
-## - Contact IK & Foot Locking с адаптацией таза, склонами, ступенями, краями платформ и движущимися платформами;
-## - Реальный Crossfade + аддитивные слои (add_land_impact, add_hurt_flinch, add_turn_lean) + синхронизированные события.
+## Герой шоукейса «Ниже звона» — Мира, Настройщик колоколов (Pixel Forge v4 Unified Hybrid System):
+## ЕДИНЫЙ источник анимации, кадров, сокетов и событий — PFAnimationController2D + PFLayeredAnimator2D!
+## - ZERO параллельных таймеров спрайтов: художественные кадры mira.json живут внутри PFPixelPoseClip (PFSpriteFrameMeta);
+## - Режим FULL_SPRITE использует авторитетные кадры, сокеты (item_tip/feet) и события прямо из микшера (без фейкового IK);
+## - Режимы HYBRID_PARTS и PROCEDURAL используют Contact IK, 7-state Foot Locking, Pelvis CSP и Heel/Toe Pivot;
+## - Шлейф камертона, вспышки и отпечатки стоп привязаны к авторитетным сокетам PFAnimationController2D!
 
 signal strike_impact(world_pos: Vector2, facing_dir: float, reach_px: float)
 signal step_sound_requested(heavy: bool)
@@ -25,6 +25,38 @@ const DASH_COOLDOWN := 0.42
 const COYOTE_TIME := 0.10
 const JUMP_BUFFER := 0.10
 
+const MIRA_MANIFEST_PATH := "res://game/assets/orig/anim/mira/mira.json"
+const MIRA_ART_MAP := {
+	"idle": "idle",
+	"start_walk": "run:0..2",
+	"walk": "run",
+	"start_run": "run:0..2",
+	"run": "run",
+	"stop": "run_stop",
+	"turn": "turn",
+	"crouch": "land_hard:2",
+	"jump_takeoff": "jump:0",
+	"jump_rise": "jump:1..2",
+	"jump_apex": "jump:3",
+	"fall": "fall",
+	"soft_landing": "land",
+	"heavy_landing": "land_hard",
+	"dash": "dash",
+	"dash_recovery": "run_stop:1..3",
+	"strike": "attack",
+	"strike_air": "attack_air",
+	"interaction": "interact",
+	"hurt": "land_hard:0..1",
+	"death": "death",
+}
+const MIRA_EVENT_MAP := {
+	"step": "footstep",
+	"hit_on": "strike_hit",
+	"heavy_landing:land": "heavy_land",
+	"soft_landing:land": "land_contact",
+	"dash": "dash_burst",
+}
+
 var velocity: Vector2 = Vector2.ZERO
 var facing_left: bool = false
 var on_floor: bool = true
@@ -34,6 +66,7 @@ var hp: int = 3
 var bounds_min_x: float = 22.0
 var bounds_max_x: float = 696.0
 var use_art_sprites: bool = true
+var art_clips_attached: int = 0
 
 # AI/QA override controls
 var input_override_active: bool = false
@@ -68,16 +101,11 @@ var _attack_cd: float = 0.0
 var _weapon_trail_t: float = 0.0
 var _invuln_t: float = 0.0
 var _was_on_floor: bool = true
-var _art_sheet: Dictionary = {}
-var _art_anim: StringName = &"idle"
-var _art_time: float = 0.0
-var _art_oneshot_left: float = 0.0
-var _was_moving_fast: bool = false
+var _step_alt_near: bool = true
 
 
 func _ready() -> void:
 	PFGrid.apply_nearest(self)
-	_art_sheet = OrigSheetLoader.load_sheet("res://game/assets/orig/anim/mira/mira.json")
 	_build_rig()
 	set_use_art_sprites(use_art_sprites)
 
@@ -92,7 +120,7 @@ func _build_rig() -> void:
 	drop_shadow.shadow_color = Color(0.03, 0.04, 0.10, 0.62)
 	add_child(drop_shadow)
 
-	# 2. Анатомический скелет (без двойного сглаживания, с адаптацией таза и лимитами колена!)
+	# 2. Анатомический скелет (откалиброван под пропорции Миры 47px, Pelvis CSP + Heel/Toe Pivot!)
 	skeleton = PFPixelSkeleton2D.new()
 	skeleton.name = "HeroSkeleton"
 	skeleton.profile = PFRigProfile.builtin("bell_tuner")
@@ -101,7 +129,7 @@ func _build_rig() -> void:
 	skeleton.preview_idle_in_editor = false
 	add_child(skeleton)
 
-	# 3. Гибридный пиксельный скиннинг (1:1 SubViewport + Temporal Stability + 4 режима!)
+	# 3. Гибридный пиксельный скиннинг (1:1 SubViewport + Coherent Pixel Snap + 4 режима!)
 	skin = PFPixelSkin2D.new()
 	skin.name = "HeroSkin"
 	skin.profile_preset = "bell_tuner"
@@ -111,14 +139,14 @@ func _build_rig() -> void:
 	add_child(skin)
 	skin.skeleton_path = skin.get_path_to(skeleton)
 
-	# 4. Микшер анимаций (Real Crossfade + Override + Additive + Artistic FPS)
+	# 4. Единый микшер анимаций (Real Crossfade + Override + Additive + Annotated Sprite Frames!)
 	animator = PFLayeredAnimator2D.new()
 	animator.name = "HeroAnimator"
 	add_child(animator)
 	animator.skeleton_path = animator.get_path_to(skeleton)
 	animator.frame_event.connect(_on_anim_event)
 
-	# 5. Контактная система IK ног и Foot Locking (клип задаёт фазы шага — без конфликта!)
+	# 5. Контактная система IK ног и 7-состояний Foot Locking
 	foot_stepper = PFFootStepper2D.new()
 	foot_stepper.name = "HeroFootIK"
 	foot_stepper.mode = PFFootStepper2D.StepperMode.HYBRID_CONTACT_LOCK
@@ -129,7 +157,7 @@ func _build_rig() -> void:
 	add_child(foot_stepper)
 	foot_stepper.skeleton_path = foot_stepper.get_path_to(skeleton)
 
-	# 6. Спокойный поворот головы к ближайшей цели (без дёргания при проходе под объектами!)
+	# 6. Спокойный поворот головы к ближайшей цели
 	head_look = PFHeadLook2D.new()
 	head_look.name = "HeroHeadLook"
 	head_look.position = Vector2(0.0, -34.0)
@@ -156,7 +184,7 @@ func _build_rig() -> void:
 	add_child(proc_rig)
 	proc_rig.skeleton_path = proc_rig.get_path_to(skeleton)
 
-	# 8. ЕДИНЫЙ 15-ЭТАПНЫЙ КОНТРОЛЛЕР ГИБРИДНОГО КОНВЕЙЕРА!
+	# 8. ЕДИНЫЙ КОНТРОЛЛЕР ГИБРИДНОГО КОНВЕЙЕРА!
 	anim_controller = PFAnimationController2D.new()
 	anim_controller.name = "HeroAnimController"
 	anim_controller.animation_mode = PFAnimationController2D.AnimationMode.HYBRID
@@ -170,6 +198,18 @@ func _build_rig() -> void:
 	add_child(anim_controller)
 	anim_controller.rebind_components(animator, skeleton, skin, foot_stepper, head_look, proc_rig)
 	anim_controller.setup_standard_library("agile_tuner")
+	anim_controller.step_confirmed.connect(_on_step_confirmed)
+
+	# Привязываем оригинальные художественные спрайты Миры ПРЯМО внутрь единых PFPixelPoseClip!
+	art_clips_attached = PFSpriteSheetAdapter.attach_manifest_to_animator(
+		animator,
+		MIRA_MANIFEST_PATH,
+		MIRA_ART_MAP,
+		skeleton.profile,
+		MIRA_EVENT_MAP
+	)
+	# Перезапускаем стартовый клип idle уже с прикреплёнными sprite_frames!
+	animator.play_pose("idle", "base", 0.0, false, "ease_out", true)
 
 	# 9. 3.1 Pixel VFX Studio — пыль шагов/рывков и вспышка контакта камертона
 	dust_vfx = PFVfxEmitter2D.new()
@@ -211,9 +251,14 @@ func _build_rig() -> void:
 	weapon_trail.crescent_taper = true
 	weapon_trail.z_index = 2
 	add_child(weapon_trail)
+	# Авторитетная привязка к единому контроллеру: точный латунный камертон и в FULL_SPRITE, и в HYBRID!
 	weapon_trail.bind_skeleton_joint(skeleton, "item_tip")
+	weapon_trail.bind_position_provider(
+		anim_controller.get_authoritative_socket_world.bind("item_tip"),
+		anim_controller.get_authoritative_joint_world.bind("shoulder_n")
+	)
 
-	# 11. Dynamic Decals — отпечатки шагов и трещины приземления (по синхронизированным событиям анимации!)
+	# 11. Dynamic Decals — отпечатки шагов и трещины приземления (по подтверждённым контактам!)
 	footprint_emitter = PFFootprintEmitter2D.new()
 	footprint_emitter.name = "HeroFootprints"
 	footprint_emitter.auto_distance_mode = false
@@ -237,13 +282,9 @@ func configure_room(terrain_cb: Callable, min_x: float, max_x: float, spawn_x: f
 		foot_stepper.set_ground_sampler(terrain_cb)
 	if anim_controller != null:
 		anim_controller.set_motion_state(Vector2.ZERO, true, facing_left, false, false)
+		anim_controller.force_base_clip("idle", 0.0)
 		anim_controller.notify_teleport()
 		anim_controller.step_pipeline(0.016)
-	_art_anim = &"idle"
-	_art_time = 0.0
-	_art_oneshot_left = 0.0
-	_was_moving_fast = false
-	_sync_art_frame(0.0)
 	if dust_vfx != null:
 		dust_vfx.clear_particles()
 	if dash_afterimage != null:
@@ -258,102 +299,21 @@ func set_look_target_provider(cb: Callable) -> void:
 	_look_target_provider = cb
 
 
+func set_display_mode(mode: PFAnimationController2D.DisplayMode) -> void:
+	var want_art: bool = (mode == PFAnimationController2D.DisplayMode.FULL_SPRITE) and art_clips_attached > 0
+	use_art_sprites = want_art
+	if anim_controller != null:
+		var eff_mode: PFAnimationController2D.DisplayMode = mode
+		if mode == PFAnimationController2D.DisplayMode.FULL_SPRITE and art_clips_attached <= 0:
+			eff_mode = PFAnimationController2D.DisplayMode.PROCEDURAL
+		anim_controller.set_display_mode(eff_mode)
+		anim_controller.step_pipeline(0.001)
+
+
 func set_use_art_sprites(enabled: bool) -> void:
-	use_art_sprites = enabled and not _art_sheet.is_empty()
-	if skin == null:
-		return
-	if use_art_sprites:
-		skin.render_mode = PFPixelSkin2D.SkinRenderMode.FULL_FRAME_OVERRIDE
-		skin.outline_enabled = false
-		skin.relight_key_amt = 0.05
-		skin.relight_front_amt = 0.03
-		skin.relight_rim_amt = 0.14
-		skin.relight_shade_amt = 0.0
-		_sync_art_frame(0.0)
-	else:
-		skin.render_mode = PFPixelSkin2D.SkinRenderMode.PROCEDURAL_GEOMETRY
-		skin.outline_enabled = true
-		skin.relight_key_amt = 0.25
-		skin.relight_front_amt = 0.12
-		skin.relight_rim_amt = 0.34
-		skin.relight_shade_amt = 0.18
-		skin.clear_override_frame()
-
-
-func _play_art_oneshot(anim_name: StringName) -> void:
-	if not use_art_sprites or _art_sheet.is_empty():
-		return
-	var info: Dictionary = OrigSheetLoader.get_frame_tex_and_origin(_art_sheet, anim_name, 0)
-	if info.is_empty():
-		return
-	_art_anim = anim_name
-	_art_time = 0.0
-	var fps: float = maxf(1.0, float(info.get("fps", 16.0)))
-	var cnt: int = maxi(1, int(info.get("count", 1)))
-	_art_oneshot_left = float(cnt) / fps
-	_apply_art_frame_now()
-
-
-func _sync_art_frame(dt: float) -> void:
-	if not use_art_sprites or _art_sheet.is_empty() or skin == null:
-		return
-	if _art_oneshot_left > 0.0:
-		_art_oneshot_left = maxf(0.0, _art_oneshot_left - dt)
-		_art_time += dt
-		_apply_art_frame_now()
-		return
-
-	var desired: StringName = &"idle"
-	var speed_mult: float = 1.0
-	if _dash_t > 0.0:
-		desired = &"dash"
-	elif not on_floor:
-		desired = &"jump" if velocity.y < -18.0 else &"fall"
-	elif crouching:
-		desired = &"land_hard"
-	elif absf(velocity.x) > 10.0:
-		desired = &"run"
-		speed_mult = clampf(absf(velocity.x) / RUN_SPEED, 0.58, 1.15)
-	elif _was_moving_fast:
-		_was_moving_fast = false
-		_play_art_oneshot(&"run_stop")
-		return
-
-	if absf(velocity.x) > 54.0 and on_floor:
-		_was_moving_fast = true
-	elif absf(velocity.x) < 6.0 and desired == &"idle":
-		_was_moving_fast = false
-
-	if desired != _art_anim:
-		_art_anim = desired
-		_art_time = 0.0
-	else:
-		_art_time += dt * speed_mult
-	_apply_art_frame_now()
-
-
-func _apply_art_frame_now() -> void:
-	if skin == null or _art_sheet.is_empty():
-		return
-	var meta: Dictionary = _art_sheet["meta"] as Dictionary
-	var anims: Dictionary = meta.get("animations", {}) as Dictionary
-	var a_key: String = String(_art_anim)
-	if not anims.has(a_key):
-		a_key = "idle"
-	var a: Dictionary = anims.get(a_key, {}) as Dictionary
-	var fps: float = maxf(1.0, float(a.get("fps", 8.0)))
-	var cnt: int = maxi(1, int(a.get("frames", 1)))
-	var loop_b: bool = bool(a.get("loop", true))
-	var fi: int = int(floorf(_art_time * fps))
-	if crouching and a_key == "land_hard":
-		fi = mini(2, cnt - 1)
-	elif loop_b:
-		fi = fi % cnt
-	else:
-		fi = clampi(fi, 0, cnt - 1)
-	var info: Dictionary = OrigSheetLoader.get_frame_tex_and_origin(_art_sheet, StringName(a_key), fi)
-	if not info.is_empty():
-		skin.set_override_frame(info["texture"] as Texture2D, info["origin"] as Vector2)
+	set_display_mode(
+		PFAnimationController2D.DisplayMode.FULL_SPRITE if enabled else PFAnimationController2D.DisplayMode.PROCEDURAL
+	)
 
 
 func trigger_attack() -> void:
@@ -364,13 +324,11 @@ func trigger_attack() -> void:
 	if weapon_trail != null:
 		weapon_trail.set_emitting(true)
 	swing_sound_requested.emit()
-	_play_art_oneshot(&"attack" if on_floor else &"attack_air")
 	if anim_controller != null:
-		anim_controller.trigger_action_upper("strike", 0.03)
+		anim_controller.trigger_action_upper("strike" if on_floor else "strike_air", 0.03)
 
 
 func trigger_interaction() -> void:
-	_play_art_oneshot(&"interact")
 	if anim_controller != null:
 		anim_controller.trigger_action_upper("interaction", 0.05)
 
@@ -384,7 +342,6 @@ func trigger_dash() -> void:
 	velocity.x = dir * DASH_SPEED
 	velocity.y = 0.0
 	dash_sound_requested.emit()
-	_play_art_oneshot(&"dash")
 	_spawn_dust(global_position + Vector2(-dir * 4.0, -2.0), 7, -dir)
 	if dash_afterimage != null:
 		dash_afterimage.set_emitting(true)
@@ -403,6 +360,7 @@ func take_damage(amount: int, from_x: float) -> void:
 		proc_rig.trigger_bump(Vector2(kb_dir, -0.4), 1.3)
 	if anim_controller != null:
 		anim_controller.trigger_additive("add_hurt_flinch", 1.0)
+		anim_controller.trigger_action_upper("hurt", 0.03)
 	var mgr: PFJuiceManager = PFJuiceManager.find(get_tree())
 	if mgr != null:
 		mgr.play_preset("light_hit", skin, Vector2(kb_dir, 0.0))
@@ -410,6 +368,8 @@ func take_damage(amount: int, from_x: float) -> void:
 
 
 func get_weapon_tip_world() -> Vector2:
+	if anim_controller != null:
+		return anim_controller.get_authoritative_socket_world("item_tip")
 	if skeleton != null:
 		return skeleton.get_joint_world("item_tip")
 	return global_position + Vector2(-18.0 if facing_left else 18.0, -24.0)
@@ -425,26 +385,41 @@ func _sample_ground(wx: float) -> float:
 	return 216.0
 
 
+func _on_step_confirmed(_foot_idx: int, world_pos: Vector2, heavy: bool) -> void:
+	if not on_floor:
+		return
+	step_sound_requested.emit(heavy)
+	_spawn_dust(world_pos + Vector2(0.0, -1.0), 6 if heavy else 3, -signf(velocity.x))
+	if footprint_emitter != null:
+		footprint_emitter.stamp_footstep(world_pos, -1.0 if facing_left else 1.0, heavy)
+
+
 func _on_anim_event(_layer: String, _clip: String, _frame: int, ev: String) -> void:
 	if ev == "footstep" and on_floor:
-		step_sound_requested.emit(false)
-		_spawn_dust(global_position + Vector2(0.0, -1.0), 3, -signf(velocity.x))
-		if footprint_emitter != null:
-			footprint_emitter.stamp_footstep(global_position, -1.0 if facing_left else 1.0, false)
+		# В HYBRID/PROCEDURAL реальные шаги подтверждаются строго после IK через step_confirmed!
+		# В FULL_SPRITE / AUTHORED события кадра — единый авторитетный источник шага!
+		var use_frame_step: bool = (
+			anim_controller == null
+			or anim_controller.display_mode == PFAnimationController2D.DisplayMode.FULL_SPRITE
+			or anim_controller.animation_mode == PFAnimationController2D.AnimationMode.AUTHORED
+		)
+		if use_frame_step:
+			var foot_p: Vector2 = anim_controller.get_authoritative_foot_world(_step_alt_near) if anim_controller != null else global_position
+			_step_alt_near = not _step_alt_near
+			_on_step_confirmed(0 if _step_alt_near else 1, foot_p, false)
 	elif ev == "skid_dust" and on_floor:
-		_spawn_dust(global_position + Vector2(0.0, -1.0), 5, signf(velocity.x))
+		var foot_p: Vector2 = anim_controller.get_authoritative_foot_world(true) if anim_controller != null else global_position
+		_spawn_dust(foot_p + Vector2(0.0, -1.0), 5, signf(velocity.x))
 	elif ev == "heavy_land" and on_floor:
-		step_sound_requested.emit(true)
-		_spawn_dust(global_position, 8, 0.0)
-		if footprint_emitter != null:
-			footprint_emitter.stamp_footstep(global_position, -1.0 if facing_left else 1.0, true)
+		_on_step_confirmed(0, global_position, true)
 	elif ev == "strike_hit":
 		var dir: float = -1.0 if facing_left else 1.0
+		var tip_p: Vector2 = get_weapon_tip_world()
 		var hit_p: Vector2 = global_position + Vector2(dir * 24.0, -22.0)
 		strike_impact.emit(hit_p, dir, 36.0)
-		_spawn_dust(hit_p, 4, dir)
+		_spawn_dust(tip_p, 4, dir)
 		if impact_vfx != null:
-			impact_vfx.emit_burst(4, hit_p, Vector2(dir, -0.2), Color("#fff5d2"), 0.9)
+			impact_vfx.emit_burst(4, tip_p, Vector2(dir, -0.2), Color("#fff5d2"), 0.9)
 
 
 func _spawn_dust(wpos: Vector2, count: int, dir_x: float) -> void:
@@ -532,7 +507,6 @@ func _process(delta: float) -> void:
 
 	var raw_next_x: float = global_position.x + velocity.x * dt
 	var next_x: float = clampf(raw_next_x, bounds_min_x, bounds_max_x)
-	# Если упёрлись в стену/закрытые ворота — останавливаемся, а не бежим на месте!
 	if absf(next_x - raw_next_x) > 0.01:
 		velocity.x = 0.0
 	var ground_y: float = _sample_ground(next_x)
@@ -555,7 +529,6 @@ func _process(delta: float) -> void:
 			if not _was_on_floor and velocity.y > 75.0:
 				step_sound_requested.emit(velocity.y > 200.0)
 				_spawn_dust(Vector2(next_x, ground_y), 6, 0.0)
-				_play_art_oneshot(&"land_hard" if velocity.y > 210.0 else &"land")
 				if proc_rig != null:
 					proc_rig.trigger_land(clampf(velocity.y / 260.0, 0.45, 1.3))
 			velocity.y = 0.0
@@ -572,7 +545,6 @@ func _process(delta: float) -> void:
 			if cand is Vector2:
 				var cv: Vector2 = cand as Vector2
 				var dx: float = cv.x - global_position.x
-				# Смотрим на цель только если она спереди и на комфортной дистанции (не вертим головой под самой лампой!)
 				var same_side: bool = (dx <= -28.0) if facing_left else (dx >= 28.0)
 				if same_side and cv.distance_to(global_position) < 150.0:
 					look_tgt = cv
@@ -585,7 +557,6 @@ func _process(delta: float) -> void:
 
 	if anim_controller != null:
 		anim_controller.set_motion_state(velocity, on_floor, facing_left, crouching, _dash_t > 0.0)
-	_sync_art_frame(dt)
 
 	# 4. Синхронизация шлейфа камертона и afterimage рывка
 	if dash_afterimage != null:

@@ -11,9 +11,13 @@ extends Resource
 @export var canvas_size: Vector2i = Vector2i(96, 80)
 @export var origin_px: Vector2 = Vector2(48.0, 74.0)
 @export var pelvis_height: float = 21.5
-@export var thigh_len: float = 9.0
-@export var shin_len: float = 9.0
+@export var thigh_len: float = 10.5
+@export var shin_len: float = 10.5
 @export var ankle_up: float = 2.6
+## Геометрия подошвы для настоящего Heel/Sole/Toe Pivot (смещения от лодыжки в px, глядя вправо)
+@export var foot_heel_back_px: float = 2.0
+@export var foot_toe_front_px: float = 4.2
+@export var foot_sole_drop_px: float = 2.6
 @export var upper_arm_len: float = 6.5
 @export var forearm_len: float = 5.8
 @export var shoulder_local: Vector2 = Vector2(0.4, 11.8)
@@ -79,9 +83,13 @@ static func builtin(id: String) -> PFRigProfile:
 	match id:
 		"bell_tuner":
 			p.display_name = "Настройщик колоколов (вощёный плащ и вилка)"
-			p.pelvis_height = 21.5
-			p.thigh_len = 9.0
-			p.shin_len = 9.0
+			p.pelvis_height = 22.3
+			p.thigh_len = 10.5
+			p.shin_len = 10.5
+			p.ankle_up = 2.6
+			p.foot_heel_back_px = 2.0
+			p.foot_toe_front_px = 4.2
+			p.foot_sole_drop_px = 2.6
 			p.upper_arm_len = 6.5
 			p.forearm_len = 5.8
 			p.shoulder_local = Vector2(0.4, 11.8)
@@ -95,9 +103,13 @@ static func builtin(id: String) -> PFRigProfile:
 			p.has_bracelet = true
 		"cathedral_watchman":
 			p.display_name = "Дозорный колокольни (тяжёлая шинель и колотушка)"
-			p.pelvis_height = 23.0
-			p.thigh_len = 9.5
-			p.shin_len = 9.8
+			p.pelvis_height = 24.0
+			p.thigh_len = 11.2
+			p.shin_len = 11.2
+			p.ankle_up = 2.8
+			p.foot_heel_back_px = 2.4
+			p.foot_toe_front_px = 4.8
+			p.foot_sole_drop_px = 2.8
 			p.upper_arm_len = 7.2
 			p.forearm_len = 6.5
 			p.shoulder_local = Vector2(0.6, 13.2)

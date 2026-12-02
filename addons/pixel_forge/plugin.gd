@@ -15,11 +15,13 @@ var _dock: PFStudioDock = null
 var _inspector: PFInspectorPlugin = null
 var _anim_dock: PFAnimationTimelineDock = null
 
-# Состояние интерактивного 2D-редактирования суставов скелета
+# Состояние интерактивного 2D-редактирования суставов скелета и разметки спрайтов
 var _edit_skeleton: PFPixelSkeleton2D = null
 var _edit_controller: PFAnimationController2D = null
 var _drag_joint: String = ""
 var _drag_start_pose: PFPixelPose = null
+var _drag_annot_key: String = ""
+var _drag_annot_start_dict: Dictionary = {}
 
 
 func _enter_tree() -> void:
@@ -36,6 +38,7 @@ func _enter_tree() -> void:
 
 	_anim_dock = ANIM_DOCK_SCRIPT.new()
 	_anim_dock.set_undo_redo(get_undo_redo())
+	_anim_dock.annotation_changed.connect(update_overlays)
 	add_control_to_bottom_panel(_anim_dock, "PF Animator")
 
 	var sel: EditorSelection = get_editor_interface().get_selection()
@@ -61,6 +64,29 @@ func _edit(object: Object) -> void:
 
 
 func _forward_canvas_draw_over_viewport(viewport_control: Control) -> void:
+	# 1. Режим разметки спрайтовых кадров (PFSpriteFrameMeta — пурпурные суставы и золотые сокеты!)
+	if _anim_dock != null and _anim_dock.is_annotation_mode_active() and _edit_controller != null and is_instance_valid(_edit_controller):
+		var fm: PFSpriteFrameMeta = _anim_dock.get_active_sprite_frame_meta()
+		if fm != null:
+			var xf_a: Transform2D = _edit_controller.get_viewport_transform() * _edit_controller.get_canvas_transform()
+			var fl: float = -1.0 if _edit_controller.input_facing_left else 1.0
+			for ak in PFAnimationTimelineDock.ANNOT_KEYS:
+				var is_sock: bool = ak.begins_with("socket:")
+				var k_nm: String = ak.substr(7) if is_sock else ak.substr(6)
+				var loc: Vector2 = fm.get_socket_local(k_nm) if is_sock else fm.get_joint_local(k_nm)
+				loc.x *= fl
+				var sp: Vector2 = xf_a * (_edit_controller.global_position + loc)
+				var active: bool = (_drag_annot_key == ak)
+				var col: Color = Color("#ffe366") if is_sock else Color("#f065ff")
+				if active:
+					col = Color("#ffffff")
+				if is_sock:
+					viewport_control.draw_rect(Rect2(sp - Vector2(4.0, 4.0), Vector2(8.0, 8.0)), col)
+				else:
+					viewport_control.draw_circle(sp, 5.0 if active else 3.8, col)
+				viewport_control.draw_arc(sp, 6.0, 0.0, TAU, 16, Color("#11131a"), 1.5)
+			return
+
 	if _edit_skeleton == null or not is_instance_valid(_edit_skeleton) or _edit_skeleton.joints.is_empty():
 		return
 	var xf: Transform2D = _edit_skeleton.get_viewport_transform() * _edit_skeleton.get_canvas_transform()
@@ -75,6 +101,56 @@ func _forward_canvas_draw_over_viewport(viewport_control: Control) -> void:
 
 
 func _forward_canvas_gui_input(event: InputEvent) -> bool:
+	# 1. Интерактивное перетаскивание размеченных суставов/сокетов спрайта с Undo/Redo!
+	if _anim_dock != null and _anim_dock.is_annotation_mode_active() and _edit_controller != null and is_instance_valid(_edit_controller):
+		var fm: PFSpriteFrameMeta = _anim_dock.get_active_sprite_frame_meta()
+		if fm != null:
+			var xf_a: Transform2D = _edit_controller.get_viewport_transform() * _edit_controller.get_canvas_transform()
+			var inv_a: Transform2D = xf_a.affine_inverse()
+			var fl: float = -1.0 if _edit_controller.input_facing_left else 1.0
+			if event is InputEventMouseButton:
+				var mb_a: InputEventMouseButton = event as InputEventMouseButton
+				if mb_a.button_index == MOUSE_BUTTON_LEFT:
+					if mb_a.pressed:
+						for ak in PFAnimationTimelineDock.ANNOT_KEYS:
+							var is_sock: bool = ak.begins_with("socket:")
+							var k_nm: String = ak.substr(7) if is_sock else ak.substr(6)
+							var loc: Vector2 = fm.get_socket_local(k_nm) if is_sock else fm.get_joint_local(k_nm)
+							loc.x *= fl
+							var sp: Vector2 = xf_a * (_edit_controller.global_position + loc)
+							if sp.distance_to(mb_a.position) <= 9.0:
+								_drag_annot_key = ak
+								_drag_annot_start_dict = fm.to_dict()
+								update_overlays()
+								return true
+					elif _drag_annot_key != "":
+						var ur_a: EditorUndoRedoManager = get_undo_redo()
+						if ur_a != null and not _drag_annot_start_dict.is_empty():
+							var end_d: Dictionary = fm.to_dict()
+							ur_a.create_action("PF Drag Sprite Annotation: " + _drag_annot_key)
+							ur_a.add_do_method(fm, "apply_dict", end_d)
+							ur_a.add_undo_method(fm, "apply_dict", _drag_annot_start_dict)
+							ur_a.commit_action()
+						_drag_annot_key = ""
+						_drag_annot_start_dict.clear()
+						_anim_dock.notify_meta_changed()
+						update_overlays()
+						return true
+			elif event is InputEventMouseMotion and _drag_annot_key != "":
+				var mm_a: InputEventMouseMotion = event as InputEventMouseMotion
+				var world_p: Vector2 = inv_a * mm_a.position
+				var loc_p: Vector2 = world_p - _edit_controller.global_position
+				loc_p.x *= fl
+				loc_p = PFGrid.snap_vec2(loc_p)
+				if _drag_annot_key.begins_with("socket:"):
+					fm.sockets[_drag_annot_key.substr(7)] = loc_p
+				else:
+					fm.joints[_drag_annot_key.substr(6)] = loc_p
+				_anim_dock.notify_meta_changed()
+				update_overlays()
+				return true
+			return false
+
 	if _edit_skeleton == null or not is_instance_valid(_edit_skeleton) or _edit_skeleton.joints.is_empty():
 		return false
 	var xf: Transform2D = _edit_skeleton.get_viewport_transform() * _edit_skeleton.get_canvas_transform()

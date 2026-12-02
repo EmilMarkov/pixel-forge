@@ -1,17 +1,14 @@
 @tool
 class_name PFPixelSkeleton2D
 extends Node2D
-## Анатомический 2D-скелет Hybrid Pixel Animation System (Pixel Forge v3):
+## Анатомический 2D-скелет Hybrid Pixel Animation System (Pixel Forge v4):
 ## - Двухпроходный детерминированный расчёт:
-##   1) solve_fk_pass() -> строит чистую авторскую FK-позу (fk_joints);
-##   2) solve_pelvis_and_ik_pass() -> адаптирует высоту таза под опоры (Stage 8), применяет
-##      ИНДИВИДУАЛЬНУЮ 2-костную Contact IK с ограничениями суставов для каждой ноги (Stage 11),
-##      и вторичную физику плаща/волос с настраиваемым весом secondary_weight (Stage 12);
-## - Исправлены все критические ошибки:
-##   * set_foot_ik_world(..., weight = -1.0) корректно использует вес позы (не обнуляется в 0.0!);
-##   * solve_pose_ik() вычисляет обе кости строго по ограниченной цели через PFIKSolver2D.solve_vertical_ik();
-##   * Отсутствует принудительное двойное сглаживание поверх crossfade микшера;
-##   * Реиспользуемые буферы joints / fk_joints без лишних аллокаций на кадр.
+##   1) solve_fk_pass() -> строит чистую авторскую FK-позу (fk_joints) с точками heel/sole/toe;
+##   2) solve_pelvis_and_ik_pass() ->
+##      * Решает адаптацию таза как задачу удовлетворения ограничений (пересечение областей досягаемости обеих опор!);
+##      * Выполняет ЧЕСТНЫЙ Foot Locking (в фазе LOCKED зафиксированная стопа НЕ смешивается с уезжающей FK-целью!);
+##      * Применяет геометрически точный Heel/Sole/Toe Pivot (перекат фиксирует пятку/подошву/носок и вычисляет лодыжку!);
+##      * Выдаёт честные метрики ошибок (IK Endpoint, Sole Contact, Visual Pixel Error, Bone Length Drift).
 
 @export var profile: PFRigProfile = null:
 	set(v):
@@ -29,19 +26,17 @@ extends Node2D
 			solve()
 
 @export_group("Smoothing & Pipeline")
-## По умолчанию false: настоящий crossfade делает PFLayeredAnimator2D (без двойного мыла!).
-## Включайте только при ручной прямой подаче дискретных поз без микшера.
 @export var enable_direct_smoothing: bool = false
 @export_range(2.0, 40.0, 0.5) var pose_smooth_speed: float = 22.0
 @export var manual_pipeline_mode: bool = false
 @export var preview_idle_in_editor: bool = true
 
-@export_group("Pelvis & Joint Limits")
+@export_group("Pelvis Constraint Solver & Joint Limits")
 @export var pelvis_adaptation_enabled: bool = true
 @export_range(0.0, 10.0, 0.5) var max_pelvis_drop_px: float = 6.5
-@export_range(0.0, 6.0, 0.5) var max_pelvis_lift_px: float = 2.5
-@export_range(1.0, 35.0, 1.0) var knee_min_bend_deg: float = 4.0
-@export_range(80.0, 165.0, 1.0) var knee_max_bend_deg: float = 140.0
+@export_range(0.0, 6.0, 0.5) var max_pelvis_lift_px: float = 3.0
+@export_range(1.0, 35.0, 1.0) var knee_min_bend_deg: float = 3.0
+@export_range(80.0, 165.0, 1.0) var knee_max_bend_deg: float = 142.0
 @export_range(0.0, 1.0, 0.05) var secondary_motion_scale: float = 1.0
 
 var target_pose: PFPixelPose = null
@@ -55,36 +50,50 @@ var external_squash_y: float = 1.0
 var head_look_override_deg: float = 0.0
 var head_look_weight: float = 0.0
 
-# Индивидуальные каналы Contact IK для ближней (near) и дальней (far) стоп
+# Индивидуальные каналы Contact IK: разделены fk_ik_weight и lock_strength!
 var foot_ik_enabled: bool = false
-var foot_ik_weight_override: float = -1.0  # < 0.0 означает «брать вес из позы»!
+var foot_ik_weight_override: float = -1.0
 var foot_target_near_world: Vector2 = Vector2.ZERO
 var foot_target_far_world: Vector2 = Vector2.ZERO
 
 var near_ik_enabled: bool = false
 var near_ik_weight_override: float = -1.0
+var near_lock_strength: float = 0.0
 var near_slope_deg: float = 0.0
 var near_locked: bool = false
+var near_pivot_override: float = -99.0
 
 var far_ik_enabled: bool = false
 var far_ik_weight_override: float = -1.0
+var far_lock_strength: float = 0.0
 var far_slope_deg: float = 0.0
 var far_locked: bool = false
+var far_pivot_override: float = -99.0
 
-## Повторно используемые буферы суставов (в каноническом правом пространстве холста 96x80)
+## Реиспользуемые буферы суставов (в каноническом правом пространстве холста)
 var fk_joints: Dictionary = {}
 var joints: Dictionary = {}
 
-## Диагностические метрики последнего расчёта (для Debug Overlay и QA!)
+## Честные диагностические метрики последнего прохода (разделены Target / IK Endpoint / Sole / Visual!)
 var diag_pelvis_adapt_y: float = 0.0
+var diag_pelvis_conflict: bool = false
+var diag_pelvis_priority_foot: int = -1  # 0=near, 1=far, -1=none
 var diag_near_ik_weight: float = 0.0
 var diag_far_ik_weight: float = 0.0
 var diag_near_clamped: bool = false
 var diag_far_clamped: bool = false
-var diag_near_error_px: float = 0.0
+var diag_near_error_px: float = 0.0            # IK endpoint error (ankle vs ankle target)
 var diag_far_error_px: float = 0.0
+var diag_near_sole_error_px: float = 0.0       # Фактическая ошибка активной точки подошвы vs земля!
+var diag_far_sole_error_px: float = 0.0
+var diag_near_visual_error_px: float = 0.0     # Ошибка после пиксельной квантизации
+var diag_far_visual_error_px: float = 0.0
+var diag_bone_length_error_px: float = 0.0
 var diag_near_target_canvas: Vector2 = Vector2.ZERO
 var diag_far_target_canvas: Vector2 = Vector2.ZERO
+var diag_near_ground_canvas: Vector2 = Vector2.ZERO
+var diag_far_ground_canvas: Vector2 = Vector2.ZERO
+var diag_solve_count: int = 0
 
 var _coat_pts: PackedVector2Array = PackedVector2Array()
 var _hair_lag_smooth: Vector2 = Vector2.ZERO
@@ -136,8 +145,6 @@ func set_target_pose(pose: PFPixelPose, instant: bool = false) -> void:
 		solve()
 
 
-## ИСПРАВЛЕНИЕ 3.1: передача weight < 0.0 (например -1.0) сохраняет режим «брать вес из позы»,
-## а не зажимается в 0.0!
 func set_foot_ik_world(near_world: Vector2, far_world: Vector2, weight: float = -1.0) -> void:
 	foot_ik_enabled = true
 	near_ik_enabled = true
@@ -147,30 +154,39 @@ func set_foot_ik_world(near_world: Vector2, far_world: Vector2, weight: float = 
 	foot_ik_weight_override = -1.0 if weight < 0.0 else clampf(weight, 0.0, 1.0)
 	near_ik_weight_override = foot_ik_weight_override
 	far_ik_weight_override = foot_ik_weight_override
+	near_lock_strength = 0.0
+	far_lock_strength = 0.0
 
 
-## Независимое управление контактом КАЖДОЙ стопы (для гибридной Contact IK и Foot Locking!).
+## Независимое управление контактом КАЖДОЙ стопы с явным разделением FK/IK веса и силы фиксации lock_strength!
 func set_foot_contact(
 	is_near: bool,
 	enabled: bool,
 	world_pos: Vector2,
 	weight_override: float = -1.0,
 	slope_deg: float = 0.0,
-	locked: bool = false
+	locked: bool = false,
+	lock_strength: float = -1.0,
+	pivot_override: float = -99.0
 ) -> void:
 	var w: float = -1.0 if weight_override < 0.0 else clampf(weight_override, 0.0, 1.0)
+	var ls: float = (1.0 if locked else 0.0) if lock_strength < 0.0 else clampf(lock_strength, 0.0, 1.0)
 	if is_near:
 		near_ik_enabled = enabled
 		foot_target_near_world = world_pos
 		near_ik_weight_override = w
 		near_slope_deg = clampf(slope_deg, -38.0, 38.0)
 		near_locked = locked
+		near_lock_strength = ls
+		near_pivot_override = pivot_override
 	else:
 		far_ik_enabled = enabled
 		foot_target_far_world = world_pos
 		far_ik_weight_override = w
 		far_slope_deg = clampf(slope_deg, -38.0, 38.0)
 		far_locked = locked
+		far_lock_strength = ls
+		far_pivot_override = pivot_override
 	foot_ik_enabled = near_ik_enabled or far_ik_enabled
 
 
@@ -181,10 +197,14 @@ func clear_foot_ik() -> void:
 	foot_ik_weight_override = -1.0
 	near_ik_weight_override = -1.0
 	far_ik_weight_override = -1.0
+	near_lock_strength = 0.0
+	far_lock_strength = 0.0
 	near_locked = false
 	far_locked = false
 	near_slope_deg = 0.0
 	far_slope_deg = 0.0
+	near_pivot_override = -99.0
+	far_pivot_override = -99.0
 
 
 func reset_secondary_motion() -> void:
@@ -237,20 +257,71 @@ func get_max_leg_reach() -> float:
 	return profile.thigh_len + profile.shin_len
 
 
+func get_safe_leg_reach() -> float:
+	_ensure_profile()
+	var lu: float = profile.thigh_len
+	var ll: float = profile.shin_len
+	var ang_max: float = sqrt(maxf(0.01, lu * lu + ll * ll + 2.0 * lu * ll * cos(deg_to_rad(knee_min_bend_deg))))
+	return minf(lu + ll - 0.05, ang_max)
+
+
+func get_min_leg_reach() -> float:
+	_ensure_profile()
+	var lu: float = profile.thigh_len
+	var ll: float = profile.shin_len
+	var ang_min: float = sqrt(maxf(0.01, lu * lu + ll * ll + 2.0 * lu * ll * cos(deg_to_rad(knee_max_bend_deg))))
+	return maxf(absf(lu - ll) + 0.05, ang_min)
+
+
 static func adir(angle_deg: float) -> Vector2:
 	var r: float = deg_to_rad(angle_deg)
 	return Vector2(sin(r), cos(r))
 
 
-## ИСПРАВЛЕНИЕ 3.6: использует PFIKSolver2D.solve_vertical_ik() с ограниченной целью и лимитами сустава!
+static func _rot_vec(v: Vector2, deg: float) -> Vector2:
+	var r: float = deg_to_rad(deg)
+	var c: float = cos(r)
+	var s: float = sin(r)
+	return Vector2(v.x * c - v.y * s, v.x * s + v.y * c)
+
+
+## НАСТОЯЩИЙ ГЕОМЕТРИЧЕСКИЙ HEEL/SOLE/TOE PIVOT (Часть II.10):
+## По заданной точке контакта на поверхности `ground_canvas`, финальному углу стопы `foot_deg`
+## и активной фазе переката `pivot_val` (-1=пятка, 0=подошва, +1=носок) вычисляет точное положение лодыжки!
+static func compute_ankle_for_ground_pivot(ground_canvas: Vector2, foot_deg: float, pivot_val: float, prof: PFRigProfile) -> Vector2:
+	var u: float = clampf((pivot_val + 1.0) * 0.5, 0.0, 1.0)
+	var local_pivot := Vector2(
+		lerpf(-prof.foot_heel_back_px, prof.foot_toe_front_px, u),
+		prof.foot_sole_drop_px
+	)
+	var rot_pivot: Vector2 = _rot_vec(local_pivot, foot_deg)
+	return ground_canvas - rot_pivot
+
+
+## По решённой лодыжке и углу стопы вычисляет точные координаты heel, sole, toe и активной точки опоры!
+static func compute_foot_points(ankle_canvas: Vector2, foot_deg: float, pivot_val: float, prof: PFRigProfile) -> Dictionary:
+	var sd: float = prof.foot_sole_drop_px
+	var heel_p: Vector2 = ankle_canvas + _rot_vec(Vector2(-prof.foot_heel_back_px, sd), foot_deg)
+	var sole_p: Vector2 = ankle_canvas + _rot_vec(Vector2((prof.foot_toe_front_px - prof.foot_heel_back_px) * 0.5, sd), foot_deg)
+	var toe_p: Vector2 = ankle_canvas + _rot_vec(Vector2(prof.foot_toe_front_px, sd), foot_deg)
+	var u: float = clampf((pivot_val + 1.0) * 0.5, 0.0, 1.0)
+	var active_p: Vector2 = ankle_canvas + _rot_vec(Vector2(lerpf(-prof.foot_heel_back_px, prof.foot_toe_front_px, u), sd), foot_deg)
+	return {
+		"heel": heel_p,
+		"sole": sole_p,
+		"toe": toe_p,
+		"active": active_p,
+	}
+
+
 static func solve_pose_ik(
 	root: Vector2,
 	target: Vector2,
 	l1: float,
 	l2: float,
 	bend: float = 1.0,
-	min_bend: float = 4.0,
-	max_bend: float = 140.0
+	min_bend: float = 3.0,
+	max_bend: float = 142.0
 ) -> Vector2:
 	var res: Vector4 = PFIKSolver2D.solve_vertical_ik(root, target, l1, l2, bend, min_bend, max_bend)
 	return Vector2(res.x, res.y)
@@ -293,7 +364,6 @@ func _measure_local_velocity(dt: float) -> Vector2:
 			_has_prev_world = true
 		var delta_p: Vector2 = global_position - _prev_world_pos
 		_prev_world_pos = global_position
-		# Защита от телепортации: рывок > 48px за кадр сбрасывает инерцию вместо взрыва плаща!
 		if delta_p.length_squared() > 2304.0:
 			reset_secondary_motion()
 			return Vector2.ZERO
@@ -302,8 +372,7 @@ func _measure_local_velocity(dt: float) -> Vector2:
 	return Vector2(lx, world_vel.y)
 
 
-## ПРОХОД 1 (Этап 9 конвейера): строит чистую авторскую FK-позу без IK.
-## Заполняет `fk_joints`, чтобы Contact IK знал точные авторские позиции лодыжек и бёдер!
+## ПРОХОД 1 (Этап 9 конвейера): строит чистую авторскую FK-позу с геометрией heel/sole/toe!
 func solve_fk_pass(pose: PFPixelPose = null) -> void:
 	_ensure_profile()
 	if pose != null:
@@ -313,7 +382,6 @@ func solve_fk_pass(pose: PFPixelPose = null) -> void:
 			current_pose.copy_from(pose)
 	elif current_pose == null:
 		current_pose = PFPixelPose.preset_idle(0.0)
-
 	_fill_fk_dict(current_pose, 0.0, fk_joints)
 
 
@@ -342,7 +410,6 @@ func _fill_fk_dict(p: PFPixelPose, pelvis_adapt_y: float, out_d: Dictionary) -> 
 	var shoulder_f: Vector2 = sh_base + fw_v * 1.2
 	var neck: Vector2 = upper_pelvis + fw_v * profile.neck_local.x + up_v * profile.neck_local.y
 
-	# Руки (FK от угла наклона корпуса)
 	var arm_n_sh: float = p.arm_near.x - eff_lean
 	var elbow_n: Vector2 = shoulder_n + adir(arm_n_sh) * profile.upper_arm_len
 	var hand_n: Vector2 = elbow_n + adir(arm_n_sh + p.arm_near.y) * profile.forearm_len
@@ -351,7 +418,6 @@ func _fill_fk_dict(p: PFPixelPose, pelvis_adapt_y: float, out_d: Dictionary) -> 
 	var elbow_f: Vector2 = shoulder_f + adir(arm_f_sh) * profile.upper_arm_len
 	var hand_f: Vector2 = elbow_f + adir(arm_f_sh + p.arm_far.y) * profile.forearm_len
 
-	# Ноги (чистый FK)
 	var hip_n := pelvis + Vector2(-0.8, 0.5)
 	var hip_f := pelvis + Vector2(1.0, 0.5)
 	var knee_n: Vector2 = hip_n + adir(p.leg_near.x) * profile.thigh_len
@@ -359,7 +425,9 @@ func _fill_fk_dict(p: PFPixelPose, pelvis_adapt_y: float, out_d: Dictionary) -> 
 	var knee_f: Vector2 = hip_f + adir(p.leg_far.x) * profile.thigh_len
 	var ankle_f: Vector2 = knee_f + adir(p.leg_far.x - p.leg_far.y) * profile.shin_len
 
-	# Предмет в руке
+	var fp_n: Dictionary = compute_foot_points(ankle_n, p.leg_near.z, p.foot_pivot_near, profile)
+	var fp_f: Dictionary = compute_foot_points(ankle_f, p.leg_far.z, p.foot_pivot_far, profile)
+
 	var item_anchor: Vector2 = hand_n if p.item_hand == 0 else (hand_f if p.item_hand == 1 else chest + Vector2(-2.0, 2.0))
 	var item_dir: Vector2 = adir(p.item_angle_deg)
 	var item_root: Vector2 = item_anchor - item_dir * (profile.weapon_length * p.item_grip)
@@ -383,10 +451,18 @@ func _fill_fk_dict(p: PFPixelPose, pelvis_adapt_y: float, out_d: Dictionary) -> 
 	out_d["knee_n"] = knee_n
 	out_d["ankle_n"] = ankle_n
 	out_d["foot_deg_n"] = p.leg_near.z
+	out_d["heel_n"] = fp_n["heel"]
+	out_d["sole_n"] = fp_n["sole"]
+	out_d["toe_n"] = fp_n["toe"]
+	out_d["active_pivot_n"] = fp_n["active"]
 	out_d["hip_f"] = hip_f
 	out_d["knee_f"] = knee_f
 	out_d["ankle_f"] = ankle_f
 	out_d["foot_deg_f"] = p.leg_far.z
+	out_d["heel_f"] = fp_f["heel"]
+	out_d["sole_f"] = fp_f["sole"]
+	out_d["toe_f"] = fp_f["toe"]
+	out_d["active_pivot_f"] = fp_f["active"]
 	out_d["item_anchor"] = item_anchor
 	out_d["item_root"] = item_root
 	out_d["item_tip"] = item_tip
@@ -395,10 +471,25 @@ func _fill_fk_dict(p: PFPixelPose, pelvis_adapt_y: float, out_d: Dictionary) -> 
 	out_d["ground_y"] = ground_y
 
 
+## Вычисляет допустимый интервал вертикального смещения таза [lo, hi] для одной опоры (CSP).
+func _feasible_pelvis_interval(hip_fk: Vector2, ankle_tgt: Vector2, safe_r: float, min_r: float) -> Vector3:
+	var dx: float = absf(ankle_tgt.x - hip_fk.x)
+	if dx >= safe_r:
+		# Горизонтально слишком далеко — возвращаем наилучшее приближение (максимальное опускание к линии опоры)
+		return Vector3(ankle_tgt.y - hip_fk.y, ankle_tgt.y - hip_fk.y, 0.0)
+	var max_dy: float = sqrt(maxf(0.0, safe_r * safe_r - dx * dx))
+	var min_dy: float = sqrt(maxf(0.0, min_r * min_r - dx * dx)) if dx < min_r else 0.0
+	# Таз (hip_y = hip_fk.y + delta) должен лежать в [ankle_tgt.y - max_dy, ankle_tgt.y - min_dy]
+	var lo: float = (ankle_tgt.y - max_dy) - hip_fk.y
+	var hi: float = (ankle_tgt.y - min_dy) - hip_fk.y
+	return Vector3(lo, hi, 1.0)
+
+
 ## ПРОХОД 2 (Этапы 8, 11, 12 конвейера):
-## 1) Вычисляет адаптацию таза по высоте опор и досягаемости ног;
-## 2) Решает индивидуальную Contact IK для каждой ноги с ограничениями колена и наклоном стопы;
-## 3) Обновляет вторичную физику плаща и волос (не ломая контакты стоп!).
+## 1) Вычисляет точный Heel/Sole/Toe Pivot и целевые лодыжки;
+## 2) Решает адаптацию таза как пересечение областей достижимости обеих опор (CSP без осцилляций и срыва замка!);
+## 3) Решает индивидуальную Contact IK (в LOCKED без подмешивания FK!);
+## 4) Измеряет честные ошибки контакта (Endpoint, Sole, Visual, Bone Length).
 func solve_pelvis_and_ik_pass(
 	dt: float = 0.016,
 	local_vel: Vector2 = Vector2.ZERO,
@@ -406,6 +497,7 @@ func solve_pelvis_and_ik_pass(
 	apply_secondary: bool = true
 ) -> void:
 	_ensure_profile()
+	diag_solve_count += 1
 	if current_pose == null:
 		current_pose = PFPixelPose.preset_idle(0.0)
 	if fk_joints.is_empty():
@@ -415,73 +507,114 @@ func solve_pelvis_and_ik_pass(
 
 	_time += dt
 	var p: PFPixelPose = current_pose
-	var orig: Vector2 = profile.origin_px
-	var ground_y: float = orig.y - 2.0
 
-	# Индивидуальные веса IK для ближней и дальней стоп (ИСПРАВЛЕНИЕ 3.1: <0 берёт из позы!)
 	var w_near: float = 0.0
 	var w_far: float = 0.0
 	if apply_ik:
 		if near_ik_enabled:
 			w_near = near_ik_weight_override if near_ik_weight_override >= 0.0 else p.foot_ik_weight_near
-		elif not foot_ik_enabled:
-			# Автономный режим скелета без FootStepper: уважаем вес позы только в покое
-			w_near = p.foot_ik_weight_near * 0.0
 		if far_ik_enabled:
 			w_far = far_ik_weight_override if far_ik_weight_override >= 0.0 else p.foot_ik_weight_far
-		elif not foot_ik_enabled:
-			w_far = p.foot_ik_weight_far * 0.0
 
-	diag_near_ik_weight = w_near
-	diag_far_ik_weight = w_far
+	# Разделение весов (Часть II.5): в состоянии LOCKED сила фиксации = near_lock_strength (1.0),
+	# НЕ ослабляется промежуточным весом процедурной поправки!
+	var eff_blend_n: float = clampf(maxf(w_near, near_lock_strength) if near_locked else w_near, 0.0, 1.0)
+	var eff_blend_f: float = clampf(maxf(w_far, far_lock_strength) if far_locked else w_far, 0.0, 1.0)
+	diag_near_ik_weight = eff_blend_n
+	diag_far_ik_weight = eff_blend_f
 
-	# Целевые позиции лодыжек в каноническом пространстве холста
 	var fk_hip_n: Vector2 = fk_joints["hip_n"] as Vector2
 	var fk_hip_f: Vector2 = fk_joints["hip_f"] as Vector2
 	var fk_ankle_n: Vector2 = fk_joints["ankle_n"] as Vector2
 	var fk_ankle_f: Vector2 = fk_joints["ankle_f"] as Vector2
 
+	# Вычисляем угол стопы и геометрическую цель лодыжки по настоящему Heel/Sole/Toe Pivot!
+	var piv_n: float = p.foot_pivot_near if near_pivot_override < -50.0 else near_pivot_override
+	var piv_f: float = p.foot_pivot_far if far_pivot_override < -50.0 else far_pivot_override
+	var slope_signed_n: float = -near_slope_deg if facing_left else near_slope_deg
+	var slope_signed_f: float = -far_slope_deg if facing_left else far_slope_deg
+	var target_foot_deg_n: float = clampf(slope_signed_n + piv_n * 15.0, -36.0, 36.0)
+	var target_foot_deg_f: float = clampf(slope_signed_f + piv_f * 15.0, -36.0, 36.0)
+
+	var ground_n: Vector2 = fk_joints["active_pivot_n"] as Vector2
+	var ground_f: Vector2 = fk_joints["active_pivot_f"] as Vector2
 	var tgt_n: Vector2 = fk_ankle_n
 	var tgt_f: Vector2 = fk_ankle_f
-	if w_near > 0.01 and near_ik_enabled and is_inside_tree():
-		var c_n: Vector2 = world_to_canvas(foot_target_near_world)
-		tgt_n = Vector2(c_n.x, c_n.y - profile.ankle_up - 0.6)
-	if w_far > 0.01 and far_ik_enabled and is_inside_tree():
-		var c_f: Vector2 = world_to_canvas(foot_target_far_world)
-		tgt_f = Vector2(c_f.x, c_f.y - profile.ankle_up - 0.6)
 
+	if eff_blend_n > 0.01 and near_ik_enabled and is_inside_tree():
+		ground_n = world_to_canvas(foot_target_near_world)
+		tgt_n = compute_ankle_for_ground_pivot(ground_n, target_foot_deg_n, piv_n, profile)
+	if eff_blend_f > 0.01 and far_ik_enabled and is_inside_tree():
+		ground_f = world_to_canvas(foot_target_far_world)
+		tgt_f = compute_ankle_for_ground_pivot(ground_f, target_foot_deg_f, piv_f, profile)
+
+	diag_near_ground_canvas = ground_n
+	diag_far_ground_canvas = ground_f
 	diag_near_target_canvas = tgt_n
 	diag_far_target_canvas = tgt_f
 
-	# ЭТАП 8: Адаптация таза ДО финального IK ног (чтобы обе опорные ноги оставались в зоне досягаемости!)
+	# ЭТАП 8 (CSP): Адаптация таза как пересечение допустимых областей досягаемости обеих опор!
+	diag_pelvis_conflict = false
+	diag_pelvis_priority_foot = -1
 	var desired_pelvis_y: float = 0.0
-	if apply_ik and pelvis_adaptation_enabled and (w_near > 0.1 or w_far > 0.1):
-		var safe_reach: float = (profile.thigh_len + profile.shin_len) * 0.965
-		var drop_req: float = 0.0
-		var lift_req: float = 0.0
+	var hard_lo: float = -max_pelvis_lift_px
+	var hard_hi: float = max_pelvis_drop_px
+	var has_hard_bounds: bool = false
 
-		if w_near > 0.1:
-			var dx_n: float = tgt_n.x - fk_hip_n.x
-			var dy_n: float = tgt_n.y - fk_hip_n.y
-			var max_dy_n: float = sqrt(maxf(4.0, safe_reach * safe_reach - dx_n * dx_n))
-			if dy_n > max_dy_n:
-				drop_req = maxf(drop_req, (dy_n - max_dy_n) * w_near)
-			# На высокой ступени слегка приподнимаем таз, если нога слишком сильно сжата
-			elif dy_n < profile.pelvis_height * 0.52 and w_far < 0.25:
-				lift_req = minf(lift_req, (dy_n - profile.pelvis_height * 0.52) * 0.45 * w_near)
+	if apply_ik and pelvis_adaptation_enabled and (eff_blend_n > 0.1 or eff_blend_f > 0.1):
+		var safe_r: float = get_safe_leg_reach()
+		var min_r: float = get_min_leg_reach()
+		var use_n: bool = near_ik_enabled and eff_blend_n > 0.15
+		var use_f: bool = far_ik_enabled and eff_blend_f > 0.15
+		var iv_n := Vector3(-max_pelvis_lift_px, max_pelvis_drop_px, 0.0)
+		var iv_f := Vector3(-max_pelvis_lift_px, max_pelvis_drop_px, 0.0)
+		if use_n:
+			iv_n = _feasible_pelvis_interval(fk_hip_n, tgt_n, safe_r, min_r)
+		if use_f:
+			iv_f = _feasible_pelvis_interval(fk_hip_f, tgt_f, safe_r, min_r)
 
-		if w_far > 0.1:
-			var dx_f: float = tgt_f.x - fk_hip_f.x
-			var dy_f: float = tgt_f.y - fk_hip_f.y
-			var max_dy_f: float = sqrt(maxf(4.0, safe_reach * safe_reach - dx_f * dx_f))
-			if dy_f > max_dy_f:
-				drop_req = maxf(drop_req, (dy_f - max_dy_f) * w_far)
-			elif dy_f < profile.pelvis_height * 0.52 and w_near < 0.25:
-				lift_req = minf(lift_req, (dy_f - profile.pelvis_height * 0.52) * 0.45 * w_far)
+		if use_n and use_f and iv_n.z > 0.5 and iv_f.z > 0.5:
+			var inter_lo: float = maxf(-max_pelvis_lift_px, maxf(iv_n.x, iv_f.x))
+			var inter_hi: float = minf(max_pelvis_drop_px, minf(iv_n.y, iv_f.y))
+			if inter_lo <= inter_hi:
+				# Пересечение найдено -> выбираем точку, ближайшую к авторской позе (0.0)!
+				desired_pelvis_y = clampf(0.0, inter_lo, inter_hi)
+				hard_lo = inter_lo
+				hard_hi = inter_hi
+				has_hard_bounds = true
+			else:
+				# Конфликт двух опор -> выбираем приоритетную ногу без осцилляции!
+				diag_pelvis_conflict = true
+				var prio_n: bool = (near_locked and not far_locked) or (near_locked == far_locked and p.contact_near >= p.contact_far)
+				diag_pelvis_priority_foot = 0 if prio_n else 1
+				var piv: Vector3 = iv_n if prio_n else iv_f
+				var plo: float = clampf(piv.x, -max_pelvis_lift_px, max_pelvis_drop_px)
+				var phi: float = clampf(piv.y, -max_pelvis_lift_px, max_pelvis_drop_px)
+				desired_pelvis_y = clampf(0.0, minf(plo, phi), maxf(plo, phi))
+				hard_lo = minf(plo, phi)
+				hard_hi = maxf(plo, phi)
+				has_hard_bounds = true
+		elif use_n and iv_n.z > 0.5:
+			var nlo: float = clampf(iv_n.x, -max_pelvis_lift_px, max_pelvis_drop_px)
+			var nhi: float = clampf(iv_n.y, -max_pelvis_lift_px, max_pelvis_drop_px)
+			desired_pelvis_y = clampf(0.0, minf(nlo, nhi), maxf(nlo, nhi))
+			hard_lo = minf(nlo, nhi)
+			hard_hi = maxf(nlo, nhi)
+			has_hard_bounds = true
+		elif use_f and iv_f.z > 0.5:
+			var flo: float = clampf(iv_f.x, -max_pelvis_lift_px, max_pelvis_drop_px)
+			var fhi: float = clampf(iv_f.y, -max_pelvis_lift_px, max_pelvis_drop_px)
+			desired_pelvis_y = clampf(0.0, minf(flo, fhi), maxf(flo, fhi))
+			hard_lo = minf(flo, fhi)
+			hard_hi = maxf(flo, fhi)
+			has_hard_bounds = true
+		else:
+			desired_pelvis_y = clampf(maxf(iv_n.x if use_n else 0.0, iv_f.x if use_f else 0.0), -max_pelvis_lift_px, max_pelvis_drop_px)
 
-		desired_pelvis_y = clampf(drop_req + lift_req, -max_pelvis_lift_px, max_pelvis_drop_px)
-
-	_pelvis_adapt_smooth = PFGrid.damp_float(_pelvis_adapt_smooth, desired_pelvis_y, 24.0, dt)
+	# Критично (Часть II.9): сглаживание таза НЕ должно временно выводить его за допустимый интервал опоры!
+	_pelvis_adapt_smooth = PFGrid.damp_float(_pelvis_adapt_smooth, desired_pelvis_y, 26.0, dt)
+	if has_hard_bounds and (near_locked or far_locked):
+		_pelvis_adapt_smooth = clampf(_pelvis_adapt_smooth, hard_lo, hard_hi)
 	diag_pelvis_adapt_y = _pelvis_adapt_smooth
 
 	# Пересобираем корпус и руки на адаптированном тазе в буфер `joints`
@@ -492,44 +625,62 @@ func solve_pelvis_and_ik_pass(
 	var cur_fk_ankle_n: Vector2 = joints["ankle_n"] as Vector2
 	var cur_fk_ankle_f: Vector2 = joints["ankle_f"] as Vector2
 
-	# ЭТАП 11: Индивидуальная Contact IK для ближней и дальней ног с ограничениями суставов
+	# ЭТАП 11: Индивидуальная Contact IK (в LOCKED: solve строго в tgt без подмешивания уезжающего FK!)
 	diag_near_clamped = false
 	diag_far_clamped = false
 	diag_near_error_px = 0.0
 	diag_far_error_px = 0.0
+	diag_near_sole_error_px = 0.0
+	diag_far_sole_error_px = 0.0
+	diag_near_visual_error_px = 0.0
+	diag_far_visual_error_px = 0.0
+	diag_bone_length_error_px = 0.0
 
-	if w_near > 0.01:
-		var blend_n: Vector2 = cur_fk_ankle_n.lerp(tgt_n, w_near)
+	if eff_blend_n > 0.01:
+		var solve_tgt_n: Vector2 = tgt_n if (near_locked and near_lock_strength >= 0.99) else cur_fk_ankle_n.lerp(tgt_n, eff_blend_n)
 		var sol_n: Vector4 = PFIKSolver2D.solve_vertical_ik(
-			hip_n, blend_n, profile.thigh_len, profile.shin_len, 1.0, knee_min_bend_deg, knee_max_bend_deg
+			hip_n, solve_tgt_n, profile.thigh_len, profile.shin_len, 1.0, knee_min_bend_deg, knee_max_bend_deg
 		)
 		var kn_n: Vector2 = hip_n + adir(sol_n.x) * profile.thigh_len
 		var an_n: Vector2 = kn_n + adir(sol_n.y) * profile.shin_len
+		var fdeg_n: float = target_foot_deg_n if (near_locked and near_lock_strength >= 0.99) else lerpf(p.leg_near.z, target_foot_deg_n, eff_blend_n)
+		var fpts_n: Dictionary = compute_foot_points(an_n, fdeg_n, piv_n, profile)
 		joints["knee_n"] = kn_n
 		joints["ankle_n"] = an_n
+		joints["foot_deg_n"] = fdeg_n
+		joints["heel_n"] = fpts_n["heel"]
+		joints["sole_n"] = fpts_n["sole"]
+		joints["toe_n"] = fpts_n["toe"]
+		joints["active_pivot_n"] = fpts_n["active"]
 		diag_near_clamped = sol_n.z > 0.5
-		diag_near_error_px = an_n.distance_to(tgt_n) if near_locked else sol_n.w
-		# Наклон стопы: склон рельефа + перекат пятка/носок (heel/toe pivot)
-		var slope_signed_n: float = -near_slope_deg if facing_left else near_slope_deg
-		var pivot_tilt_n: float = p.foot_pivot_near * 14.0
-		joints["foot_deg_n"] = lerpf(p.leg_near.z, slope_signed_n + pivot_tilt_n, w_near)
+		diag_near_error_px = an_n.distance_to(tgt_n)
+		diag_near_sole_error_px = (fpts_n["active"] as Vector2).distance_to(ground_n)
+		diag_near_visual_error_px = PFGrid.snap_vec2(fpts_n["active"] as Vector2).distance_to(ground_n)
+		diag_bone_length_error_px = maxf(diag_bone_length_error_px, absf(hip_n.distance_to(kn_n) - profile.thigh_len) + absf(kn_n.distance_to(an_n) - profile.shin_len))
 
-	if w_far > 0.01:
-		var blend_f: Vector2 = cur_fk_ankle_f.lerp(tgt_f, w_far)
+	if eff_blend_f > 0.01:
+		var solve_tgt_f: Vector2 = tgt_f if (far_locked and far_lock_strength >= 0.99) else cur_fk_ankle_f.lerp(tgt_f, eff_blend_f)
 		var sol_f: Vector4 = PFIKSolver2D.solve_vertical_ik(
-			hip_f, blend_f, profile.thigh_len, profile.shin_len, 1.0, knee_min_bend_deg, knee_max_bend_deg
+			hip_f, solve_tgt_f, profile.thigh_len, profile.shin_len, 1.0, knee_min_bend_deg, knee_max_bend_deg
 		)
 		var kn_f: Vector2 = hip_f + adir(sol_f.x) * profile.thigh_len
 		var an_f: Vector2 = kn_f + adir(sol_f.y) * profile.shin_len
+		var fdeg_f: float = target_foot_deg_f if (far_locked and far_lock_strength >= 0.99) else lerpf(p.leg_far.z, target_foot_deg_f, eff_blend_f)
+		var fpts_f: Dictionary = compute_foot_points(an_f, fdeg_f, piv_f, profile)
 		joints["knee_f"] = kn_f
 		joints["ankle_f"] = an_f
+		joints["foot_deg_f"] = fdeg_f
+		joints["heel_f"] = fpts_f["heel"]
+		joints["sole_f"] = fpts_f["sole"]
+		joints["toe_f"] = fpts_f["toe"]
+		joints["active_pivot_f"] = fpts_f["active"]
 		diag_far_clamped = sol_f.z > 0.5
-		diag_far_error_px = an_f.distance_to(tgt_f) if far_locked else sol_f.w
-		var slope_signed_f: float = -far_slope_deg if facing_left else far_slope_deg
-		var pivot_tilt_f: float = p.foot_pivot_far * 14.0
-		joints["foot_deg_f"] = lerpf(p.leg_far.z, slope_signed_f + pivot_tilt_f, w_far)
+		diag_far_error_px = an_f.distance_to(tgt_f)
+		diag_far_sole_error_px = (fpts_f["active"] as Vector2).distance_to(ground_f)
+		diag_far_visual_error_px = PFGrid.snap_vec2(fpts_f["active"] as Vector2).distance_to(ground_f)
+		diag_bone_length_error_px = maxf(diag_bone_length_error_px, absf(hip_f.distance_to(kn_f) - profile.thigh_len) + absf(kn_f.distance_to(an_f) - profile.shin_len))
 
-	# ЭТАП 12: Вторичные движения (волосы + 4-звенная пола плаща с весом secondary_weight!)
+	# ЭТАП 12: Вторичные движения (волосы + 4-звенная пола плаща)
 	var eff_sec_w: float = clampf(p.secondary_weight * secondary_motion_scale, 0.0, 1.0) if apply_secondary else 0.0
 	var vel_hair := Vector2(clampf(local_vel.x * 0.020, -2.8, 3.8), clampf(-local_vel.y * 0.014, -2.2, 2.2))
 	var desired_hair: Vector2 = p.hair_lag + vel_hair * eff_sec_w
@@ -546,7 +697,6 @@ func solve_pelvis_and_ik_pass(
 	_step_coat_chain(coat_root, dt, p, local_vel, eff_sec_w)
 
 
-## Полный автономный расчёт (когда скелет используется сам по себе без PFAnimationController2D).
 func solve(dt: float = 0.016, local_vel: Vector2 = Vector2.ZERO) -> void:
 	solve_fk_pass(current_pose)
 	solve_pelvis_and_ik_pass(dt, local_vel, true, true)

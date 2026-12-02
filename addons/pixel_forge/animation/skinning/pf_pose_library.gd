@@ -24,7 +24,7 @@ static func get_clip_names() -> Array[String]:
 		"idle", "walk", "run", "start_walk", "start_run", "stop", "turn", "crouch",
 		"jump_anticipation", "jump_takeoff", "jump_rise", "jump_apex", "fall",
 		"soft_landing", "heavy_landing", "dash", "dash_recovery",
-		"attack_anticipation", "attack_action", "attack_recovery", "strike",
+		"attack_anticipation", "attack_action", "attack_recovery", "strike", "strike_air",
 		"hurt", "stagger", "death", "interaction",
 		"add_breath", "add_land_impact", "add_hurt_flinch", "add_turn_lean",
 	]
@@ -116,150 +116,150 @@ static func _build_library_for_style(style: String) -> Dictionary:
 
 	var lib: Dictionary = {}
 
-	# ------------------------------------------------------------------ 1. IDLE (спокойное ровное дыхание, стабильная голова)
+	# ------------------------------------------------------------------ 1. IDLE (спокойное C¹ дыхание, стабильная голова)
 	var c_idle := PFPixelPoseClip.new()
 	c_idle.clip_name = "idle"
 	c_idle.duration = 3.2 if heavy else 2.8
 	c_idle.loop = true
 	c_idle.animation_fps = 0.0
-	c_idle.ease_curve = "ease_in_out"
-	var id_lean: float = 3.2 if heavy else 1.8
-	var id0 := _make_pose(id_lean, 0.5 * w_bias, 0.0, id_lean,
-		Vector3(-11.0, 6.0, 0.0), Vector3(15.0, 7.0, 0.0),
-		Vector2(-6.0, 22.0), Vector2(18.0, 16.0), item_rest, 1.0, 1.0, 1.0, 1.0,
+	c_idle.ease_curve = "cubic_hermite"
+	var id_lean: float = 4.2 if heavy else 1.8
+	var id0 := _make_pose(id_lean, 0.7 * w_bias, 0.0, id_lean,
+		Vector3(-12.0 if heavy else -10.5, 8.0 if heavy else 6.0, 0.0), Vector3(16.0 if heavy else 14.5, 9.0 if heavy else 7.0, 0.0),
+		Vector2(-8.0 if heavy else -6.0, 26.0 if heavy else 22.0), Vector2(20.0 if heavy else 18.0, 18.0 if heavy else 16.0), item_rest, 1.0, 1.0, 1.0, 1.0,
 		0.0, 0.0, 0.0, Vector2(-0.3, 0.0), 1.3, 0.0, 0.15, Vector2(0.0, 0.0))
-	var id1 := _make_pose(id_lean + 0.7, 0.85 * w_bias, 0.35, id_lean + 0.5,
-		Vector3(-11.2, 7.0, 0.0), Vector3(15.2, 8.0, 0.0),
-		Vector2(-4.5, 24.0), Vector2(16.5, 17.5), item_rest + 1.6, 1.0, 1.0, 1.0, 1.0,
+	var id1 := _make_pose(id_lean + 0.7, 1.05 * w_bias, 0.35, id_lean + 0.5,
+		Vector3(-12.2 if heavy else -10.7, 9.0 if heavy else 7.0, 0.0), Vector3(16.2 if heavy else 14.7, 10.0 if heavy else 8.0, 0.0),
+		Vector2(-6.0 if heavy else -4.5, 28.0 if heavy else 24.0), Vector2(18.5 if heavy else 16.5, 19.5 if heavy else 17.5), item_rest + 1.6, 1.0, 1.0, 1.0, 1.0,
 		0.0, 0.0, -0.35, Vector2(-0.4, 0.15), 1.7, 0.0, 0.25, Vector2(0.15, 0.15))
-	var id2 := _make_pose(id_lean - 0.3, 0.35 * w_bias, -0.30, id_lean - 0.2,
-		Vector3(-10.8, 5.5, 0.0), Vector3(14.8, 6.5, 0.0),
-		Vector2(-7.5, 20.5), Vector2(19.0, 15.0), item_rest - 1.2, 1.0, 1.0, 1.0, 1.0,
+	var id2 := _make_pose(id_lean - 0.3, 0.55 * w_bias, -0.30, id_lean - 0.2,
+		Vector3(-11.8 if heavy else -10.3, 7.5 if heavy else 5.5, 0.0), Vector3(15.8 if heavy else 14.3, 8.5 if heavy else 6.5, 0.0),
+		Vector2(-9.5 if heavy else -7.5, 24.5 if heavy else 20.5), Vector2(21.0 if heavy else 19.0, 17.0 if heavy else 15.0), item_rest - 1.2, 1.0, 1.0, 1.0, 1.0,
 		0.0, 0.0, 0.35, Vector2(-0.2, -0.1), 1.1, 0.0, -0.18, Vector2(-0.1, -0.1), 1.0, 0.0, 75.0, 0.52, Vector2.ZERO, true)
-	c_idle.add_keyframe(0.0, id0, "ease_in_out")
-	c_idle.add_keyframe(0.42, id1, "ease_in_out")
-	c_idle.add_keyframe(0.78, id2, "ease_in_out")
-	c_idle.add_keyframe(1.0, id0.clone_pose())
+	c_idle.add_keyframe(0.0, id0, "cubic_hermite")
+	c_idle.add_keyframe(0.42, id1, "cubic_hermite")
+	c_idle.add_keyframe(0.78, id2, "cubic_hermite")
+	c_idle.add_keyframe(1.0, id0.clone_pose(), "cubic_hermite")
 	c_idle.add_contact_window(true, 0.0, 1.0)
 	c_idle.add_contact_window(false, 0.0, 1.0)
 	lib["idle"] = c_idle
 
-	# ------------------------------------------------------------------ 2. WALK (спокойная естественная человеческая походка!)
+	# ------------------------------------------------------------------ 2. WALK (C¹ cubic_hermite + геометрически согласованный шаг + реальный Heel/Toe перекат!)
 	var c_walk := PFPixelPoseClip.new()
 	c_walk.clip_name = "walk"
-	c_walk.duration = 1.05 if heavy else 0.88
+	c_walk.duration = 0.96 if heavy else 0.72
 	c_walk.loop = true
 	c_walk.animation_fps = 0.0
-	c_walk.ease_curve = "ease_in_out"
-	c_walk.reference_speed_px = 36.0 if heavy else 46.0
-	c_walk.stride_length_px = 40.0 if heavy else 42.0
-	var wl_lean: float = 6.0 if heavy else 4.5
-	var wl_drop: float = 1.9 if heavy else 1.3
-	var wl_hip: float = 23.0 if heavy else 26.0
-	# Голова стабилизирована по горизонту: head_deg ≈ wl_lean (rel_head ≈ 0° -> спокойный прямой взгляд!)
-	var wk0 := _make_pose(wl_lean, 0.7, 0.1, wl_lean,
-		Vector3(wl_hip, 6.0, -10.0), Vector3(-wl_hip + 3.0, 10.0, 12.0),
-		Vector2(-12.0, 22.0), Vector2(18.0, 22.0), item_rest + 4.0,
-		1.0, 0.60, 1.0, 0.70, -0.6, 0.7, 0.0, Vector2(0.0, 0.2), 2.8, 0.1, 0.2, Vector2(0.4, 0.0))
+	c_walk.ease_curve = "cubic_hermite"
+	c_walk.reference_speed_px = 34.0 if heavy else 46.0
+	# Геометрически согласованный 2-шаговый цикл: 45% stance * 32px = 14.4px << 25.2px досягаемости ног!
+	c_walk.stride_length_px = 34.0 if heavy else 32.0
+	var wl_lean: float = 7.5 if heavy else 4.5
+	var wl_drop: float = 2.4 if heavy else 1.5
+	var wl_hip: float = 25.0 if heavy else 27.0
+	# Голова стабилизирована по горизонту; Heel (-1.0) -> Flat (0.0) -> Toe (+0.95) перекат стопы!
+	var wk0 := _make_pose(wl_lean, 1.0 * w_bias, 0.1, wl_lean,
+		Vector3(wl_hip, 8.0, -12.0), Vector3(-wl_hip + 3.0, 12.0, 14.0),
+		Vector2(-14.0 if heavy else -12.0, 26.0 if heavy else 22.0), Vector2(20.0, 22.0), item_rest + 4.0,
+		1.0, 0.52, 1.0, 0.65, -0.95, 0.85, 0.0, Vector2(0.0, 0.2), 2.8, 0.1, 0.2, Vector2(0.4, 0.0))
 	var wk1 := _make_pose(wl_lean + 1.0, wl_drop, 0.45, wl_lean + 0.8,
-		Vector3(wl_hip * 0.50, 20.0, 0.0), Vector3(-wl_hip * 0.85, 28.0, 16.0),
-		Vector2(-15.0, 26.0), Vector2(21.0, 26.0), item_rest + 6.0,
-		1.0, 0.0, 1.0, 0.0, 0.0, 0.5, -0.45, Vector2(0.3, 0.6), 3.4, 0.25, 0.3, Vector2(0.6, 0.3))
-	var wk2 := _make_pose(wl_lean - 0.5, 0.4, -0.25, wl_lean - 0.4,
-		Vector3(-4.0, 8.0, 0.0), Vector3(10.0, 48.0, 8.0),
+		Vector3(wl_hip * 0.48, 22.0, 0.0), Vector3(-wl_hip * 0.85, 30.0, 16.0),
+		Vector2(-17.0 if heavy else -15.0, 28.0 if heavy else 26.0), Vector2(22.0, 26.0), item_rest + 6.0,
+		1.0, 0.0, 1.0, 0.0, -0.10, 0.55, -0.45, Vector2(0.3, 0.6), 3.4, 0.25, 0.3, Vector2(0.6, 0.3))
+	var wk2 := _make_pose(wl_lean - 0.5, 0.7 * w_bias, -0.25, wl_lean - 0.4,
+		Vector3(-4.0, 10.0, 0.0), Vector3(11.0, 48.0, 8.0),
 		Vector2(2.0, 20.0), Vector2(4.0, 20.0), item_rest + 0.5,
-		1.0, 0.0, 1.0, 0.0, 0.15, -0.2, 0.2, Vector2(0.1, -0.3), 2.6, 0.05, 0.0, Vector2(0.35, -0.2))
-	var wk3 := _make_pose(wl_lean + 0.6, 0.1, -0.55, wl_lean + 0.5,
-		Vector3(-wl_hip * 0.72, 10.0, 12.0), Vector3(wl_hip + 2.0, 15.0, -8.0),
+		1.0, 0.0, 1.0, 0.0, 0.05, -0.20, 0.2, Vector2(0.1, -0.3), 2.6, 0.05, 0.0, Vector2(0.35, -0.2))
+	var wk3 := _make_pose(wl_lean + 0.6, 0.4 * w_bias, -0.50, wl_lean + 0.5,
+		Vector3(-wl_hip * 0.74, 12.0, 14.0), Vector3(wl_hip + 2.0, 16.0, -10.0),
 		Vector2(14.0, 22.0), Vector2(-10.0, 19.0), item_rest - 3.5,
-		0.82, 0.0, 0.85, 0.0, 0.8, -0.5, 0.3, Vector2(0.2, -0.5), 3.0, 0.2, -0.2, Vector2(0.5, -0.2))
-	var wk4 := _make_pose(wl_lean, 0.7, 0.1, wl_lean,
-		Vector3(-wl_hip + 3.0, 10.0, 12.0), Vector3(wl_hip, 6.0, -10.0),
+		0.84, 0.0, 0.88, 0.0, 0.95, -0.60, 0.3, Vector2(0.2, -0.5), 3.0, 0.2, -0.2, Vector2(0.5, -0.2))
+	var wk4 := _make_pose(wl_lean, 1.0 * w_bias, 0.1, wl_lean,
+		Vector3(-wl_hip + 3.0, 12.0, 14.0), Vector3(wl_hip, 8.0, -12.0),
 		Vector2(15.0, 24.0), Vector2(-12.0, 20.0), item_rest - 5.0,
-		0.60, 1.0, 0.70, 1.0, 0.7, -0.6, 0.0, Vector2(0.0, 0.2), 2.8, 0.1, -0.2, Vector2(0.4, 0.0))
+		0.52, 1.0, 0.65, 1.0, 0.85, -0.95, 0.0, Vector2(0.0, 0.2), 2.8, 0.1, -0.2, Vector2(0.4, 0.0))
 	var wk5 := _make_pose(wl_lean + 1.0, wl_drop, 0.45, wl_lean + 0.8,
-		Vector3(-wl_hip * 0.85, 28.0, 16.0), Vector3(wl_hip * 0.50, 20.0, 0.0),
+		Vector3(-wl_hip * 0.85, 30.0, 16.0), Vector3(wl_hip * 0.48, 22.0, 0.0),
 		Vector2(18.0, 27.0), Vector2(-15.0, 23.0), item_rest - 6.0,
-		0.0, 1.0, 0.0, 1.0, 0.5, 0.0, -0.45, Vector2(0.3, 0.6), 3.4, 0.25, -0.3, Vector2(0.6, 0.3))
-	var wk6 := _make_pose(wl_lean - 0.5, 0.4, -0.25, wl_lean - 0.4,
-		Vector3(10.0, 48.0, 8.0), Vector3(-4.0, 8.0, 0.0),
+		0.0, 1.0, 0.0, 1.0, 0.55, -0.10, -0.45, Vector2(0.3, 0.6), 3.4, 0.25, -0.3, Vector2(0.6, 0.3))
+	var wk6 := _make_pose(wl_lean - 0.5, 0.7 * w_bias, -0.25, wl_lean - 0.4,
+		Vector3(11.0, 48.0, 8.0), Vector3(-4.0, 10.0, 0.0),
 		Vector2(4.0, 20.0), Vector2(2.0, 20.0), item_rest + 0.5,
-		0.0, 1.0, 0.0, 1.0, -0.2, 0.15, 0.2, Vector2(0.1, -0.3), 2.6, 0.05, 0.0, Vector2(0.35, -0.2))
-	var wk7 := _make_pose(wl_lean + 0.6, 0.1, -0.55, wl_lean + 0.5,
-		Vector3(wl_hip + 2.0, 15.0, -8.0), Vector3(-wl_hip * 0.72, 10.0, 12.0),
+		0.0, 1.0, 0.0, 1.0, -0.20, 0.05, 0.2, Vector2(0.1, -0.3), 2.6, 0.05, 0.0, Vector2(0.35, -0.2))
+	var wk7 := _make_pose(wl_lean + 0.6, 0.4 * w_bias, -0.50, wl_lean + 0.5,
+		Vector3(wl_hip + 2.0, 16.0, -10.0), Vector3(-wl_hip * 0.74, 12.0, 14.0),
 		Vector2(-10.0, 19.0), Vector2(14.0, 22.0), item_rest + 3.5,
-		0.0, 0.82, 0.0, 0.85, -0.5, 0.8, 0.3, Vector2(0.2, -0.5), 3.0, 0.2, 0.2, Vector2(0.5, -0.2))
-	c_walk.add_keyframe(0.0, wk0, "ease_in_out")
-	c_walk.add_keyframe(0.125, wk1, "ease_in_out")
-	c_walk.add_keyframe(0.25, wk2, "ease_in_out")
-	c_walk.add_keyframe(0.375, wk3, "ease_in_out")
-	c_walk.add_keyframe(0.5, wk4, "ease_in_out")
-	c_walk.add_keyframe(0.625, wk5, "ease_in_out")
-	c_walk.add_keyframe(0.75, wk6, "ease_in_out")
-	c_walk.add_keyframe(0.875, wk7, "ease_in_out")
-	c_walk.add_keyframe(1.0, wk0.clone_pose())
-	c_walk.add_contact_window(true, 0.0, 0.45)
-	c_walk.add_contact_window(false, 0.50, 0.95)
+		0.0, 0.84, 0.0, 0.88, -0.60, 0.95, 0.3, Vector2(0.2, -0.5), 3.0, 0.2, 0.2, Vector2(0.5, -0.2))
+	c_walk.add_keyframe(0.0, wk0, "cubic_hermite")
+	c_walk.add_keyframe(0.125, wk1, "cubic_hermite")
+	c_walk.add_keyframe(0.25, wk2, "cubic_hermite")
+	c_walk.add_keyframe(0.375, wk3, "cubic_hermite")
+	c_walk.add_keyframe(0.5, wk4, "cubic_hermite")
+	c_walk.add_keyframe(0.625, wk5, "cubic_hermite")
+	c_walk.add_keyframe(0.75, wk6, "cubic_hermite")
+	c_walk.add_keyframe(0.875, wk7, "cubic_hermite")
+	c_walk.add_keyframe(1.0, wk0.clone_pose(), "cubic_hermite")
+	c_walk.add_contact_window(true, 0.0, 0.44)
+	c_walk.add_contact_window(false, 0.50, 0.94)
 	c_walk.add_event(0.04, "footstep")
 	c_walk.add_event(0.54, "footstep")
 	lib["walk"] = c_walk
 
-	# ------------------------------------------------------------------ 3. RUN (собранный естественный человеческий бег, без тряски!)
+	# ------------------------------------------------------------------ 3. RUN (C¹ cubic_hermite + геометрически согласованный stride 46px / 42px!)
 	var c_run := PFPixelPoseClip.new()
 	c_run.clip_name = "run"
-	c_run.duration = 0.76 if heavy else 0.66
+	c_run.duration = 0.68 if heavy else 0.54
 	c_run.loop = true
 	c_run.animation_fps = 0.0
-	c_run.ease_curve = "ease_in_out"
+	c_run.ease_curve = "cubic_hermite"
 	c_run.reference_speed_px = 62.0 if heavy else 86.0
-	c_run.stride_length_px = 52.0 if heavy else 62.0
-	var rn_lean: float = 9.0 if heavy else 10.5
-	var rn_hip: float = 30.0 if heavy else 36.0
-	# Стабилизированная голова (head_deg = rn_lean -> rel_head ≈ 0° -> ни одного кивка/прыжка ракурса головы!)
-	# Умеренный ход таза (crouch 1.0..2.7, bob -0.5..+0.4 -> живой ~2.3px ход вместо прыжков на пружине!)
-	var r0 := _make_pose(rn_lean, 1.5, 0.15, rn_lean,
-		Vector3(rn_hip, 14.0, -10.0), Vector3(-rn_hip * 0.80, 34.0, 14.0),
+	# 29% stance * 46px = 13.3px << 27.6px досягаемости ног -> 0 overflow, нулевое скольжение и срывы!
+	c_run.stride_length_px = 42.0 if heavy else 46.0
+	var rn_lean: float = 11.5 if heavy else 10.5
+	var rn_hip: float = 31.0 if heavy else 35.0
+	var r0 := _make_pose(rn_lean, 1.8 * w_bias, 0.15, rn_lean,
+		Vector3(rn_hip, 16.0, -10.0), Vector3(-rn_hip * 0.78, 36.0, 14.0),
 		Vector2(-10.0, 34.0), Vector2(28.0, 44.0), 40.0,
-		1.0, 0.0, 1.0, 0.0, -0.6, 0.5, -0.15, Vector2(0.4, 0.2), 6.2, 0.8, 0.35, Vector2(1.6, 0.1))
-	var r1 := _make_pose(rn_lean + 1.2, 2.8 if heavy else 2.4, 0.45, rn_lean + 1.0,
+		1.0, 0.0, 1.0, 0.0, -0.85, 0.55, -0.15, Vector2(0.4, 0.2), 6.2, 0.8, 0.35, Vector2(1.6, 0.1))
+	var r1 := _make_pose(rn_lean + 1.2, 3.0 if heavy else 2.5, 0.45, rn_lean + 1.0,
 		Vector3(14.0, 34.0, 0.0), Vector3(-28.0, 66.0, 14.0),
 		Vector2(-3.0, 42.0), Vector2(18.0, 52.0), 44.0,
-		1.0, 0.0, 1.0, 0.0, 0.05, 0.0, -0.45, Vector2(0.7, 0.6), 7.2, 1.0, 0.45, Vector2(1.9, 0.3))
-	var r2 := _make_pose(rn_lean + 0.5, 1.4, -0.15, rn_lean + 0.4,
-		Vector3(-rn_hip * 0.72, 12.0, 16.0), Vector3(rn_hip * 0.72, 68.0, 4.0),
+		1.0, 0.0, 1.0, 0.0, 0.0, 0.0, -0.45, Vector2(0.7, 0.6), 7.2, 1.0, 0.45, Vector2(1.9, 0.3))
+	var r2 := _make_pose(rn_lean + 0.5, 1.6, -0.15, rn_lean + 0.4,
+		Vector3(-rn_hip * 0.72, 14.0, 16.0), Vector3(rn_hip * 0.72, 68.0, 4.0),
 		Vector2(18.0, 44.0), Vector2(-12.0, 36.0), 38.0,
-		0.72, 0.0, 0.82, 0.0, 0.85, -0.2, 0.25, Vector2(0.5, -0.2), 6.8, 1.2, 0.0, Vector2(1.7, -0.2))
-	var r3 := _make_pose(rn_lean - 0.6, 0.8, -0.55, rn_lean - 0.5,
-		Vector3(-rn_hip * 0.88, 42.0, 16.0), Vector3(rn_hip + 2.0, 22.0, -8.0),
+		0.76, 0.0, 0.85, 0.0, 1.0, -0.20, 0.25, Vector2(0.5, -0.2), 6.8, 1.2, 0.0, Vector2(1.7, -0.2))
+	var r3 := _make_pose(rn_lean - 0.6, 1.0, -0.50, rn_lean - 0.5,
+		Vector3(-rn_hip * 0.86, 42.0, 16.0), Vector3(rn_hip + 2.0, 22.0, -8.0),
 		Vector2(26.0, 38.0), Vector2(-20.0, 28.0), 32.0,
-		0.0, 0.0, 0.0, 0.0, 0.4, -0.4, 0.4, Vector2(0.2, -0.5), 7.6, 1.6, -0.3, Vector2(2.0, -0.4))
-	var r4 := _make_pose(rn_lean, 1.5, 0.15, rn_lean,
-		Vector3(-rn_hip * 0.80, 34.0, 14.0), Vector3(rn_hip, 14.0, -10.0),
+		0.0, 0.0, 0.0, 0.0, 0.45, -0.45, 0.4, Vector2(0.2, -0.5), 7.6, 1.6, -0.3, Vector2(2.0, -0.4))
+	var r4 := _make_pose(rn_lean, 1.8 * w_bias, 0.15, rn_lean,
+		Vector3(-rn_hip * 0.78, 36.0, 14.0), Vector3(rn_hip, 16.0, -10.0),
 		Vector2(24.0, 42.0), Vector2(-12.0, 34.0), 30.0,
-		0.0, 1.0, 0.0, 1.0, 0.5, -0.6, -0.15, Vector2(0.4, 0.2), 6.2, 0.8, -0.35, Vector2(1.6, 0.1))
-	var r5 := _make_pose(rn_lean + 1.2, 2.8 if heavy else 2.4, 0.45, rn_lean + 1.0,
+		0.0, 1.0, 0.0, 1.0, 0.55, -0.85, -0.15, Vector2(0.4, 0.2), 6.2, 0.8, -0.35, Vector2(1.6, 0.1))
+	var r5 := _make_pose(rn_lean + 1.2, 3.0 if heavy else 2.5, 0.45, rn_lean + 1.0,
 		Vector3(-28.0, 66.0, 14.0), Vector3(14.0, 34.0, 0.0),
 		Vector2(15.0, 48.0), Vector2(-5.0, 42.0), 34.0,
-		0.0, 1.0, 0.0, 1.0, 0.0, 0.05, -0.45, Vector2(0.7, 0.6), 7.2, 1.0, -0.45, Vector2(1.9, 0.3))
-	var r6 := _make_pose(rn_lean + 0.5, 1.4, -0.15, rn_lean + 0.4,
-		Vector3(rn_hip * 0.72, 68.0, 4.0), Vector3(-rn_hip * 0.72, 12.0, 16.0),
+		0.0, 1.0, 0.0, 1.0, 0.0, 0.0, -0.45, Vector2(0.7, 0.6), 7.2, 1.0, -0.45, Vector2(1.9, 0.3))
+	var r6 := _make_pose(rn_lean + 0.5, 1.6, -0.15, rn_lean + 0.4,
+		Vector3(rn_hip * 0.72, 68.0, 4.0), Vector3(-rn_hip * 0.72, 14.0, 16.0),
 		Vector2(-8.0, 36.0), Vector2(20.0, 44.0), 42.0,
-		0.0, 0.72, 0.0, 0.82, -0.2, 0.85, 0.25, Vector2(0.5, -0.2), 6.8, 1.2, 0.0, Vector2(1.7, -0.2))
-	var r7 := _make_pose(rn_lean - 0.6, 0.8, -0.55, rn_lean - 0.5,
-		Vector3(rn_hip + 2.0, 22.0, -8.0), Vector3(-rn_hip * 0.88, 42.0, 16.0),
+		0.0, 0.76, 0.0, 0.85, -0.20, 1.0, 0.25, Vector2(0.5, -0.2), 6.8, 1.2, 0.0, Vector2(1.7, -0.2))
+	var r7 := _make_pose(rn_lean - 0.6, 1.0, -0.50, rn_lean - 0.5,
+		Vector3(rn_hip + 2.0, 22.0, -8.0), Vector3(-rn_hip * 0.86, 42.0, 16.0),
 		Vector2(-16.0, 30.0), Vector2(28.0, 40.0), 45.0,
-		0.0, 0.0, 0.0, 0.0, -0.4, 0.4, 0.4, Vector2(0.2, -0.5), 7.6, 1.6, 0.3, Vector2(2.0, -0.4))
-	c_run.add_keyframe(0.0, r0, "ease_in_out")
-	c_run.add_keyframe(0.125, r1, "ease_in_out")
-	c_run.add_keyframe(0.25, r2, "ease_in_out")
-	c_run.add_keyframe(0.375, r3, "ease_in_out")
-	c_run.add_keyframe(0.5, r4, "ease_in_out")
-	c_run.add_keyframe(0.625, r5, "ease_in_out")
-	c_run.add_keyframe(0.75, r6, "ease_in_out")
-	c_run.add_keyframe(0.875, r7, "ease_in_out")
-	c_run.add_keyframe(1.0, r0.clone_pose())
-	c_run.add_contact_window(true, 0.0, 0.29)
-	c_run.add_contact_window(false, 0.50, 0.79)
+		0.0, 0.0, 0.0, 0.0, -0.45, 0.45, 0.4, Vector2(0.2, -0.5), 7.6, 1.6, 0.3, Vector2(2.0, -0.4))
+	c_run.add_keyframe(0.0, r0, "cubic_hermite")
+	c_run.add_keyframe(0.125, r1, "cubic_hermite")
+	c_run.add_keyframe(0.25, r2, "cubic_hermite")
+	c_run.add_keyframe(0.375, r3, "cubic_hermite")
+	c_run.add_keyframe(0.5, r4, "cubic_hermite")
+	c_run.add_keyframe(0.625, r5, "cubic_hermite")
+	c_run.add_keyframe(0.75, r6, "cubic_hermite")
+	c_run.add_keyframe(0.875, r7, "cubic_hermite")
+	c_run.add_keyframe(1.0, r0.clone_pose(), "cubic_hermite")
+	c_run.add_contact_window(true, 0.0, 0.25)
+	c_run.add_contact_window(false, 0.50, 0.75)
 	c_run.add_event(0.03, "footstep")
 	c_run.add_event(0.53, "footstep")
 	lib["run"] = c_run
@@ -462,6 +462,8 @@ static func _build_library_for_style(style: String) -> Dictionary:
 	c_dsh.duration = 0.16
 	c_dsh.loop = false
 	c_dsh.animation_fps = 24.0
+	c_dsh.allowed_ik_near = false
+	c_dsh.allowed_ik_far = false
 	var d0 := _make_pose(24.0, 4.2, 0.8, 18.0,
 		Vector3(40.0, 60.0, 10.0), Vector3(-40.0, 28.0, 20.0),
 		Vector2(-26.0, 22.0), Vector2(58.0, 42.0), 12.0, 0.0, 0.0, 0.0, 0.0,
@@ -545,6 +547,12 @@ static func _build_library_for_style(style: String) -> Dictionary:
 	c_str.add_event(0.31, "strike_hit")
 	lib["strike"] = c_str
 
+	var c_str_air := c_str.duplicate(true) as PFPixelPoseClip
+	c_str_air.clip_name = "strike_air"
+	c_str_air.allowed_ik_near = false
+	c_str_air.allowed_ik_far = false
+	lib["strike_air"] = c_str_air
+
 	# ------------------------------------------------------------------ 22-25. HURT, STAGGER, DEATH, INTERACTION
 	var h_pose := _make_pose(-16.0, 2.2, 0.6, 8.0,
 		Vector3(-10.0, 18.0, 0.0), Vector3(16.0, 16.0, -6.0),
@@ -578,6 +586,8 @@ static func _build_library_for_style(style: String) -> Dictionary:
 	c_death.duration = 0.60 if heavy else 0.48
 	c_death.loop = false
 	c_death.animation_fps = 16.0
+	c_death.allowed_ik_near = false
+	c_death.allowed_ik_far = false
 	var d_mid := _make_pose(14.0, 7.2, 1.0, -10.0,
 		Vector3(36.0, 86.0, 0.0), Vector3(-16.0, 78.0, 10.0),
 		Vector2(20.0, 26.0), Vector2(36.0, 22.0), 62.0, 1.0, 1.0, 0.6, 0.6,

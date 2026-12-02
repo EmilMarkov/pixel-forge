@@ -527,7 +527,7 @@ func _run_qa_sequence() -> void:
 	_qa_check(hero != null and hero.use_art_sprites and hero.skin.get_active_override_frame_texture() != null, "Hero renders authentic handcrafted Mira sprites through PFPixelSkin2D")
 	_qa_check(hero.dash_afterimage != null and hero.weapon_trail != null and hero.dust_vfx != null and hero.footprint_emitter != null, "VFX, Trails & Dynamic Decals bound on Hero")
 	var hdiag: Dictionary = hero.anim_controller.get_diagnostics_snapshot()
-	_qa_check((hdiag["pipeline_order"] as Array).size() == 15, "Deterministic 15-stage hybrid pipeline active")
+	_qa_check((hdiag["pipeline_order"] as Array).size() == PFAnimationController2D.PIPELINE_STAGES.size() and bool(hdiag["has_active_sprite_frame"]), "Deterministic 16-stage unified hybrid pipeline & art frame active")
 
 	# 2. КОМНАТА 1: c1_pier (960x272)
 	_qa_check(_current_room is RoomPier, "Room 1 (Authentic c1_pier) loaded cleanly")

@@ -99,11 +99,19 @@ var _stable_head_origin: Vector2 = Vector2.ZERO
 var _has_stable_head: bool = false
 var _demo_torso_cfg: PFSkinPartConfig = null
 var _demo_weapon_atlas: PFSkinPartConfig = null
+var _demo_boot_near_atlas: PFSkinPartConfig = null
+var _demo_boot_far_atlas: PFSkinPartConfig = null
 var _demo_full_frame: ImageTexture = null
 var _live_override_tex: Texture2D = null
 var _live_override_origin: Vector2 = Vector2.ZERO
 var _eff_canvas_size: Vector2i = Vector2i(56, 64)
 var _eff_origin_px: Vector2 = Vector2(28.0, 56.0)
+
+# Честные диагностические счётчики (для профилирования и тестов Angle Atlas!)
+var diag_selected_atlas_indices: Dictionary = {}
+var diag_atlas_switch_count: int = 0
+var diag_redraw_count: int = 0
+var diag_skipped_lod_frames: int = 0
 
 var _flash_amount: float = 0.0
 var _flash_color: Color = Color("#fff5db")
@@ -376,13 +384,23 @@ func _bind_skeleton() -> void:
 		add_child(_skeleton)
 
 
+func reset_diagnostics() -> void:
+	diag_selected_atlas_indices.clear()
+	diag_atlas_switch_count = 0
+	diag_redraw_count = 0
+	diag_skipped_lod_frames = 0
+
+
 func _apply_profile() -> void:
 	if profile == null:
 		return
 	_head_cache.clear()
 	_atlas_prev_idx.clear()
+	diag_selected_atlas_indices.clear()
 	_demo_torso_cfg = null
 	_demo_weapon_atlas = null
+	_demo_boot_near_atlas = null
+	_demo_boot_far_atlas = null
 	_demo_full_frame = null
 	_ensure_demo_parts_if_needed()
 	if _skeleton != null:
@@ -396,11 +414,23 @@ func _apply_profile() -> void:
 func _ensure_demo_parts_if_needed() -> void:
 	if profile == null:
 		return
-	if render_mode == SkinRenderMode.SPRITE_PARTS and _demo_torso_cfg == null:
-		_demo_torso_cfg = PFSkinPartConfig.build_demo_torso_part(profile)
-	if render_mode == SkinRenderMode.ANGLE_ATLAS and _demo_weapon_atlas == null:
-		_demo_weapon_atlas = PFSkinPartConfig.build_demo_weapon_atlas(profile)
-	if render_mode == SkinRenderMode.FULL_FRAME_OVERRIDE and _demo_full_frame == null and profile.full_frame_fallback_tex == null:
+	if render_mode == SkinRenderMode.SPRITE_PARTS:
+		if _demo_torso_cfg == null:
+			_demo_torso_cfg = PFSkinPartConfig.build_demo_torso_part(profile)
+		if _demo_weapon_atlas == null:
+			_demo_weapon_atlas = PFSkinPartConfig.build_demo_weapon_atlas(profile)
+		if _demo_boot_near_atlas == null:
+			_demo_boot_near_atlas = PFSkinPartConfig.build_demo_boot_atlas(profile, false)
+		if _demo_boot_far_atlas == null:
+			_demo_boot_far_atlas = PFSkinPartConfig.build_demo_boot_atlas(profile, true)
+	elif render_mode == SkinRenderMode.ANGLE_ATLAS:
+		if _demo_weapon_atlas == null:
+			_demo_weapon_atlas = PFSkinPartConfig.build_demo_weapon_atlas(profile)
+		if _demo_boot_near_atlas == null:
+			_demo_boot_near_atlas = PFSkinPartConfig.build_demo_boot_atlas(profile, false)
+		if _demo_boot_far_atlas == null:
+			_demo_boot_far_atlas = PFSkinPartConfig.build_demo_boot_atlas(profile, true)
+	elif render_mode == SkinRenderMode.FULL_FRAME_OVERRIDE and _demo_full_frame == null and profile.full_frame_fallback_tex == null:
 		_demo_full_frame = _build_demo_full_frame(profile)
 
 
@@ -444,11 +474,13 @@ func sync_and_redraw() -> void:
 
 	_frame_tick += 1
 	if lod_frame_skip > 0 and (_frame_tick % (lod_frame_skip + 1)) != 0:
+		diag_skipped_lod_frames += 1
 		if _viewport != null:
 			_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
 		return
 	if _viewport != null:
 		_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+	diag_redraw_count += 1
 	_canvas.queue_redraw()
 
 	# Лёгкий Onion Skin без чтения GPU->CPU текстуры!
@@ -505,21 +537,36 @@ func resolve_head_angle_key(rel_head_deg: float) -> String:
 func resolve_part_config(slot_name: String) -> PFSkinPartConfig:
 	if profile != null and profile.part_configs.has(slot_name):
 		return profile.part_configs[slot_name] as PFSkinPartConfig
-	if render_mode == SkinRenderMode.SPRITE_PARTS and slot_name == "torso":
-		return _demo_torso_cfg
-	if render_mode == SkinRenderMode.ANGLE_ATLAS and slot_name == "weapon":
-		return _demo_weapon_atlas
+	if render_mode == SkinRenderMode.SPRITE_PARTS:
+		if slot_name == "torso":
+			return _demo_torso_cfg
+		if slot_name == "weapon":
+			return _demo_weapon_atlas
+		if slot_name == "boot_near":
+			return _demo_boot_near_atlas
+		if slot_name == "boot_far":
+			return _demo_boot_far_atlas
+	elif render_mode == SkinRenderMode.ANGLE_ATLAS:
+		if slot_name == "weapon":
+			return _demo_weapon_atlas
+		if slot_name == "boot_near":
+			return _demo_boot_near_atlas
+		if slot_name == "boot_far":
+			return _demo_boot_far_atlas
 	return null
 
 
-func resolve_atlas_entry(slot_name: String, cfg: PFSkinPartConfig, bone_angle_deg: float) -> Dictionary:
+func resolve_atlas_entry(slot_name: String, cfg: PFSkinPartConfig, bone_angle_deg: float, context_tag: String = "") -> Dictionary:
 	if cfg == null or cfg.angle_entries.is_empty():
 		return {}
 	var prev_i: int = int(_atlas_prev_idx.get(slot_name, -1))
-	var idx: int = cfg.select_angle_index(bone_angle_deg, prev_i if temporal_stability_enabled else -1)
+	var idx: int = cfg.select_angle_index(bone_angle_deg, prev_i if temporal_stability_enabled else -1, context_tag)
 	if idx < 0:
 		return {}
+	if prev_i >= 0 and idx != prev_i:
+		diag_atlas_switch_count += 1
 	_atlas_prev_idx[slot_name] = idx
+	diag_selected_atlas_indices[slot_name] = idx
 	return cfg.angle_entries[idx] as Dictionary
 
 
@@ -740,16 +787,19 @@ class _PFSkinCanvas extends Node2D:
 			draw_texture(full_tex, dst_pos)
 			return
 
-		var up_pelvis: Vector2 = j["upper_pelvis"] as Vector2
-		var neck: Vector2 = j["neck"] as Vector2
+		# Согласованный root-relative pixel snap для верхней части тела (устраняет 1px разрывы между сегментами!)
+		var raw_up_pelvis: Vector2 = j["upper_pelvis"] as Vector2
+		var snap_d: Vector2 = (PFGrid.snap_vec2(raw_up_pelvis) - raw_up_pelvis) if owner_skin.temporal_stability_enabled else Vector2.ZERO
+		var up_pelvis: Vector2 = raw_up_pelvis + snap_d
+		var neck: Vector2 = (j["neck"] as Vector2) + snap_d
 		var fw: Vector2 = j["fw"] as Vector2
 		var up: Vector2 = j["up"] as Vector2
-		var sh_n: Vector2 = j["shoulder_n"] as Vector2
-		var el_n: Vector2 = j["elbow_n"] as Vector2
-		var ha_n: Vector2 = j["hand_n"] as Vector2
-		var sh_f: Vector2 = j["shoulder_f"] as Vector2
-		var el_f: Vector2 = j["elbow_f"] as Vector2
-		var ha_f: Vector2 = j["hand_f"] as Vector2
+		var sh_n: Vector2 = (j["shoulder_n"] as Vector2) + snap_d
+		var el_n: Vector2 = (j["elbow_n"] as Vector2) + snap_d
+		var ha_n: Vector2 = (j["hand_n"] as Vector2) + snap_d
+		var sh_f: Vector2 = (j["shoulder_f"] as Vector2) + snap_d
+		var el_f: Vector2 = (j["elbow_f"] as Vector2) + snap_d
+		var ha_f: Vector2 = (j["hand_f"] as Vector2) + snap_d
 		var hip_n: Vector2 = j["hip_n"] as Vector2
 		var kn_n: Vector2 = j["knee_n"] as Vector2
 		var an_n: Vector2 = j["ankle_n"] as Vector2
@@ -766,23 +816,23 @@ class _PFSkinCanvas extends Node2D:
 
 		# 2. Предмет за телом
 		if p.item_hand != 3 and not p.item_front:
-			_draw_weapon(j, p, prof)
+			_draw_weapon(j, p, prof, snap_d)
 
-		# 3. Дальняя нога + сапог
+		# 3. Дальняя нога + геометрически точный сапог Heel/Sole/Toe (или Motion-Aware Boot Atlas!)
 		_draw_limb_or_part("thigh_far", hip_f, kn_f, prof.r_thigh, prof.r_shin, prof.cloth_dark, prof.cloth_mid)
 		_draw_limb_or_part("shin_far", kn_f, an_f, prof.r_shin, prof.r_boot * 0.85, prof.leather_dark, prof.leather_mid)
-		_draw_boot(an_f, float(j["foot_deg_f"]), prof.leather_dark, prof.leather_mid)
+		_draw_boot_resolved("boot_far", an_f, j.get("heel_f", an_f) as Vector2, j.get("toe_f", an_f) as Vector2, float(j["foot_deg_f"]), p.foot_pivot_far, p.contact_far, prof.leather_dark, prof.leather_mid)
 
 		# 4. Развевающаяся задняя пола плаща
 		if prof.has_coat_tail:
 			_draw_coat_tail(sk.get_coat_points_canvas(), prof)
 
-		# 5. Ближняя нога + сапог
+		# 5. Ближняя нога + геометрически точный сапог Heel/Sole/Toe (или Motion-Aware Boot Atlas!)
 		_draw_limb_or_part("thigh_near", hip_n, kn_n, prof.r_thigh, prof.r_shin, prof.cloth_mid, prof.cloth_light)
 		_draw_limb_or_part("shin_near", kn_n, an_n, prof.r_shin, prof.r_boot * 0.88, prof.leather_mid, prof.leather_light)
-		_draw_boot(an_n, float(j["foot_deg_n"]), prof.leather_mid, prof.leather_light)
+		_draw_boot_resolved("boot_near", an_n, j.get("heel_n", an_n) as Vector2, j.get("toe_n", an_n) as Vector2, float(j["foot_deg_n"]), p.foot_pivot_near, p.contact_near, prof.leather_mid, prof.leather_light)
 
-		# 6. Торс (поддерживает Sprite Parts / Angle Atlas или процедурный вощёный плащ!)
+		# 6. Торс (поддерживает Sprite Parts / Angle Atlas + joint cap или процедурный вощёный плащ!)
 		var torso_cfg: PFSkinPartConfig = owner_skin.resolve_part_config("torso")
 		if torso_cfg != null and (torso_cfg.texture != null or not torso_cfg.angle_entries.is_empty()):
 			_draw_configured_part("torso", torso_cfg, up_pelvis, float(j["lean_deg"]))
@@ -816,14 +866,16 @@ class _PFSkinCanvas extends Node2D:
 				draw_circle(bun_p, 2.4, prof.hair_mid)
 				draw_rect(Rect2(bun_p + Vector2(-1.0, -2.0), Vector2(2.0, 1.0)), prof.hair_light)
 
-		# 8. Ближняя рука + разделитель
+		# 8. Ближняя рука + разделитель + joint cap на плече (в режиме Sprite Parts!)
 		_draw_capsule(sh_n + Vector2(0.0, 0.8), el_n + Vector2(0.0, 0.8), prof.r_upper_arm + 0.35, prof.r_forearm + 0.35, prof.coat_far, prof.coat_far)
 		_draw_limb_or_part("upper_arm_near", sh_n, el_n, prof.r_upper_arm, prof.r_forearm, prof.coat_mid, prof.coat_light)
 		_draw_limb_or_part("forearm_near", el_n, ha_n, prof.r_forearm, prof.r_forearm * 0.92, prof.leather_mid, prof.leather_light)
+		if torso_cfg != null and torso_cfg.joint_cap_texture != null:
+			draw_texture(torso_cfg.joint_cap_texture, PFGrid.snap_vec2(sh_n - torso_cfg.joint_cap_pivot))
 
-		# 9. Предмет (поддерживает Angle Atlas / Sprite Parts / процедурное оружие!) и серп-смаз
+		# 9. Предмет (поддерживает 8-ракурсный Angle Atlas / Sprite Parts / процедурное оружие!) и серп-смаз
 		if p.item_hand != 3 and p.item_front:
-			_draw_weapon(j, p, prof)
+			_draw_weapon(j, p, prof, snap_d)
 			if p.smear_alpha > 0.08:
 				_draw_smear_arc(j, p, prof)
 
@@ -835,16 +887,16 @@ class _PFSkinCanvas extends Node2D:
 			return
 		_draw_capsule(a, b, r0, r1, base_col, lit_col)
 
-	func _draw_configured_part(slot: String, cfg: PFSkinPartConfig, anchor: Vector2, bone_deg: float) -> void:
+	func _draw_configured_part(slot: String, cfg: PFSkinPartConfig, anchor: Vector2, bone_deg: float, context_tag: String = "") -> void:
 		var tex: Texture2D = cfg.texture
 		var piv: Vector2 = cfg.pivot
 		var off: Vector2 = cfg.local_offset
 		var use_rot: bool = cfg.rotate_with_bone
 		var clamped_deg: float = clampf(bone_deg, cfg.min_angle_deg, cfg.max_angle_deg)
 
-		# ANGLE ATLAS: выбираем спрайт по углу с гистерезисом (без искажения вращением!)
+		# ANGLE ATLAS + Motion-Aware Context: выбираем заранее нарисованный спрайт с гистерезисом!
 		if not cfg.angle_entries.is_empty():
-			var ent: Dictionary = owner_skin.resolve_atlas_entry(slot, cfg, clamped_deg)
+			var ent: Dictionary = owner_skin.resolve_atlas_entry(slot, cfg, clamped_deg, context_tag)
 			if not ent.is_empty():
 				tex = ent.get("texture", tex) as Texture2D
 				piv = ent.get("pivot", piv) as Vector2
@@ -862,6 +914,58 @@ class _PFSkinCanvas extends Node2D:
 			draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		else:
 			draw_texture(tex, PFGrid.snap_vec2(pos - piv))
+
+	func _draw_boot_resolved(
+		slot: String,
+		ankle: Vector2,
+		heel: Vector2,
+		toe: Vector2,
+		foot_deg: float,
+		pivot_val: float,
+		contact_val: float,
+		dark_c: Color,
+		mid_c: Color
+	) -> void:
+		var b_cfg: PFSkinPartConfig = owner_skin.resolve_part_config(slot)
+		if b_cfg != null and (b_cfg.texture != null or not b_cfg.angle_entries.is_empty()):
+			var ctx: String = "swing"
+			if contact_val >= 0.40:
+				if pivot_val <= -0.35:
+					ctx = "heel"
+				elif pivot_val >= 0.35:
+					ctx = "toe"
+				else:
+					ctx = "flat"
+			_draw_configured_part(slot, b_cfg, ankle, foot_deg, ctx)
+			return
+		_draw_boot_from_heel_toe(ankle, heel, toe, foot_deg, dark_c, mid_c)
+
+	## Геометрически точная отрисовка сапога СТРОГО по решённой подошве heel -> toe!
+	## Нижняя грань сапога лежит точно на отрезке heel..toe -> ноль проникновения в пол при Heel/Toe перекате!
+	func _draw_boot_from_heel_toe(ankle: Vector2, heel: Vector2, toe: Vector2, foot_deg: float, dark_c: Color, mid_c: Color) -> void:
+		var span: Vector2 = toe - heel
+		if span.length_squared() < 1.0:
+			_draw_boot(ankle, foot_deg, dark_c, mid_c)
+			return
+		var fdir: Vector2 = span.normalized()
+		var up_f := Vector2(fdir.y, -fdir.x)
+		if up_f.y > 0.0:
+			up_f = -up_f
+		var pts := PackedVector2Array([
+			ankle - fdir * 1.7 + up_f * 0.4,
+			ankle + fdir * 1.6 + up_f * 0.4,
+			toe + up_f * 1.1,
+			toe,
+			heel,
+		])
+		draw_colored_polygon(pts, dark_c)
+		var top_pts := PackedVector2Array([
+			ankle - fdir * 1.1 + up_f * 0.3,
+			ankle + fdir * 1.5 + up_f * 0.3,
+			toe - fdir * 0.6 + up_f * 1.2,
+			heel + fdir * 0.6 + up_f * 1.3,
+		])
+		draw_colored_polygon(top_pts, mid_c)
 
 	func _draw_capsule(a: Vector2, b: Vector2, r0: float, r1: float, base_col: Color, lit_col: Color) -> void:
 		var d: Vector2 = b - a
@@ -975,14 +1079,14 @@ class _PFSkinCanvas extends Node2D:
 		var pouch: Vector2 = up_pelvis - fw * (hb + 1.2) - up * 0.8
 		draw_rect(Rect2(PFGrid.snap_vec2(pouch) - Vector2(2.0, 2.0), Vector2(4.0, 4.0)), prof.leather_mid)
 
-	func _draw_weapon(j: Dictionary, p: PFPixelPose, prof: PFRigProfile) -> void:
+	func _draw_weapon(j: Dictionary, p: PFPixelPose, prof: PFRigProfile, snap_d: Vector2 = Vector2.ZERO) -> void:
 		var w_cfg: PFSkinPartConfig = owner_skin.resolve_part_config("weapon")
 		if w_cfg != null and (w_cfg.texture != null or not w_cfg.angle_entries.is_empty()):
-			_draw_configured_part("weapon", w_cfg, j["item_anchor"] as Vector2, float(j["item_angle_deg"]))
+			_draw_configured_part("weapon", w_cfg, (j["item_anchor"] as Vector2) + snap_d, float(j["item_angle_deg"]))
 			return
 
-		var root_p: Vector2 = j["item_root"] as Vector2
-		var tip_p: Vector2 = j["item_tip"] as Vector2
+		var root_p: Vector2 = (j["item_root"] as Vector2) + snap_d
+		var tip_p: Vector2 = (j["item_tip"] as Vector2) + snap_d
 		var dir: Vector2 = (tip_p - root_p).normalized() if tip_p.distance_squared_to(root_p) > 0.1 else Vector2.DOWN
 		var perp := Vector2(-dir.y, dir.x)
 
