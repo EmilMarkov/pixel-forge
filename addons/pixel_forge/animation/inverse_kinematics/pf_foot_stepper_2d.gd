@@ -41,6 +41,10 @@ const STATE_NAMES: PackedStringArray = [
 @export_range(0.01, 0.15, 0.005) var contact_acquire_sec: float = 0.03
 @export_range(0.02, 0.25, 0.01) var lock_release_sec: float = 0.06
 @export_range(0.03, 0.25, 0.01) var recovery_blend_sec: float = 0.09
+@export_range(0.04, 0.4, 0.01) var recovery_min_sec: float = 0.09
+@export_range(0.02, 0.25, 0.01) var recovery_stable_sec: float = 0.04
+@export_range(0.05, 0.5, 0.02) var recovery_reacquire_cooldown_sec: float = 0.14
+@export_range(0.04, 0.3, 0.01) var plant_confirm_timeout_sec: float = 0.12
 @export_range(1.0, 14.0, 0.5) var step_clearance_px: float = 4.0
 @export_range(0.90, 1.12, 0.02) var reach_tolerance: float = 1.03
 @export_range(0.95, 1.18, 0.02) var release_reach_tolerance: float = 1.08
@@ -94,16 +98,36 @@ var _exclude_rids: Array[RID] = []
 # Состояние обеих стоп (0 = near, 1 = far)
 var _contact_state: Array[int] = [ContactState.SWING, ContactState.SWING]
 var _state_time: Array[float] = [0.0, 0.0]
-var _stance_lock_burned: Array[bool] = [false, false]  # Запрещает повторный захват в той же опорной фазе!
+var _stance_lock_burned: Array[bool] = [false, false]  # Запрещает повторный захват в той же опорной фазе локомоции!
 var _release_reason: Array[String] = ["none", "none"]
 var _pending_plant: Array[bool] = [false, false]
+var _pending_plant_timer: Array[float] = [0.0, 0.0]
 var _plant_emitted_in_stance: Array[bool] = [false, false]
+
+# Контролируемое восстановление опоры в статических позах (Idle / Crouch / Stop / Landing)
+var _recovery_stable_time: Array[float] = [0.0, 0.0]
+var _recovery_cooldown: Array[float] = [0.0, 0.0]
+var _recovery_last_surf_y: Array[float] = [0.0, 0.0]
+var _recovery_has_surf: Array[bool] = [false, false]
+var _last_recovery_duration_sec: Array[float] = [0.0, 0.0]
 
 var _foot_world: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]
 var _locked: Array[bool] = [false, false]
 var _lock_world: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]
+var _lock_heel_world: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]
+var _lock_toe_world: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]
 var _lock_platform: Array[Node2D] = [null, null]
 var _lock_platform_local: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]
+var _lock_heel_plat_local: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]
+var _lock_toe_plat_local: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]
+var _lock_piv_val: Array[float] = [0.0, 0.0]
+var _foot_platform_delta: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]
+var _platform_sampled_this_frame: bool = false
+var _root_platform: Node2D = null
+var _root_platform_local: Vector2 = Vector2.ZERO
+var _prev_root_world: Vector2 = Vector2.ZERO
+var _has_prev_root_world: bool = false
+
 var _slope_deg: Array[float] = [0.0, 0.0]
 var _foot_ik_w: Array[float] = [0.0, 0.0]
 var _lock_strength: Array[float] = [0.0, 0.0]
@@ -117,11 +141,18 @@ var _visual_contact_err_px: Array[float] = [0.0, 0.0]
 var _platform_drift_px: Array[float] = [0.0, 0.0]
 var _solved_sole_world: Array[Vector2] = [Vector2.ZERO, Vector2.ZERO]
 
-# Счётчики диагностики поведения (для регрессионных тестов!)
+# Счётчики диагностики поведения (разделены по Части I.3–I.6 & VIII.40!)
 var diag_unexpected_releases: int = 0
 var diag_mid_stance_relocks: int = 0
 var diag_false_plants: int = 0
 var diag_confirmed_plants: int = 0
+var diag_contacts_initiated: int = 0
+var diag_cancelled_contacts: int = 0
+var diag_acquire_timeouts: int = 0
+var diag_duplicate_plants: int = 0
+var diag_static_recoveries: int = 0
+var diag_priority_support_foot: int = -1
+var diag_mixed_surfaces: bool = false
 var diag_last_platform_delta: Vector2 = Vector2.ZERO
 
 # Процедурный режим
@@ -181,14 +212,28 @@ func reset_diagnostic_counters() -> void:
 	diag_mid_stance_relocks = 0
 	diag_false_plants = 0
 	diag_confirmed_plants = 0
+	diag_contacts_initiated = 0
+	diag_cancelled_contacts = 0
+	diag_acquire_timeouts = 0
+	diag_duplicate_plants = 0
+	diag_static_recoveries = 0
 
 
 func reset_diagnostics() -> void:
 	reset_diagnostic_counters()
 
 
+func _cancel_pending_plant(i: int) -> void:
+	if _pending_plant[i]:
+		_pending_plant[i] = false
+		_pending_plant_timer[i] = 0.0
+		diag_cancelled_contacts += 1
+
+
 func release_all_locks(reason: String = "manual") -> void:
 	for i in 2:
+		if _pending_plant[i]:
+			_cancel_pending_plant(i)
 		if _locked[i]:
 			_locked[i] = false
 			_lock_platform[i] = null
@@ -198,7 +243,11 @@ func release_all_locks(reason: String = "manual") -> void:
 		_state_time[i] = 0.0
 		_stance_lock_burned[i] = false
 		_pending_plant[i] = false
+		_pending_plant_timer[i] = 0.0
 		_plant_emitted_in_stance[i] = false
+		_recovery_stable_time[i] = 0.0
+		_recovery_cooldown[i] = 0.0
+		_recovery_has_surf[i] = false
 		_foot_ik_w[i] = 0.0
 		_lock_strength[i] = 0.0
 		_foot_grounded[i] = false
@@ -208,7 +257,14 @@ func release_all_locks(reason: String = "manual") -> void:
 		_sole_contact_err_px[i] = 0.0
 		_visual_contact_err_px[i] = 0.0
 		_platform_drift_px[i] = 0.0
+		_foot_platform_delta[i] = Vector2.ZERO
 	diag_last_platform_delta = Vector2.ZERO
+	diag_priority_support_foot = -1
+	diag_mixed_surfaces = false
+	_platform_sampled_this_frame = false
+	if reason in ["teleport", "airborne", "manual"]:
+		_root_platform = null
+		_has_prev_root_world = false
 
 
 func snap_feet_to_ground() -> void:
@@ -223,6 +279,8 @@ func snap_feet_to_ground() -> void:
 		var gy: float = float(hit["y"]) if bool(hit["valid"]) else global_position.y
 		_foot_world[i] = Vector2(rest_x, gy)
 		_lock_world[i] = _foot_world[i]
+		_lock_heel_world[i] = _foot_world[i]
+		_lock_toe_world[i] = _foot_world[i]
 		_solved_sole_world[i] = _foot_world[i]
 		_step_from[i] = _foot_world[i]
 		_step_to[i] = _foot_world[i]
@@ -231,6 +289,9 @@ func snap_feet_to_ground() -> void:
 		_foot_grounded[i] = bool(hit["valid"])
 		_slope_deg[i] = float(hit["slope_deg"])
 		_contact_state[i] = ContactState.SWING
+	_root_platform = null
+	_prev_root_world = global_position
+	_has_prev_root_world = true
 	_initialized = true
 	queue_redraw()
 
@@ -243,7 +304,96 @@ func get_active_platform_delta() -> Vector2:
 	return diag_last_platform_delta
 
 
+## ЭТАП 1 КОНВЕЙЕРА (Часть I.6): вычисляет АКТУАЛЬНОЕ перемещение/вращение опорной платформы ДО расчёта фазы!
+## Поддерживает 1/2 ноги на одной или разных платформах (приоритетная опора без перезаписи) и FULL_SPRITE root-опору!
+func sample_active_platform_motion(on_floor: bool = true) -> Vector2:
+	_platform_sampled_this_frame = true
+	_foot_platform_delta[0] = Vector2.ZERO
+	_foot_platform_delta[1] = Vector2.ZERO
+	diag_last_platform_delta = Vector2.ZERO
+	diag_priority_support_foot = -1
+	diag_mixed_surfaces = false
+
+	if not is_inside_tree() or not on_floor:
+		_root_platform = null
+		_has_prev_root_world = false
+		return Vector2.ZERO
+
+	var plat_valid: Array[bool] = [false, false]
+	var plat_nodes: Array[Node2D] = [null, null]
+	for i in 2:
+		if _locked[i] and _lock_platform[i] != null:
+			var pl: Node2D = _lock_platform[i]
+			if is_instance_valid(pl):
+				var prev_anchor: Vector2 = _lock_world[i]
+				var new_heel: Vector2 = pl.to_global(_lock_heel_plat_local[i])
+				var new_toe: Vector2 = pl.to_global(_lock_toe_plat_local[i])
+				var roll_u: float = clampf((PFPixelSkeleton2D.compute_heel_toe_roll(_lock_piv_val[i]).x + 1.0) * 0.5, 0.0, 1.0)
+				var new_anchor: Vector2 = new_heel.lerp(new_toe, roll_u)
+				_lock_heel_world[i] = new_heel
+				_lock_toe_world[i] = new_toe
+				_lock_world[i] = new_anchor
+				_foot_platform_delta[i] = new_anchor - prev_anchor
+				plat_valid[i] = true
+				plat_nodes[i] = pl
+			else:
+				_lock_platform[i] = null
+
+	# Выбираем приоритетную опору (без перезаписи второй ногой!)
+	if plat_valid[0] and plat_valid[1]:
+		if plat_nodes[0] == plat_nodes[1]:
+			diag_last_platform_delta = (_foot_platform_delta[0] + _foot_platform_delta[1]) * 0.5
+			diag_priority_support_foot = 0 if _lock_strength[0] >= _lock_strength[1] else 1
+		else:
+			diag_mixed_surfaces = true
+			var sk_p: PFPixelSkeleton2D = _resolve_skeleton()
+			var prio: int = 0
+			if sk_p != null and sk_p.diag_pelvis_priority_foot in [0, 1]:
+				prio = sk_p.diag_pelvis_priority_foot
+			elif _lock_strength[1] > _lock_strength[0] + 0.05:
+				prio = 1
+			diag_priority_support_foot = prio
+			diag_last_platform_delta = _foot_platform_delta[prio]
+	elif plat_valid[0]:
+		diag_priority_support_foot = 0
+		if _locked[1] and _lock_platform[1] == null:
+			diag_mixed_surfaces = true
+		diag_last_platform_delta = _foot_platform_delta[0]
+	elif plat_valid[1]:
+		diag_priority_support_foot = 1
+		if _locked[0] and _lock_platform[0] == null:
+			diag_mixed_surfaces = true
+		diag_last_platform_delta = _foot_platform_delta[1]
+	else:
+		# Fallback для FULL_SPRITE / момента до захвата замка: отслеживаем платформу прямо под корнем персонажа!
+		var root_surf: Dictionary = query_surface(global_position.x, global_position.y)
+		var rp: Node2D = root_surf.get("platform", null) as Node2D if bool(root_surf["valid"]) else null
+		if rp != null and is_instance_valid(rp):
+			if _root_platform == rp and _has_prev_root_world:
+				var carried_root: Vector2 = rp.to_global(_root_platform_local)
+				diag_last_platform_delta = carried_root - _prev_root_world
+			_root_platform = rp
+			_root_platform_local = rp.to_local(global_position)
+			_prev_root_world = global_position
+			_has_prev_root_world = true
+		else:
+			_root_platform = null
+			_prev_root_world = global_position
+			_has_prev_root_world = true
+		return diag_last_platform_delta
+
+	# Обновляем root-трекер согласованно с активной опорой
+	var cur_p: Node2D = plat_nodes[diag_priority_support_foot] if diag_priority_support_foot in [0, 1] else null
+	if cur_p != null and is_instance_valid(cur_p):
+		_root_platform = cur_p
+		_root_platform_local = cur_p.to_local(global_position)
+		_prev_root_world = global_position
+		_has_prev_root_world = true
+	return diag_last_platform_delta
+
+
 func get_foot_diagnostics() -> Dictionary:
+	var pend_cnt: int = (1 if _pending_plant[0] else 0) + (1 if _pending_plant[1] else 0)
 	return {
 		"near_world": _solved_sole_world[0],
 		"far_world": _solved_sole_world[1],
@@ -281,6 +431,16 @@ func get_foot_diagnostics() -> Dictionary:
 		"mid_stance_relocks": diag_mid_stance_relocks,
 		"false_plants": diag_false_plants,
 		"confirmed_plants": diag_confirmed_plants,
+		"pending_contacts": pend_cnt,
+		"contacts_initiated": diag_contacts_initiated,
+		"cancelled_contacts": diag_cancelled_contacts,
+		"acquire_timeouts": diag_acquire_timeouts,
+		"duplicate_plants": diag_duplicate_plants,
+		"static_recoveries": diag_static_recoveries,
+		"last_recovery_sec": maxf(_last_recovery_duration_sec[0], _last_recovery_duration_sec[1]),
+		"priority_support_foot": diag_priority_support_foot,
+		"mixed_surfaces": diag_mixed_surfaces,
+		"platform_delta": diag_last_platform_delta,
 	}
 
 
@@ -374,7 +534,50 @@ func _resolve_skeleton() -> PFPixelSkeleton2D:
 	return _cached_skeleton
 
 
-## ЭТАП 10 КОНВЕЙЕРА: 7-состоятельная машина контактов без повторных захватов в середине опорной фазы!
+func _begin_foot_acquire(
+	i: int,
+	sk: PFPixelSkeleton2D,
+	cand_sole: Vector2,
+	sl_deg: float,
+	plat: Node2D,
+	piv_val: float,
+	pose_ik_w: float,
+	acq_rate: float,
+	dt: float,
+	init_strength: float = 0.45
+) -> void:
+	var roll0: Vector2 = PFPixelSkeleton2D.compute_heel_toe_roll(piv_val)
+	var u0: float = clampf((roll0.x + 1.0) * 0.5, 0.0, 1.0)
+	var sole_len: float = sk.profile.foot_heel_back_px + sk.profile.foot_toe_front_px
+	var dir_s: float = -1.0 if facing_left else 1.0
+	var rad0: float = deg_to_rad(sl_deg)
+	var t_fwd0 := Vector2(cos(rad0) * dir_s, sin(rad0) * dir_s)
+
+	_lock_heel_world[i] = cand_sole - t_fwd0 * (u0 * sole_len)
+	_lock_toe_world[i] = _lock_heel_world[i] + t_fwd0 * sole_len
+	_lock_world[i] = cand_sole
+	_lock_piv_val[i] = piv_val
+	_lock_platform[i] = plat
+	if plat != null and is_instance_valid(plat):
+		_lock_platform_local[i] = plat.to_local(cand_sole)
+		_lock_heel_plat_local[i] = plat.to_local(_lock_heel_world[i])
+		_lock_toe_plat_local[i] = plat.to_local(_lock_toe_world[i])
+	_slope_deg[i] = sl_deg
+	_foot_world[i] = cand_sole
+	_contact_state[i] = ContactState.CONTACT_ACQUIRE
+	_state_time[i] = 0.0
+	_locked[i] = true
+	_foot_grounded[i] = true
+	_lock_strength[i] = minf(1.0, maxf(_lock_strength[i], init_strength) + acq_rate * dt)
+	_foot_ik_w[i] = maxf(pose_ik_w, _lock_strength[i])
+	_pending_plant[i] = true
+	_pending_plant_timer[i] = 0.0
+	diag_contacts_initiated += 1
+	_release_reason[i] = "none"
+
+
+## ЭТАП 10 КОНВЕЙЕРА: 7-состоятельная машина контактов с непрерывным Heel/Toe Pivot,
+## контролируемым статическим восстановлением опоры и строгим запретом перезахвата в ходьбе/беге!
 func step_hybrid_contacts(
 	sk: PFPixelSkeleton2D,
 	pose: PFPixelPose,
@@ -382,7 +585,8 @@ func step_hybrid_contacts(
 	character_on_floor: bool,
 	ik_master_weight: float = 1.0,
 	allow_ik_near: bool = true,
-	allow_ik_far: bool = true
+	allow_ik_far: bool = true,
+	is_static_stance: bool = false
 ) -> void:
 	if sk == null or pose == null:
 		return
@@ -399,6 +603,11 @@ func step_hybrid_contacts(
 		sk.clear_foot_ik()
 		return
 
+	# Если контроллер ещё не опросил платформу в Этапе 1 (автономный вызов), делаем это сейчас
+	if not _platform_sampled_this_frame:
+		sample_active_platform_motion(character_on_floor)
+	_platform_sampled_this_frame = false
+
 	# Смена направления взгляда: аккуратно снимаем замки без выкручивания ног!
 	if facing_left != _prev_facing_left:
 		_prev_facing_left = facing_left
@@ -411,12 +620,12 @@ func step_hybrid_contacts(
 	var rel_rate: float = 1.0 / maxf(0.02, lock_release_sec)
 	var rec_rate: float = 1.0 / maxf(0.02, recovery_blend_sec)
 
-	diag_last_platform_delta = Vector2.ZERO
-
 	for i in 2:
 		var is_near: bool = (i == 0)
 		var foot_allowed: bool = allow_ik_near if is_near else allow_ik_far
+		_recovery_cooldown[i] = maxf(0.0, _recovery_cooldown[i] - dt)
 		if not foot_allowed:
+			_cancel_pending_plant(i)
 			if _locked[i]:
 				_locked[i] = false
 				_lock_platform[i] = null
@@ -432,6 +641,7 @@ func step_hybrid_contacts(
 		var hip_w: Vector2 = sk.get_fk_joint_world("hip_n" if is_near else "hip_f")
 		var fk_piv_w: Vector2 = sk.get_fk_joint_world("active_pivot_n" if is_near else "active_pivot_f")
 		var piv_val: float = pose.foot_pivot_near if is_near else pose.foot_pivot_far
+		var roll_cur: Vector2 = PFPixelSkeleton2D.compute_heel_toe_roll(piv_val)
 
 		var contact_c: float = pose.contact_near if is_near else pose.contact_far
 		var pose_ik_w: float = (pose.foot_ik_weight_near if is_near else pose.foot_ik_weight_far) * clampf(ik_master_weight, 0.0, 1.0)
@@ -455,7 +665,7 @@ func step_hybrid_contacts(
 				_locked[i] = false
 				_lock_platform[i] = null
 				_foot_grounded[i] = false
-				_pending_plant[i] = false
+				_cancel_pending_plant(i)
 				if in_stance_enter and not _stance_lock_burned[i]:
 					# Попытка захвата новой опоры под FK-стопой
 					var surf: Dictionary = query_surface(fk_piv_w.x, global_position.y)
@@ -464,24 +674,11 @@ func step_hybrid_contacts(
 						var sl_deg: float = float(surf["slope_deg"])
 						var sl_signed: float = -sl_deg if facing_left else sl_deg
 						var cand_ankle_c: Vector2 = PFPixelSkeleton2D.compute_ankle_for_ground_pivot(
-							sk.world_to_canvas(cand_sole), sl_signed + piv_val * 15.0, piv_val, sk.profile
+							sk.world_to_canvas(cand_sole), sl_signed + roll_cur.y, roll_cur.x, sk.profile
 						)
 						var cand_ankle_w: Vector2 = sk.canvas_to_world(cand_ankle_c)
 						if _is_ankle_reachable_with_pelvis(sk, hip_w, cand_ankle_w, acquire_reach) and absf(cand_sole.y - global_position.y) <= max_ground_snap_px:
-							_lock_world[i] = cand_sole
-							_lock_platform[i] = surf["platform"] as Node2D
-							if _lock_platform[i] != null and is_instance_valid(_lock_platform[i]):
-								_lock_platform_local[i] = _lock_platform[i].to_local(cand_sole)
-							_slope_deg[i] = sl_deg
-							_foot_world[i] = cand_sole
-							_contact_state[i] = ContactState.CONTACT_ACQUIRE
-							_state_time[i] = 0.0
-							_locked[i] = true
-							_foot_grounded[i] = true
-							_lock_strength[i] = minf(1.0, maxf(_lock_strength[i], 0.45) + acq_rate * dt)
-							_foot_ik_w[i] = maxf(pose_ik_w, _lock_strength[i])
-							_pending_plant[i] = true
-							_release_reason[i] = "none"
+							_begin_foot_acquire(i, sk, cand_sole, sl_deg, surf["platform"] as Node2D, piv_val, pose_ik_w, acq_rate, dt, 0.45)
 						else:
 							_apply_swing_clearance(i, fk_piv_w, contact_c, pose_ik_w, ik_master_weight, rel_rate, dt)
 					else:
@@ -492,10 +689,10 @@ func step_hybrid_contacts(
 			ContactState.CONTACT_ACQUIRE, ContactState.LOCKED:
 				if not still_in_stance:
 					# Плановый выход из опоры в конце контактного окна клипа!
+					_cancel_pending_plant(i)
 					_locked[i] = false
 					_lock_platform[i] = null
 					_foot_grounded[i] = false
-					_pending_plant[i] = false
 					_contact_state[i] = ContactState.RELEASING
 					_state_time[i] = 0.0
 					_release_reason[i] = "swing_phase"
@@ -503,31 +700,36 @@ func step_hybrid_contacts(
 					_lock_strength[i] = move_toward(_lock_strength[i], 0.0, rel_rate * dt)
 					_foot_ik_w[i] = move_toward(_foot_ik_w[i], pose_ik_w * contact_c, rel_rate * dt)
 				else:
-					# Обновляем привязку на движущейся/вращающейся платформе и проверяем её валидность!
+					# Непрерывный перекат Heel -> Flat -> Toe вдоль фактически зафиксированной подошвы (Часть I.5)!
 					var plat: Node2D = _lock_platform[i]
 					var plat_lost: bool = false
-					var prev_lw: Vector2 = _lock_world[i]
-					if plat != null:
-						if is_instance_valid(plat):
-							_lock_world[i] = plat.to_global(_lock_platform_local[i])
-							diag_last_platform_delta = _lock_world[i] - prev_lw
-						else:
-							_lock_platform[i] = null
-							plat_lost = true
+					if plat != null and not is_instance_valid(plat):
+						_lock_platform[i] = null
+						plat = null
+						plat_lost = true
+
+					_lock_piv_val[i] = piv_val
+					var roll_u: float = clampf((roll_cur.x + 1.0) * 0.5, 0.0, 1.0)
+					_lock_world[i] = _lock_heel_world[i].lerp(_lock_toe_world[i], roll_u)
 
 					var lock_surf: Dictionary = query_surface(_lock_world[i].x, global_position.y)
 					var surf_valid: bool = bool(lock_surf["valid"]) and not plat_lost
-					if surf_valid and plat != null:
-						# Проверяем, что точка всё ещё принадлежит этой платформе (не съехала за край!)
-						var surf_plat: Node2D = lock_surf["platform"] as Node2D
-						if surf_plat != plat or absf(float(lock_surf["y"]) - _lock_world[i].y) > 8.0:
-							surf_valid = false
+					if surf_valid:
+						var surf_y: float = float(lock_surf["y"])
+						if plat != null:
+							var surf_plat: Node2D = lock_surf["platform"] as Node2D
+							if surf_plat != plat or absf(surf_y - _lock_world[i].y) > 8.0:
+								surf_valid = false
+						else:
+							# На статической поверхности резкий уход пола (исчезновение/сдвиг высоты > 5 px) освобождает опору!
+							if absf(surf_y - _lock_world[i].y) > 5.0:
+								surf_valid = false
 					var sl_cur: float = float(lock_surf["slope_deg"]) if surf_valid else _slope_deg[i]
 					if plat != null and is_instance_valid(plat) and absf(sl_cur) < 0.01:
 						sl_cur = clampf(rad_to_deg(plat.global_rotation), -36.0, 36.0)
 					var sl_signed_l: float = -sl_cur if facing_left else sl_cur
 					var lock_ankle_c: Vector2 = PFPixelSkeleton2D.compute_ankle_for_ground_pivot(
-						sk.world_to_canvas(_lock_world[i]), sl_signed_l + piv_val * 15.0, piv_val, sk.profile
+						sk.world_to_canvas(_lock_world[i]), sl_signed_l + roll_cur.y, roll_cur.x, sk.profile
 					)
 					var lock_ankle_w: Vector2 = sk.canvas_to_world(lock_ankle_c)
 					var reach_ok: bool = _is_ankle_reachable_with_pelvis(sk, hip_w, lock_ankle_w, keep_reach) and absf(_lock_world[i].y - global_position.y) <= max_ground_snap_px
@@ -548,14 +750,16 @@ func step_hybrid_contacts(
 							_lock_strength[i] = 1.0
 						_foot_ik_w[i] = 1.0
 					else:
-						# Управляемое освобождение в RECOVERY: ЗАПРЕЩАЕМ повторный захват до нового SWING!
+						# Управляемое освобождение в RECOVERY: ЗАПРЕЩАЕМ неконтролируемый перезахват в ходьбе/беге!
+						_cancel_pending_plant(i)
 						_locked[i] = false
 						_lock_platform[i] = null
 						_foot_grounded[i] = false
-						_pending_plant[i] = false
 						_stance_lock_burned[i] = true
 						_contact_state[i] = ContactState.RECOVERY
 						_state_time[i] = 0.0
+						_recovery_stable_time[i] = 0.0
+						_recovery_has_surf[i] = false
 						_release_reason[i] = "pelvis_conflict" if pelvis_conflict_drop else ("platform_lost" if plat_lost else ("surface_lost" if not surf_valid else "reach_exceeded"))
 						diag_unexpected_releases += 1
 						foot_released.emit(i)
@@ -572,7 +776,9 @@ func step_hybrid_contacts(
 					_state_time[i] = 0.0
 
 			ContactState.RECOVERY:
-				# Восстановление после потерянной опоры: плавно возвращаемся к FK, НЕ перезахватываем до SWING!
+				# Восстановление после потерянной опоры: плавно возвращаемся к FK.
+				# В циклической локомоции (walk/run) выход ТОЛЬКО через фазу SWING (запрет mid-stance relock!).
+				# В статических позах (Idle/Crouch/Stop/Landing) — контролируемое восстановление при устойчивой опоре!
 				_locked[i] = false
 				_foot_grounded[i] = false
 				_lock_strength[i] = move_toward(_lock_strength[i], 0.0, rec_rate * dt)
@@ -582,6 +788,43 @@ func step_hybrid_contacts(
 				if contact_c < contact_exit_threshold and _foot_ik_w[i] <= 0.05:
 					_contact_state[i] = ContactState.SWING
 					_state_time[i] = 0.0
+					_recovery_stable_time[i] = 0.0
+					_recovery_has_surf[i] = false
+				elif is_static_stance and enable_foot_locking and in_stance_enter and _state_time[i] >= recovery_min_sec and _recovery_cooldown[i] <= 0.0:
+					var rec_surf: Dictionary = query_surface(fk_piv_w.x, global_position.y)
+					if bool(rec_surf["valid"]):
+						var rec_y: float = float(rec_surf["y"])
+						var rec_sole := Vector2(fk_piv_w.x, rec_y)
+						var rec_sl: float = float(rec_surf["slope_deg"])
+						var rec_sl_s: float = -rec_sl if facing_left else rec_sl
+						var rec_ankle_c: Vector2 = PFPixelSkeleton2D.compute_ankle_for_ground_pivot(
+							sk.world_to_canvas(rec_sole), rec_sl_s + roll_cur.y, roll_cur.x, sk.profile
+						)
+						var rec_ankle_w: Vector2 = sk.canvas_to_world(rec_ankle_c)
+						# Гистерезис достижимости: для повторного захвата требуем более строгое 0.96 * acquire_reach!
+						var rec_reach_ok: bool = _is_ankle_reachable_with_pelvis(sk, hip_w, rec_ankle_w, acquire_reach * 0.96) and absf(rec_y - global_position.y) <= max_ground_snap_px
+						if rec_reach_ok:
+							if _recovery_has_surf[i] and absf(rec_y - _recovery_last_surf_y[i]) <= 1.8:
+								_recovery_stable_time[i] += dt
+							else:
+								_recovery_stable_time[i] = 0.0
+							_recovery_last_surf_y[i] = rec_y
+							_recovery_has_surf[i] = true
+							if _recovery_stable_time[i] >= recovery_stable_sec:
+								_last_recovery_duration_sec[i] = _state_time[i]
+								_stance_lock_burned[i] = false
+								_plant_emitted_in_stance[i] = false
+								_recovery_cooldown[i] = recovery_reacquire_cooldown_sec
+								_recovery_stable_time[i] = 0.0
+								_recovery_has_surf[i] = false
+								diag_static_recoveries += 1
+								_begin_foot_acquire(i, sk, rec_sole, rec_sl, rec_surf["platform"] as Node2D, piv_val, pose_ik_w, acq_rate, dt, 0.28)
+						else:
+							_recovery_stable_time[i] = 0.0
+							_recovery_has_surf[i] = false
+					else:
+						_recovery_stable_time[i] = 0.0
+						_recovery_has_surf[i] = false
 
 		sk.set_foot_contact(
 			is_near,
@@ -611,10 +854,11 @@ func _apply_swing_clearance(i: int, fk_piv_w: Vector2, contact_c: float, pose_ik
 	_slope_deg[i] = move_toward(_slope_deg[i], 0.0, 180.0 * dt)
 
 
-## ПОСТ-IK ПОДТВЕРЖДЕНИЕ КОНТАКТОВ (Часть II.6 & VII.25):
+## ОТЛОЖЕННОЕ ПОСТ-IK ПОДТВЕРЖДЕНИЕ КОНТАКТОВ (Часть I.4 & VII.25):
 ## Вызывается строго ПОСЛЕ sk.solve_pelvis_and_ik_pass()!
-## Измеряет фактическое положение решённой стопы, проверяет реальные ошибки и подтверждает foot_planted!
-func confirm_post_ik_contacts(sk: PFPixelSkeleton2D) -> Array[Dictionary]:
+## Сохраняет _pending_plant на всём интервале CONTACT_ACQUIRE/LOCKED до достижения допустимой ошибки,
+## потери опоры/досягаемости, отмены контактной фазы или истечения plant_confirm_timeout_sec!
+func confirm_post_ik_contacts(sk: PFPixelSkeleton2D, dt: float = 1.0 / 60.0) -> Array[Dictionary]:
 	var confirmed_events: Array[Dictionary] = []
 	if sk == null or sk.joints.is_empty():
 		return confirmed_events
@@ -631,22 +875,37 @@ func confirm_post_ik_contacts(sk: PFPixelSkeleton2D) -> Array[Dictionary]:
 		_target_err_px[i] = _foot_world[i].distance_to(_lock_world[i]) if _locked[i] else 0.0
 
 		if _locked[i] and _lock_platform[i] != null and is_instance_valid(_lock_platform[i]):
-			var expected_w: Vector2 = _lock_platform[i].to_global(_lock_platform_local[i])
+			var roll_u: float = clampf((PFPixelSkeleton2D.compute_heel_toe_roll(_lock_piv_val[i]).x + 1.0) * 0.5, 0.0, 1.0)
+			var exp_heel: Vector2 = _lock_platform[i].to_global(_lock_heel_plat_local[i])
+			var exp_toe: Vector2 = _lock_platform[i].to_global(_lock_toe_plat_local[i])
+			var expected_w: Vector2 = exp_heel.lerp(exp_toe, roll_u)
 			_platform_drift_px[i] = solved_piv_w.distance_to(expected_w)
 		else:
 			_platform_drift_px[i] = 0.0
 
 		var clamped_i: bool = sk.diag_near_clamped if is_near else sk.diag_far_clamped
 		if _pending_plant[i]:
-			_pending_plant[i] = false
-			# Подтверждаем постановку ноги ТОЛЬКО если фактический IK действительно достиг поверхности!
-			if _locked[i] and not clamped_i and _sole_contact_err_px[i] <= 1.5 and not _plant_emitted_in_stance[i]:
-				_plant_emitted_in_stance[i] = true
-				diag_confirmed_plants += 1
-				foot_planted.emit(i, solved_piv_w)
-				confirmed_events.append({"foot": i, "world_pos": solved_piv_w})
+			var in_acq_or_lock: bool = _locked[i] and (_contact_state[i] == ContactState.CONTACT_ACQUIRE or _contact_state[i] == ContactState.LOCKED)
+			if not in_acq_or_lock:
+				_cancel_pending_plant(i)
+			elif not clamped_i and _sole_contact_err_px[i] <= 1.25:
+				_pending_plant[i] = false
+				_pending_plant_timer[i] = 0.0
+				if not _plant_emitted_in_stance[i]:
+					_plant_emitted_in_stance[i] = true
+					diag_confirmed_plants += 1
+					foot_planted.emit(i, solved_piv_w)
+					confirmed_events.append({"foot": i, "world_pos": solved_piv_w})
+				else:
+					diag_duplicate_plants += 1
 			else:
-				diag_false_plants += 1
+				# Постепенное сближение во время CONTACT_ACQUIRE — ждём до истечения plant_confirm_timeout_sec!
+				_pending_plant_timer[i] += maxf(0.0001, dt)
+				if _pending_plant_timer[i] >= plant_confirm_timeout_sec:
+					_pending_plant[i] = false
+					_pending_plant_timer[i] = 0.0
+					diag_acquire_timeouts += 1
+					diag_false_plants += 1
 	return confirmed_events
 
 

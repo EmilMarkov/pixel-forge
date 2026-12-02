@@ -1,47 +1,43 @@
-# Pixel Forge v4.0 — Полная 2D-экосистема (29/29 модулей) & «Ниже звона»
+# Pixel Forge v4.1 — Полная 2D-экосистема (29/29 модулей) & «Ниже звона»
 
-Чистый самостоятельный репозиторий полной модульной экосистемы **`addons/pixel_forge/`** (**все 29 из 29 независимых боевых модулей** Godot 4 — Этапы 1–5 завершены на 100%: графика и освещение, материалы, тени, отражения, атмосфера, постобработка, гибридная анимация и скиннинг, IK, вторичная физика, ткань, VFX Studio, Trails, Game Juice, Погода, Интерактивная листва, Вода, Время суток, Cinematic Camera, Parallax, Decals, Destruction 2D, Fluid Simulation, Smart TileMap, Pixel UI Engine, Spatial Audio 2D и Sprite Generator), обновлённого SKILL **`.agents/skills/godot-industrial-pixel-2d/`**, 2-комнатного шоукейса **«Ниже звона: Испытание колоколов»** (`game/scenes/main.tscn`) и интерактивной лаборатории **`Hybrid Animation Lab`** (`game/scenes/hybrid_animation_lab.tscn`).
+Чистый самостоятельный репозиторий полной модульной экосистемы **`addons/pixel_forge/`** (**все 29 из 29 независимых боевых модулей** Godot 4 — Этапы 1–5 + **Animation Polish & Artistic Quality Update v4.1**: графика и освещение, материалы, тени, отражения, атмосфера, постобработка, гибридная анимация и скиннинг, Contact IK & Foot Locking, вторичная физика, ткань Verlet Fixed-Timestep, VFX Studio, Trails, Game Juice, Погода, Интерактивная листва, Вода, Время суток, Cinematic Camera, Parallax, Decals, Destruction 2D, Fluid Simulation, Smart TileMap, Pixel UI Engine, Spatial Audio 2D и Sprite Generator), 3-комнатного шоукейса **«Ниже звона: Испытание колоколов»** (`game/scenes/main.tscn`: Причал, Мостик, Мастерская Восьмого звона) и интерактивной лаборатории **`Animation Quality Lab`** (`game/scenes/hybrid_animation_lab.tscn`).
 
-> Главный принцип **Hybrid Pixel Animation System**: заготовленная художественная анимация определяет характер, тайминг и силуэт движения, а процедурные системы (Contact IK, Foot Locking, адаптация таза, взгляд и вторичные движения) бережно адаптируют её к игровому окружению.
+> Главный принцип **Hybrid Pixel Animation System**: заготовленная художественная анимация определяет характер, тайминг и силуэт движения, а процедурные системы (Contact IK, Foot Locking, адаптация таза, взгляд и вторичные движения) бережно адаптируют её к игровому окружению, не разрушая пиксельный стиль.
 
 ---
 
-## Ключевые возможности Hybrid Pixel Animation System (v3.0)
+## Ключевые возможности Hybrid Pixel Animation System (v4.1)
 
-1. **Единый детерминированный 15-этапный конвейер** (`PFAnimationController2D`):
-   - Исключает гонки `_process()` между микшером, скелетом, IK, процедурным ригом, скином и событиями (`manual_pipeline_mode`).
-   - 3 режима: **`Authored`**, **`Hybrid`**, **`Procedural`**; 5 режимов визуального сравнения и встроенный **FK/IK Debug Overlay** (`F6`).
-   - Производительность: **~0.050 мс** на 15-этапный кадр персонажа (500 шагов за 24.9 мс), zero-allocation буферы поз, нулевой GPU→CPU readback Onion Skin, Animation LOD.
-2. **Настоящий Animation Mixer** (`PFLayeredAnimator2D`):
-   - Честный **Crossfade** с сохранением предыдущего клипа или снимка позы при прерывании;
-   - **Override** и **Additive** слои (относительно `reference_pose`), маски частей тела, синхронизация фазы (`walk ↔ run`), дистанционный шаг фазы и художественный тайминг (`animation_fps`: `8 / 12 / 16 / 20 / 24 / 30 / 60 FPS`, Frame Hold, индивидуальные кривые по частям тела).
-3. **Contact IK, Foot Locking и Адаптация таза** (`PFFootStepper2D`, `PFPixelSkeleton2D`, `PFIKSolver2D`):
-   - Клип управляет контактными окнами каждой стопы (`contact_near/far`, `foot_ik_weight_near/far`, `foot_pivot_near/far`);
-   - Мировая и платформенная фиксация опорной стопы (**0.00 px** скольжения на 14° пандусе), адаптация таза ДО IK ног, точные лимиты колена и clamped 2-bone IK, честное освобождение над обрывом и в прыжке.
-4. **Библиотека 25+ художественных клипов и 3 стиля** (`PFPoseLibrary`):
-   - `idle`, `walk`, `run`, `start_walk`, `start_run`, `stop`, `turn`, `crouch`, `jump_anticipation`, `jump_takeoff`, `jump_rise`, `jump_apex`, `fall`, `soft_landing`, `heavy_landing`, `dash`, `dash_recovery`, `attack_anticipation`, `attack_action`, `attack_recovery`, `strike`, `hurt`, `stagger`, `death`, `interaction` + аддитивные `add_breath`, `add_land_impact`, `add_hurt_flinch`, `add_turn_lean`.
-   - Стили: `agile_tuner` (16 FPS акценты), `heavy_watchman` (12 FPS масса и удержания), `balanced`.
-5. **Гибридный Pixel Skinning (4 режима) + Temporal Pixel Stability** (`PFPixelSkin2D`, `PFSkinPartConfig`):
-   - `PROCEDURAL_GEOMETRY`, `SPRITE_PARTS`, `ANGLE_ATLAS` (с угловым гистерезисом), `FULL_FRAME_OVERRIDE`.
-6. **Процедурные многоногие существа** (`PFMultiLegCreature2D`):
-   - 3 походки (**Tripod**, **Tetrapod**, **Wave**), проверка устойчивости, гибкий позвоночник, подстраивающийся под рельеф, и гибридные реакции.
-7. **Визуальный редактор в Godot** (`PFAnimationTimelineDock` + 2D Viewport Gizmo в `plugin.gd`):
-   - Перетаскивание суставов прямо в 2D-вьюпорте с **Undo/Redo**, скраббинг ключевых поз, Copy/Paste/Mirror Limbs, Contact N/F, IK-веса, FPS и сохранение `.tres`.
+1. **Единый детерминированный 16-этапный конвейер** (`PFAnimationController2D`):
+   - Единый источник состояния, времени и художественных кадров (`FULL_FRAME_OVERRIDE`, `ANGLE_ATLAS`, `SPRITE_PARTS`, `PROCEDURAL_GEOMETRY`); 7 режимов сравнения, Slow-Mo (`[3]`), пошаговый разбор (`Space` / `.`), независимые переключатели компонентов (`[0]`) и встроенный **FK/IK Debug Overlay** (`F6`).
+   - Производительность: **~0.093 мс** на кадр персонажа и **~0.80 мс/кадр** для 10 персонажей одновременно (при бюджете 16.6 мс).
+2. **Настоящий Animation Mixer и авторитет событий** (`PFLayeredAnimator2D`, `PFPixelPoseClip`):
+   - Математически точная **C¹ Cardinal/Catmull-Rom Hermite** интерполяция на неравномерных ключах и через циклический шов `0.0 <-> 1.0`;
+   - 6 категорий событий (`gameplay`, `artistic`, `contact`, `audio`, `vfx`, `state`) с подавлением скрытых визуально-звуковых событий нижнего слоя при `FULL_SPRITE`/перекрытии верхним слоем и дедупликацией в crossfade.
+3. **Contact IK, Foot Locking, непрерывный Heel/Toe Pivot и Platform Sync** (`PFFootStepper2D`, `PFPixelSkeleton2D`):
+   - Отложенное post-IK подтверждение контакта (`confirm_post_ik_contacts`) без дублей и ложных шагов; контролируемое восстановление опоры `RECOVERY` в статических позах (`idle`/`crouch`);
+   - Непрерывный перекат `Heel -> Flat -> Toe` (**0.000 px** скачка лодыжки и нулевое проскальзывание назад);
+   - Pre-phase синхронизация движущихся/вращающихся платформ до расчёта дистанционной фазы ходьбы (**0.0000** паразитного дрейфа фазы).
+4. **Проверенная художественная разметка `.pfmeta.json` и слоевые гибридные ассеты**:
+   - Sidecar-файлы `game/assets/orig/anim/mira/mira.pfmeta.json` (13 клипов, 80 кадров) и `watchman.pfmeta.json` (8 клипов, 48 кадров) с явной метаинформацией происхождения (`verified` vs `approximate` vs `auto_estimated`);
+   - 45 слоевых пиксельных PNG-ассетов (`game/assets/hybrid/mira/` и `watchman/`: головы с морганием/углами взгляда, торсы, 8-ракурсные атласы оружия, 4-фазные атласы сапог) с Temporal Pixel Stability.
+5. **Органичные процедурные существа** (`PFMultiLegCreature2D`):
+   - 4 походки (**Tripod**, **Tetrapod**, **Wave**, **Custom**), контролируемый планировщик экстренных шагов (никогда не отрывает все лапы одновременно на твёрдом грунте), полная 2D-проверка достижимости после ресэмплинга, честный физический режим без «невидимого пола» над пропастью (`allow_fallback_floor = false`) и балансировка по опорному пролёту.
+6. **Художественная симуляция ткани Fixed-Timestep** (`PFClothBanner2D`, `PFClothCurtain2D`, `PFClothPreset`):
+   - Чистый Fixed Timestep (`1/60s`) без смешивания с переменным `dt` (**0.057 px** разброса по 30/60/120/144/200 Гц), интерполяция рендера, многоподшаговая интерполяция траектории интеракторов с защитой от телепортации, 7 физически различающихся пресетов ткани и бесшовный Gouraud-шейдинг складок.
+7. **Визуальный редактор в Godot** (`PFAnimationTimelineDock` + 2D Viewport Gizmo в `plugin.gd`).
 
 ---
 
 ## Управление и запуск QA
 
-- **В игре (`game/scenes/main.tscn`)**: `A/D` бег (`Alt` — ходьба, `S` — присед), `Space` прыжок, `J` удар, `Shift` рывок, `E` взаимодействие, `F1` студийная панель, `F6` FK/IK диагностика, **`F7` открыть Hybrid Animation Lab**.
-- **В Hybrid Animation Lab (`game/scenes/hybrid_animation_lab.tscn`)**: клавиши `1`–`9` переключают режим, сравнение, скиннинг (`ProcGeo / SpriteParts / AngleAtlas / FullFrame`), стиль, художественный FPS, скорость, двойник **Old vs New**, FK/IK диагностику и Onion Skin; `Esc` — возврат в игру.
+- **В игре (`game/scenes/main.tscn`)**: `A/D` бег (`Alt` — ходьба, `S` — присед), `Space` прыжок, `J` удар, `Shift` рывок, `E` взаимодействие, `F1` студийная панель, `F6` FK/IK диагностика, **`F7` открыть Animation Quality Lab**.
+- **В Animation Quality Lab (`game/scenes/hybrid_animation_lab.tscn`)**: `1`–`9`, `0` (переключение компонентов IK/Pelvis/Secondary), `L` (Phase Lock), `Space` / `.` (пауза и покадровый шаг), `Esc` — возврат в игру.
 
 ```sh
-# 1. Импорт и проверка классов Godot 4
-/Applications/Godot_mono.app/Contents/MacOS/Godot --headless --editor --quit --path .
+# 1. QA-тесты и бенчмарк Animation Quality Lab (35/35 PASS) + сравнительные ленты
+/Applications/Godot_mono.app/Contents/MacOS/Godot --path . game/scenes/hybrid_animation_lab.tscn -- --qa --shotdir=/tmp/pf_lab_shots --quit-when-done
 
-# 2. QA-тесты и бенчмарк Hybrid Animation Lab (14/14 PASS) + 4 кадра 480×270
-/Applications/Godot_mono.app/Contents/MacOS/Godot --path . --resolution 480x270 game/scenes/hybrid_animation_lab.tscn -- --qa --shotdir=/tmp/pf_lab_shots --quit-when-done
-
-# 3. QA-прогон шоукейса «Ниже звона» (14/14 PASS) + 6 кадров 480×270
-/Applications/Godot_mono.app/Contents/MacOS/Godot --path . --resolution 480x270 game/scenes/main.tscn -- --qa --shotdir=/tmp/pf_showcase_v3_shots --quit-when-done
+# 2. QA-прогон 3-комнатного шоукейса «Ниже звона» (39/39 PASS) + 9 кадров 480×270
+/Applications/Godot_mono.app/Contents/MacOS/Godot --path . game/scenes/main.tscn -- --qa --shotdir=/tmp/pf_showcase_shots --quit-when-done
 ```

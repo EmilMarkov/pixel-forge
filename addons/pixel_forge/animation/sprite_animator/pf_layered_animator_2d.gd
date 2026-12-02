@@ -10,6 +10,7 @@ extends Node2D
 ## - Поддержка детерминированного конвейера (manual_pipeline_mode = true) и классических PFSpriteClip.
 
 signal frame_event(layer_name: String, clip_name: String, frame_idx: int, event_name: String)
+signal categorized_event(event_info: Dictionary)
 signal clip_finished(layer_name: String, clip_name: String)
 
 @export_enum("custom", "action_hero", "pixel_boss", "stealth_ninja", "npc_idle_loop") var preset_name: String = "action_hero":
@@ -79,6 +80,11 @@ var _active_sprite_frame_idx: int = -1
 var _active_sprite_clip_name: String = ""
 var _active_sprite_layer_name: String = ""
 var _active_sprite_phase: float = 0.0
+
+# Диагностика авторитетности событий (Часть I.7):
+var diag_suppressed_hidden_events: int = 0
+var diag_deduped_events: int = 0
+var diag_last_emitted_events: Array[Dictionary] = []
 
 
 func _ready() -> void:
@@ -292,13 +298,14 @@ func advance_pose_layer_phase(layer_name: String, delta_phase_01: float) -> void
 		_collect_sprite_frame_events(layer_name, clip, prev_fi, cur_fi, wrapped)
 		st["sprite_frame_idx"] = cur_fi
 	else:
-		var evs: Array[String] = clip.collect_events(prev_u, cur_u, wrapped)
-		for ev_nm in evs:
+		var evs: Array[Dictionary] = clip.collect_event_entries(prev_u, cur_u, wrapped)
+		for ev_d in evs:
 			_pending_events.append({
 				"layer": layer_name,
 				"clip": clip.clip_name,
 				"frame": int(roundf(cur_u * 10.0)),
-				"event": ev_nm,
+				"event": String(ev_d["name"]),
+				"category": String(ev_d["category"]),
 				"source": "pose_clip",
 			})
 
@@ -325,11 +332,14 @@ func _collect_sprite_frame_events(layer_name: String, clip: PFPixelPoseClip, pre
 		if fm == null or fm.events.is_empty():
 			continue
 		for ev_nm in fm.events:
+			var ev_s: String = String(ev_nm)
+			var ev_cat: String = PFPixelPoseClip.infer_event_category(ev_s)
 			_pending_events.append({
 				"layer": layer_name,
 				"clip": clip.clip_name,
 				"frame": fi,
-				"event": String(ev_nm),
+				"event": ev_s,
+				"category": ev_cat,
 				"source": "sprite_frame",
 			})
 
@@ -525,17 +535,18 @@ func evaluate_pose_into(dt: float, out_pose: PFPixelPose, auto_flush_events: boo
 					st["sprite_frame_idx"] = cur_fi
 				else:
 					var end_u: float = 1.0 if finished_now else cur_u
-					var evs: Array[String] = clip.collect_events(prev_u, end_u, wrapped)
-					for ev_nm in evs:
+					var evs: Array[Dictionary] = clip.collect_event_entries(prev_u, end_u, wrapped)
+					for ev_d in evs:
 						_pending_events.append({
 							"layer": ln,
 							"clip": clip.clip_name,
 							"frame": 10 if finished_now else int(roundf(cur_u * 10.0)),
-							"event": ev_nm,
+							"event": String(ev_d["name"]),
+							"category": String(ev_d["category"]),
 							"source": "pose_clip",
 						})
 				if finished_now:
-					_pending_events.append({"finished": true, "layer": ln, "clip": clip.clip_name})
+					_pending_events.append({"finished": true, "layer": ln, "clip": clip.clip_name, "category": "state"})
 
 		var layer_w: float = float(st["weight"])
 		if layer_w <= 0.001:
@@ -569,11 +580,13 @@ func evaluate_pose_into(dt: float, out_pose: PFPixelPose, auto_flush_events: boo
 						st["sprite_frame_idx"] = s_fi
 						if sprite_frame_authoritative_events and clip.sprite_events_authoritative and not s_fm.events.is_empty():
 							for ev_nm in s_fm.events:
+								var ev_s2: String = String(ev_nm)
 								_pending_events.append({
 									"layer": ln,
 									"clip": clip.clip_name,
 									"frame": s_fi,
-									"event": String(ev_nm),
+									"event": ev_s2,
+									"category": PFPixelPoseClip.infer_event_category(ev_s2),
 									"source": "sprite_frame",
 								})
 
@@ -582,17 +595,69 @@ func evaluate_pose_into(dt: float, out_pose: PFPixelPose, auto_flush_events: boo
 	return has_pose
 
 
-## Эмитит накопленные события ПОСЛЕ вычисления финальной позы (Этап 15 конвейера)!
+func reset_event_diagnostics() -> void:
+	diag_suppressed_hidden_events = 0
+	diag_deduped_events = 0
+	diag_last_emitted_events.clear()
+
+
+func _is_event_suppressed_by_layer_authority(item: Dictionary) -> bool:
+	if bool(item.get("finished", false)):
+		return false
+	var ev_layer: String = String(item.get("layer", ""))
+	var ev_cat: String = String(item.get("category", "artistic"))
+	# Игровые события и переходы состояний НИКОГДА не подавляются скрытием визуального слоя!
+	if ev_cat in ["gameplay", "state"]:
+		return false
+
+	# 1. FULL_SPRITE Override: если верхний слой владеет отображаемым кадром (_active_sprite_layer_name),
+	# скрытый нижний слой НЕ должен эмитить художественные/аудио/VFX/контактные события (напр. шаги бега во время цельного кадра атаки)!
+	if sprite_frame_authoritative_events and _active_sprite_layer_name != "" and ev_layer != _active_sprite_layer_name:
+		return true
+
+	# 2. Override-маски частей тела в гибридном режиме: если более высокий неаддитивный слой полностью перекрывает
+	# маску верхнего тела (weight >= 0.85), подавляем дублирующие художественные/VFX-события скрытого нижнего слоя
+	# (контактные события ног MASK_LOWER при этом сохраняются, если верхний слой не перекрывает MASK_LOWER!).
+	if _pose_layers.has(ev_layer):
+		var my_prio: int = int((_pose_layers[ev_layer] as Dictionary).get("priority", 0))
+		var ev_mask: int = PFPixelPose.MASK_LOWER if ev_cat == "contact" else (PFPixelPose.MASK_UPPER | PFPixelPose.MASK_ARMS | PFPixelPose.MASK_ITEM)
+		for ln in _pose_layer_order:
+			if ln == ev_layer:
+				continue
+			var ost: Dictionary = _pose_layers[ln] as Dictionary
+			if bool(ost["additive"]) or not bool(ost["playing"]) or float(ost["weight"]) < 0.85:
+				continue
+			if int(ost["priority"]) > my_prio:
+				var omask: int = int(ost["mask"])
+				if (omask & ev_mask) == ev_mask:
+					return true
+	return false
+
+
+## Эмитит накопленные события ПОСЛЕ вычисления финальной позы (Этап 15 конвейера)
+## с учётом авторитетности слоёв, категорий (gameplay/artistic/contact/audio/vfx/state) и дедупликации!
 func flush_pending_events() -> void:
+	diag_last_emitted_events.clear()
 	if _pending_events.is_empty():
 		return
 	var batch: Array[Dictionary] = _pending_events.duplicate()
 	_pending_events.clear()
+	var seen_keys: Dictionary = {}
 	for item in batch:
 		if bool(item.get("finished", false)):
 			clip_finished.emit(String(item["layer"]), String(item["clip"]))
-		else:
-			frame_event.emit(String(item["layer"]), String(item["clip"]), int(item["frame"]), String(item["event"]))
+			continue
+		if _is_event_suppressed_by_layer_authority(item):
+			diag_suppressed_hidden_events += 1
+			continue
+		var dkey: String = "%s|%s|%d|%s" % [String(item["layer"]), String(item["clip"]), int(item["frame"]), String(item["event"])]
+		if seen_keys.has(dkey):
+			diag_deduped_events += 1
+			continue
+		seen_keys[dkey] = true
+		diag_last_emitted_events.append(item)
+		frame_event.emit(String(item["layer"]), String(item["clip"]), int(item["frame"]), String(item["event"]))
+		categorized_event.emit(item)
 
 
 # ============================================================================== СПРАЙТОВЫЕ СЛОИ (PFSpriteClip — обратная совместимость)

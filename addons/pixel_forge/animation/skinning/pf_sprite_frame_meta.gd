@@ -36,6 +36,9 @@ extends Resource
 @export var draw_order: PackedStringArray = PackedStringArray()
 @export var occlusions: Dictionary = {}
 @export var events: PackedStringArray = PackedStringArray()
+## Происхождение разметки по ключам суставов/сокетов ("verified" / "auto_estimated" / "approximate" / "missing")
+@export var annotation_status: Dictionary = {}
+@export var annotation_source: String = "auto_estimated"
 
 
 func get_joint_local(joint_name: String, facing_left: bool = false, fallback: Vector2 = Vector2.ZERO) -> Vector2:
@@ -62,12 +65,36 @@ func has_socket(socket_name: String) -> bool:
 	return sockets.has(socket_name) or joints.has(socket_name)
 
 
-func set_joint_local(joint_name: String, local_right_pos: Vector2) -> void:
+func set_joint_local(joint_name: String, local_right_pos: Vector2, status: String = "verified") -> void:
 	joints[joint_name] = local_right_pos
+	if status != "":
+		annotation_status[joint_name] = status
 
 
-func set_socket_local(socket_name: String, local_right_pos: Vector2) -> void:
+func set_socket_local(socket_name: String, local_right_pos: Vector2, status: String = "verified") -> void:
 	sockets[socket_name] = local_right_pos
+	if status != "":
+		annotation_status[socket_name] = status
+
+
+func get_annotation_status(key: String) -> String:
+	if annotation_status.has(key):
+		return String(annotation_status[key])
+	if joints.has(key) or sockets.has(key) or cloth_anchors.has(key):
+		return annotation_source
+	return "missing"
+
+
+func is_entry_verified(key: String) -> bool:
+	return get_annotation_status(key) == "verified"
+
+
+func get_verification_summary() -> Dictionary:
+	var counts: Dictionary = {"verified": 0, "auto_estimated": 0, "approximate": 0, "missing": 0}
+	for k in annotation_status.keys():
+		var st: String = String(annotation_status[k])
+		counts[st] = int(counts.get(st, 0)) + 1
+	return counts
 
 
 func clone_meta() -> PFSpriteFrameMeta:
@@ -91,6 +118,8 @@ func clone_meta() -> PFSpriteFrameMeta:
 	c.draw_order = draw_order.duplicate()
 	c.occlusions = occlusions.duplicate(true)
 	c.events = events.duplicate()
+	c.annotation_status = annotation_status.duplicate(true)
+	c.annotation_source = annotation_source
 	return c
 
 
@@ -179,6 +208,10 @@ func to_dict() -> Dictionary:
 	for k in sockets.keys():
 		var v: Vector2 = sockets[k] as Vector2
 		s_out[k] = [snappedf(v.x, 0.05), snappedf(v.y, 0.05)]
+	var c_out: Dictionary = {}
+	for k in cloth_anchors.keys():
+		var v: Vector2 = cloth_anchors[k] as Vector2
+		c_out[k] = [snappedf(v.x, 0.05), snappedf(v.y, 0.05)]
 	return {
 		"frame_index": frame_index,
 		"duration_weight": duration_weight,
@@ -186,13 +219,18 @@ func to_dict() -> Dictionary:
 		"pivot": [pivot_px.x, pivot_px.y],
 		"joints": j_out,
 		"sockets": s_out,
+		"cloth_anchors": c_out,
 		"contact_near": contact_near,
 		"contact_far": contact_far,
 		"foot_pivot_near": foot_pivot_near,
 		"foot_pivot_far": foot_pivot_far,
 		"allow_ik_near": allow_ik_near,
 		"allow_ik_far": allow_ik_far,
+		"draw_order": Array(draw_order),
+		"occlusions": occlusions.duplicate(true),
 		"events": Array(events),
+		"annotation_source": annotation_source,
+		"annotation_status": annotation_status.duplicate(true),
 	}
 
 
@@ -205,6 +243,8 @@ func apply_dict(d: Dictionary) -> void:
 	if d.has("pivot") and d["pivot"] is Array and (d["pivot"] as Array).size() >= 2:
 		var pa: Array = d["pivot"] as Array
 		pivot_px = Vector2(float(pa[0]), float(pa[1]))
+	if d.has("annotation_source"):
+		annotation_source = String(d["annotation_source"])
 	if d.has("joints") and d["joints"] is Dictionary:
 		for k in (d["joints"] as Dictionary).keys():
 			var arr: Variant = (d["joints"] as Dictionary)[k]
@@ -215,6 +255,11 @@ func apply_dict(d: Dictionary) -> void:
 			var arr2: Variant = (d["sockets"] as Dictionary)[k]
 			if arr2 is Array and (arr2 as Array).size() >= 2:
 				sockets[String(k)] = Vector2(float((arr2 as Array)[0]), float((arr2 as Array)[1]))
+	if d.has("cloth_anchors") and d["cloth_anchors"] is Dictionary:
+		for k in (d["cloth_anchors"] as Dictionary).keys():
+			var arr3: Variant = (d["cloth_anchors"] as Dictionary)[k]
+			if arr3 is Array and (arr3 as Array).size() >= 2:
+				cloth_anchors[String(k)] = Vector2(float((arr3 as Array)[0]), float((arr3 as Array)[1]))
 	if d.has("contact_near"):
 		contact_near = clampf(float(d["contact_near"]), 0.0, 1.0)
 	if d.has("contact_far"):
@@ -227,8 +272,18 @@ func apply_dict(d: Dictionary) -> void:
 		allow_ik_near = bool(d["allow_ik_near"])
 	if d.has("allow_ik_far"):
 		allow_ik_far = bool(d["allow_ik_far"])
+	if d.has("draw_order") and d["draw_order"] is Array:
+		var dro := PackedStringArray()
+		for item in (d["draw_order"] as Array):
+			dro.append(String(item))
+		draw_order = dro
+	if d.has("occlusions") and d["occlusions"] is Dictionary:
+		occlusions = (d["occlusions"] as Dictionary).duplicate(true)
 	if d.has("events") and d["events"] is Array:
 		var evs := PackedStringArray()
 		for ev in (d["events"] as Array):
 			evs.append(String(ev))
 		events = evs
+	if d.has("annotation_status") and d["annotation_status"] is Dictionary:
+		for k in (d["annotation_status"] as Dictionary).keys():
+			annotation_status[String(k)] = String((d["annotation_status"] as Dictionary)[k])

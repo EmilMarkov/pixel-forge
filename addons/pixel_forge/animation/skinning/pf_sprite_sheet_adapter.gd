@@ -274,6 +274,14 @@ static func _populate_frame_geometry_from_image(
 	fm.sockets["weapon_fx"] = fm.sockets["item_tip"]
 	fm.cloth_anchors["cloak_top"] = (fm.joints["pelvis"] as Vector2) + Vector2(-3.0, -4.0)
 	fm.cloth_anchors["cloak_tip"] = Vector2(foot_min_x - 3.0, -6.0)
+	# Честная маркировка: все автоматически оценённые координаты помечаются как "auto_estimated" (НИКОГДА "verified"!)
+	fm.annotation_source = "auto_estimated"
+	for jk in fm.joints.keys():
+		fm.annotation_status[String(jk)] = "auto_estimated"
+	for sk in fm.sockets.keys():
+		fm.annotation_status[String(sk)] = "auto_estimated"
+	for ck in fm.cloth_anchors.keys():
+		fm.annotation_status[String(ck)] = "auto_estimated"
 
 
 static func _vec2i(v: Variant, def: Vector2i) -> Vector2i:

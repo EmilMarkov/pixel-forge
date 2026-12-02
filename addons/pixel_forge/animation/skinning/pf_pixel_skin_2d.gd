@@ -535,8 +535,14 @@ func resolve_head_angle_key(rel_head_deg: float) -> String:
 
 
 func resolve_part_config(slot_name: String) -> PFSkinPartConfig:
+	if render_mode == SkinRenderMode.PROCEDURAL_GEOMETRY or render_mode == SkinRenderMode.FULL_FRAME_OVERRIDE:
+		return null
 	if profile != null and profile.part_configs.has(slot_name):
-		return profile.part_configs[slot_name] as PFSkinPartConfig
+		var cfg: PFSkinPartConfig = profile.part_configs[slot_name] as PFSkinPartConfig
+		if cfg != null:
+			if render_mode == SkinRenderMode.ANGLE_ATLAS and cfg.angle_entries.is_empty():
+				return null
+			return cfg
 	if render_mode == SkinRenderMode.SPRITE_PARTS:
 		if slot_name == "torso":
 			return _demo_torso_cfg
@@ -839,12 +845,24 @@ class _PFSkinCanvas extends Node2D:
 		else:
 			_draw_torso(up_pelvis, fw, up, prof)
 
-		# 7. Голова (3-ракурсная с гистерезисом Temporal Stability или Sprite Part!)
+		# 7. Голова (3-ракурсная с гистерезисом Temporal Stability или художественный Head Angle Atlas!)
 		var rel_head: float = float(j["lean_deg"]) - float(j["head_deg"])
 		var h_key: String = owner_skin.resolve_head_angle_key(rel_head)
 		var head_cfg: PFSkinPartConfig = owner_skin.resolve_part_config("head")
 		if head_cfg != null and (head_cfg.texture != null or not head_cfg.angle_entries.is_empty()):
-			_draw_configured_part("head", head_cfg, neck, rel_head)
+			var stable_neck: Vector2 = neck
+			if owner_skin.temporal_stability_enabled:
+				if not owner_skin._has_stable_head:
+					owner_skin._stable_head_origin = PFGrid.snap_vec2(neck)
+					owner_skin._has_stable_head = true
+				else:
+					if absf(neck.x - owner_skin._stable_head_origin.x) > 0.65:
+						owner_skin._stable_head_origin.x = roundf(neck.x)
+					if absf(neck.y - owner_skin._stable_head_origin.y) > 0.65:
+						owner_skin._stable_head_origin.y = roundf(neck.y)
+				stable_neck = owner_skin._stable_head_origin
+			var h_ctx: String = "blink" if (p.blink and h_key == "fwd") else h_key
+			_draw_configured_part("head", head_cfg, stable_neck, rel_head, h_ctx)
 		else:
 			var h_tex: ImageTexture = owner_skin.get_head_texture(h_key, p.blink)
 			var raw_head: Vector2 = neck - Vector2(6.0, 9.5)
@@ -866,10 +884,14 @@ class _PFSkinCanvas extends Node2D:
 				draw_circle(bun_p, 2.4, prof.hair_mid)
 				draw_rect(Rect2(bun_p + Vector2(-1.0, -2.0), Vector2(2.0, 1.0)), prof.hair_light)
 
-		# 8. Ближняя рука + разделитель + joint cap на плече (в режиме Sprite Parts!)
+		# 8. Ближняя рука + разделитель + joint cap на плече + нефритовый браслет (в режиме Sprite Parts!)
 		_draw_capsule(sh_n + Vector2(0.0, 0.8), el_n + Vector2(0.0, 0.8), prof.r_upper_arm + 0.35, prof.r_forearm + 0.35, prof.coat_far, prof.coat_far)
 		_draw_limb_or_part("upper_arm_near", sh_n, el_n, prof.r_upper_arm, prof.r_forearm, prof.coat_mid, prof.coat_light)
 		_draw_limb_or_part("forearm_near", el_n, ha_n, prof.r_forearm, prof.r_forearm * 0.92, prof.leather_mid, prof.leather_light)
+		if prof.has_bracelet and p.accent_glow > 0.05:
+			var wrist_n: Vector2 = el_n.lerp(ha_n, 0.72)
+			var br_col: Color = prof.accent_color.lightened(clampf(p.accent_glow * 0.28, 0.0, 0.45))
+			draw_rect(Rect2(PFGrid.snap_vec2(wrist_n) - Vector2(1.0, 1.0), Vector2(2.0, 2.0)), br_col)
 		if torso_cfg != null and torso_cfg.joint_cap_texture != null:
 			draw_texture(torso_cfg.joint_cap_texture, PFGrid.snap_vec2(sh_n - torso_cfg.joint_cap_pivot))
 

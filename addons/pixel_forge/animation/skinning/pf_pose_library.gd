@@ -116,80 +116,86 @@ static func _build_library_for_style(style: String) -> Dictionary:
 
 	var lib: Dictionary = {}
 
-	# ------------------------------------------------------------------ 1. IDLE (спокойное C¹ дыхание, стабильная голова)
+	# ------------------------------------------------------------------ 1. IDLE (спокойное C¹ дыхание, асимметричный перенос веса, стабильная голова)
 	var c_idle := PFPixelPoseClip.new()
 	c_idle.clip_name = "idle"
-	c_idle.duration = 3.2 if heavy else 2.8
+	c_idle.duration = 3.6 if heavy else 3.0
 	c_idle.loop = true
 	c_idle.animation_fps = 0.0
 	c_idle.ease_curve = "cubic_hermite"
-	var id_lean: float = 4.2 if heavy else 1.8
-	var id0 := _make_pose(id_lean, 0.7 * w_bias, 0.0, id_lean,
-		Vector3(-12.0 if heavy else -10.5, 8.0 if heavy else 6.0, 0.0), Vector3(16.0 if heavy else 14.5, 9.0 if heavy else 7.0, 0.0),
-		Vector2(-8.0 if heavy else -6.0, 26.0 if heavy else 22.0), Vector2(20.0 if heavy else 18.0, 18.0 if heavy else 16.0), item_rest, 1.0, 1.0, 1.0, 1.0,
-		0.0, 0.0, 0.0, Vector2(-0.3, 0.0), 1.3, 0.0, 0.15, Vector2(0.0, 0.0))
-	var id1 := _make_pose(id_lean + 0.7, 1.05 * w_bias, 0.35, id_lean + 0.5,
-		Vector3(-12.2 if heavy else -10.7, 9.0 if heavy else 7.0, 0.0), Vector3(16.2 if heavy else 14.7, 10.0 if heavy else 8.0, 0.0),
-		Vector2(-6.0 if heavy else -4.5, 28.0 if heavy else 24.0), Vector2(18.5 if heavy else 16.5, 19.5 if heavy else 17.5), item_rest + 1.6, 1.0, 1.0, 1.0, 1.0,
-		0.0, 0.0, -0.35, Vector2(-0.4, 0.15), 1.7, 0.0, 0.25, Vector2(0.15, 0.15))
-	var id2 := _make_pose(id_lean - 0.3, 0.55 * w_bias, -0.30, id_lean - 0.2,
-		Vector3(-11.8 if heavy else -10.3, 7.5 if heavy else 5.5, 0.0), Vector3(15.8 if heavy else 14.3, 8.5 if heavy else 6.5, 0.0),
-		Vector2(-9.5 if heavy else -7.5, 24.5 if heavy else 20.5), Vector2(21.0 if heavy else 19.0, 17.0 if heavy else 15.0), item_rest - 1.2, 1.0, 1.0, 1.0, 1.0,
-		0.0, 0.0, 0.35, Vector2(-0.2, -0.1), 1.1, 0.0, -0.18, Vector2(-0.1, -0.1), 1.0, 0.0, 75.0, 0.52, Vector2.ZERO, true)
+	var id_lean: float = 5.0 if heavy else 1.8
+	var id_crouch: float = 1.15 if heavy else 0.65
+	var id0 := _make_pose(id_lean, id_crouch, 0.0, id_lean,
+		Vector3(-13.5 if heavy else -10.5, 10.0 if heavy else 6.0, 0.0), Vector3(17.5 if heavy else 14.5, 11.0 if heavy else 7.0, 0.0),
+		Vector2(-10.0 if heavy else -6.0, 22.0 if heavy else 22.0), Vector2(22.0 if heavy else 18.0, 16.0 if heavy else 16.0), item_rest, 1.0, 1.0, 1.0, 1.0,
+		0.0, 0.0, 0.0, Vector2(-0.35, 0.0), 1.35, 0.0, 0.14, Vector2(0.0, 0.0))
+	var id1 := _make_pose(id_lean + (0.6 if heavy else 0.75), id_crouch + (0.45 if heavy else 0.30), 0.32, id_lean + 0.45,
+		Vector3(-13.8 if heavy else -10.8, 11.0 if heavy else 7.0, 0.0), Vector3(17.8 if heavy else 14.8, 12.0 if heavy else 8.0, 0.0),
+		Vector2(-8.0 if heavy else -4.2, 24.5 if heavy else 24.5), Vector2(20.0 if heavy else 16.2, 18.0 if heavy else 17.8), item_rest + (2.0 if heavy else 1.5), 1.0, 1.0, 1.0, 1.0,
+		0.0, 0.0, -0.32, Vector2(-0.55 if heavy else -0.45, 0.14), 1.65, 0.0, 0.22, Vector2(0.14, 0.12))
+	var id2 := _make_pose(id_lean - 0.35, id_crouch - 0.15, -0.26, id_lean - 0.25,
+		Vector3(-13.0 if heavy else -10.0, 9.0 if heavy else 5.5, 0.0), Vector3(17.0 if heavy else 14.0, 10.0 if heavy else 6.5, 0.0),
+		Vector2(-11.5 if heavy else -7.5, 20.5 if heavy else 20.5), Vector2(23.5 if heavy else 19.2, 15.0 if heavy else 14.8), item_rest - 1.2, 1.0, 1.0, 1.0, 1.0,
+		0.0, 0.0, 0.28, Vector2(0.15 if heavy else 0.20, -0.08), 1.15, 0.0, -0.16, Vector2(-0.10, -0.08), 1.0, 0.0, 75.0, 0.52, Vector2.ZERO, not heavy)
+	var id3 := _make_pose(id_lean + 0.15, id_crouch + 0.12, 0.08, id_lean + 0.10,
+		Vector3(-13.4 if heavy else -10.4, 9.8 if heavy else 6.2, 0.0), Vector3(17.4 if heavy else 14.4, 10.8 if heavy else 7.2, 0.0),
+		Vector2(-9.2 if heavy else -5.5, 22.8 if heavy else 22.5), Vector2(21.2 if heavy else 17.5, 16.5 if heavy else 16.2), item_rest + 0.5, 1.0, 1.0, 1.0, 1.0,
+		0.0, 0.0, -0.10, Vector2(-0.15, 0.05), 1.45, 0.0, 0.08, Vector2(0.05, 0.04))
 	c_idle.add_keyframe(0.0, id0, "cubic_hermite")
-	c_idle.add_keyframe(0.42, id1, "cubic_hermite")
-	c_idle.add_keyframe(0.78, id2, "cubic_hermite")
+	c_idle.add_keyframe(0.32, id1, "cubic_hermite")
+	c_idle.add_keyframe(0.66, id2, "cubic_hermite")
+	c_idle.add_keyframe(0.84, id3, "cubic_hermite")
 	c_idle.add_keyframe(1.0, id0.clone_pose(), "cubic_hermite")
 	c_idle.add_contact_window(true, 0.0, 1.0)
 	c_idle.add_contact_window(false, 0.0, 1.0)
 	lib["idle"] = c_idle
 
-	# ------------------------------------------------------------------ 2. WALK (C¹ cubic_hermite + геометрически согласованный шаг + реальный Heel/Toe перекат!)
+	# ------------------------------------------------------------------ 2. WALK (Contact -> Down -> Passing -> Up, различие Мира vs Дозорный!)
 	var c_walk := PFPixelPoseClip.new()
 	c_walk.clip_name = "walk"
-	c_walk.duration = 0.96 if heavy else 0.72
+	c_walk.duration = 1.04 if heavy else 0.68
 	c_walk.loop = true
 	c_walk.animation_fps = 0.0
 	c_walk.ease_curve = "cubic_hermite"
 	c_walk.reference_speed_px = 34.0 if heavy else 46.0
-	# Геометрически согласованный 2-шаговый цикл: 45% stance * 32px = 14.4px << 25.2px досягаемости ног!
 	c_walk.stride_length_px = 34.0 if heavy else 32.0
-	var wl_lean: float = 7.5 if heavy else 4.5
-	var wl_drop: float = 2.4 if heavy else 1.5
-	var wl_hip: float = 25.0 if heavy else 27.0
-	# Голова стабилизирована по горизонту; Heel (-1.0) -> Flat (0.0) -> Toe (+0.95) перекат стопы!
-	var wk0 := _make_pose(wl_lean, 1.0 * w_bias, 0.1, wl_lean,
-		Vector3(wl_hip, 8.0, -12.0), Vector3(-wl_hip + 3.0, 12.0, 14.0),
-		Vector2(-14.0 if heavy else -12.0, 26.0 if heavy else 22.0), Vector2(20.0, 22.0), item_rest + 4.0,
-		1.0, 0.52, 1.0, 0.65, -0.95, 0.85, 0.0, Vector2(0.0, 0.2), 2.8, 0.1, 0.2, Vector2(0.4, 0.0))
-	var wk1 := _make_pose(wl_lean + 1.0, wl_drop, 0.45, wl_lean + 0.8,
-		Vector3(wl_hip * 0.48, 22.0, 0.0), Vector3(-wl_hip * 0.85, 30.0, 16.0),
-		Vector2(-17.0 if heavy else -15.0, 28.0 if heavy else 26.0), Vector2(22.0, 26.0), item_rest + 6.0,
-		1.0, 0.0, 1.0, 0.0, -0.10, 0.55, -0.45, Vector2(0.3, 0.6), 3.4, 0.25, 0.3, Vector2(0.6, 0.3))
-	var wk2 := _make_pose(wl_lean - 0.5, 0.7 * w_bias, -0.25, wl_lean - 0.4,
-		Vector3(-4.0, 10.0, 0.0), Vector3(11.0, 48.0, 8.0),
-		Vector2(2.0, 20.0), Vector2(4.0, 20.0), item_rest + 0.5,
-		1.0, 0.0, 1.0, 0.0, 0.05, -0.20, 0.2, Vector2(0.1, -0.3), 2.6, 0.05, 0.0, Vector2(0.35, -0.2))
-	var wk3 := _make_pose(wl_lean + 0.6, 0.4 * w_bias, -0.50, wl_lean + 0.5,
-		Vector3(-wl_hip * 0.74, 12.0, 14.0), Vector3(wl_hip + 2.0, 16.0, -10.0),
-		Vector2(14.0, 22.0), Vector2(-10.0, 19.0), item_rest - 3.5,
-		0.84, 0.0, 0.88, 0.0, 0.95, -0.60, 0.3, Vector2(0.2, -0.5), 3.0, 0.2, -0.2, Vector2(0.5, -0.2))
-	var wk4 := _make_pose(wl_lean, 1.0 * w_bias, 0.1, wl_lean,
-		Vector3(-wl_hip + 3.0, 12.0, 14.0), Vector3(wl_hip, 8.0, -12.0),
-		Vector2(15.0, 24.0), Vector2(-12.0, 20.0), item_rest - 5.0,
-		0.52, 1.0, 0.65, 1.0, 0.85, -0.95, 0.0, Vector2(0.0, 0.2), 2.8, 0.1, -0.2, Vector2(0.4, 0.0))
-	var wk5 := _make_pose(wl_lean + 1.0, wl_drop, 0.45, wl_lean + 0.8,
-		Vector3(-wl_hip * 0.85, 30.0, 16.0), Vector3(wl_hip * 0.48, 22.0, 0.0),
-		Vector2(18.0, 27.0), Vector2(-15.0, 23.0), item_rest - 6.0,
-		0.0, 1.0, 0.0, 1.0, 0.55, -0.10, -0.45, Vector2(0.3, 0.6), 3.4, 0.25, -0.3, Vector2(0.6, 0.3))
-	var wk6 := _make_pose(wl_lean - 0.5, 0.7 * w_bias, -0.25, wl_lean - 0.4,
-		Vector3(11.0, 48.0, 8.0), Vector3(-4.0, 10.0, 0.0),
-		Vector2(4.0, 20.0), Vector2(2.0, 20.0), item_rest + 0.5,
-		0.0, 1.0, 0.0, 1.0, -0.20, 0.05, 0.2, Vector2(0.1, -0.3), 2.6, 0.05, 0.0, Vector2(0.35, -0.2))
-	var wk7 := _make_pose(wl_lean + 0.6, 0.4 * w_bias, -0.50, wl_lean + 0.5,
-		Vector3(wl_hip + 2.0, 16.0, -10.0), Vector3(-wl_hip * 0.74, 12.0, 14.0),
-		Vector2(-10.0, 19.0), Vector2(14.0, 22.0), item_rest + 3.5,
-		0.0, 0.84, 0.0, 0.88, -0.60, 0.95, 0.3, Vector2(0.2, -0.5), 3.0, 0.2, 0.2, Vector2(0.5, -0.2))
+	var wl_lean: float = 8.5 if heavy else 4.5
+	var wl_drop: float = 3.2 if heavy else 1.55
+	var wl_hip: float = 24.0 if heavy else 27.0
+	var wl_arm_swing: float = 10.0 if heavy else 16.0
+	# Contact (0.0) -> Down (0.125) -> Passing (0.25) -> Up/Push (0.375) + зеркальная половина
+	var wk0 := _make_pose(wl_lean, 1.1 * w_bias, 0.12, wl_lean,
+		Vector3(wl_hip, 9.0 if heavy else 7.0, -13.0), Vector3(-wl_hip + 3.0, 14.0 if heavy else 12.0, 14.0),
+		Vector2(-wl_arm_swing, 26.0 if heavy else 22.0), Vector2(wl_arm_swing + 6.0, 22.0), item_rest + (5.5 if heavy else 3.5),
+		1.0, 0.50, 1.0, 0.60, -0.95, 0.88, 0.0, Vector2(0.0, 0.22), 2.8, 0.12, 0.22, Vector2(0.45, 0.0))
+	var wk1 := _make_pose(wl_lean + (1.4 if heavy else 0.9), wl_drop, 0.55 if heavy else 0.42, wl_lean + 0.8,
+		Vector3(wl_hip * 0.46, 26.0 if heavy else 22.0, 0.0), Vector3(-wl_hip * 0.82, 32.0, 16.0),
+		Vector2(-wl_arm_swing - 3.0, 29.0 if heavy else 26.0), Vector2(wl_arm_swing + 8.0, 25.0), item_rest + (7.5 if heavy else 5.5),
+		1.0, 0.0, 1.0, 0.0, -0.08, 0.55, -0.55 if heavy else -0.40, Vector2(0.35, 0.65), 3.5, 0.25, 0.30, Vector2(0.65, 0.30))
+	var wk2 := _make_pose(wl_lean - 0.6, 0.85 * w_bias, -0.25, wl_lean - 0.4,
+		Vector3(-4.0, 13.0 if heavy else 10.0, 0.0), Vector3(12.0, 44.0 if heavy else 48.0, 8.0),
+		Vector2(2.0, 21.0), Vector2(4.0, 20.0), item_rest + 0.5,
+		1.0, 0.0, 1.0, 0.0, 0.05, -0.20, 0.22, Vector2(0.10, -0.28), 2.6, 0.06, 0.0, Vector2(0.35, -0.18))
+	var wk3 := _make_pose(wl_lean + 0.7, 0.50 * w_bias, -0.48, wl_lean + 0.5,
+		Vector3(-wl_hip * 0.72, 13.0, 14.0), Vector3(wl_hip + 2.0, 18.0 if heavy else 15.0, -11.0),
+		Vector2(wl_arm_swing - 1.0, 22.0), Vector2(-wl_arm_swing + 4.0, 19.0), item_rest - (4.5 if heavy else 3.5),
+		0.84, 0.0, 0.88, 0.0, 0.95, -0.60, 0.32, Vector2(0.22, -0.45), 3.1, 0.20, -0.20, Vector2(0.50, -0.18))
+	var wk4 := _make_pose(wl_lean, 1.1 * w_bias, 0.12, wl_lean,
+		Vector3(-wl_hip + 3.0, 14.0 if heavy else 12.0, 14.0), Vector3(wl_hip, 9.0 if heavy else 7.0, -13.0),
+		Vector2(wl_arm_swing, 24.0), Vector2(-wl_arm_swing + 2.0, 20.0), item_rest - (6.0 if heavy else 4.8),
+		0.50, 1.0, 0.60, 1.0, 0.88, -0.95, 0.0, Vector2(0.0, 0.22), 2.8, 0.12, -0.22, Vector2(0.45, 0.0))
+	var wk5 := _make_pose(wl_lean + (1.4 if heavy else 0.9), wl_drop, 0.55 if heavy else 0.42, wl_lean + 0.8,
+		Vector3(-wl_hip * 0.82, 32.0, 16.0), Vector3(wl_hip * 0.46, 26.0 if heavy else 22.0, 0.0),
+		Vector2(wl_arm_swing + 3.0, 28.0 if heavy else 26.0), Vector2(-wl_arm_swing, 23.0), item_rest - (7.5 if heavy else 5.8),
+		0.0, 1.0, 0.0, 1.0, 0.55, -0.08, -0.55 if heavy else -0.40, Vector2(0.35, 0.65), 3.5, 0.25, -0.30, Vector2(0.65, 0.30))
+	var wk6 := _make_pose(wl_lean - 0.6, 0.85 * w_bias, -0.25, wl_lean - 0.4,
+		Vector3(12.0, 44.0 if heavy else 48.0, 8.0), Vector3(-4.0, 13.0 if heavy else 10.0, 0.0),
+		Vector2(4.0, 20.0), Vector2(2.0, 21.0), item_rest + 0.5,
+		0.0, 1.0, 0.0, 1.0, -0.20, 0.05, 0.22, Vector2(0.10, -0.28), 2.6, 0.06, 0.0, Vector2(0.35, -0.18))
+	var wk7 := _make_pose(wl_lean + 0.7, 0.50 * w_bias, -0.48, wl_lean + 0.5,
+		Vector3(wl_hip + 2.0, 18.0 if heavy else 15.0, -11.0), Vector3(-wl_hip * 0.72, 13.0, 14.0),
+		Vector2(-wl_arm_swing + 4.0, 19.0), Vector2(wl_arm_swing - 1.0, 22.0), item_rest + (4.5 if heavy else 3.5),
+		0.0, 0.84, 0.0, 0.88, -0.60, 0.95, 0.32, Vector2(0.22, -0.45), 3.1, 0.20, 0.20, Vector2(0.50, -0.18))
 	c_walk.add_keyframe(0.0, wk0, "cubic_hermite")
 	c_walk.add_keyframe(0.125, wk1, "cubic_hermite")
 	c_walk.add_keyframe(0.25, wk2, "cubic_hermite")
@@ -201,54 +207,54 @@ static func _build_library_for_style(style: String) -> Dictionary:
 	c_walk.add_keyframe(1.0, wk0.clone_pose(), "cubic_hermite")
 	c_walk.add_contact_window(true, 0.0, 0.44)
 	c_walk.add_contact_window(false, 0.50, 0.94)
-	c_walk.add_event(0.04, "footstep")
-	c_walk.add_event(0.54, "footstep")
+	c_walk.add_event(0.04, "footstep", "contact")
+	c_walk.add_event(0.54, "footstep", "contact")
 	lib["walk"] = c_walk
 
-	# ------------------------------------------------------------------ 3. RUN (C¹ cubic_hermite + геометрически согласованный stride 46px / 42px!)
+	# ------------------------------------------------------------------ 3. RUN (принципиально отличается от ходьбы: сильный наклон, компрессия, мощный толчок, фаза полёта!)
 	var c_run := PFPixelPoseClip.new()
 	c_run.clip_name = "run"
-	c_run.duration = 0.68 if heavy else 0.54
+	c_run.duration = 0.68 if heavy else 0.52
 	c_run.loop = true
 	c_run.animation_fps = 0.0
 	c_run.ease_curve = "cubic_hermite"
 	c_run.reference_speed_px = 62.0 if heavy else 86.0
-	# 29% stance * 46px = 13.3px << 27.6px досягаемости ног -> 0 overflow, нулевое скольжение и срывы!
 	c_run.stride_length_px = 42.0 if heavy else 46.0
-	var rn_lean: float = 11.5 if heavy else 10.5
-	var rn_hip: float = 31.0 if heavy else 35.0
-	var r0 := _make_pose(rn_lean, 1.8 * w_bias, 0.15, rn_lean,
-		Vector3(rn_hip, 16.0, -10.0), Vector3(-rn_hip * 0.78, 36.0, 14.0),
-		Vector2(-10.0, 34.0), Vector2(28.0, 44.0), 40.0,
-		1.0, 0.0, 1.0, 0.0, -0.85, 0.55, -0.15, Vector2(0.4, 0.2), 6.2, 0.8, 0.35, Vector2(1.6, 0.1))
-	var r1 := _make_pose(rn_lean + 1.2, 3.0 if heavy else 2.5, 0.45, rn_lean + 1.0,
-		Vector3(14.0, 34.0, 0.0), Vector3(-28.0, 66.0, 14.0),
-		Vector2(-3.0, 42.0), Vector2(18.0, 52.0), 44.0,
-		1.0, 0.0, 1.0, 0.0, 0.0, 0.0, -0.45, Vector2(0.7, 0.6), 7.2, 1.0, 0.45, Vector2(1.9, 0.3))
-	var r2 := _make_pose(rn_lean + 0.5, 1.6, -0.15, rn_lean + 0.4,
-		Vector3(-rn_hip * 0.72, 14.0, 16.0), Vector3(rn_hip * 0.72, 68.0, 4.0),
-		Vector2(18.0, 44.0), Vector2(-12.0, 36.0), 38.0,
-		0.76, 0.0, 0.85, 0.0, 1.0, -0.20, 0.25, Vector2(0.5, -0.2), 6.8, 1.2, 0.0, Vector2(1.7, -0.2))
-	var r3 := _make_pose(rn_lean - 0.6, 1.0, -0.50, rn_lean - 0.5,
-		Vector3(-rn_hip * 0.86, 42.0, 16.0), Vector3(rn_hip + 2.0, 22.0, -8.0),
-		Vector2(26.0, 38.0), Vector2(-20.0, 28.0), 32.0,
-		0.0, 0.0, 0.0, 0.0, 0.45, -0.45, 0.4, Vector2(0.2, -0.5), 7.6, 1.6, -0.3, Vector2(2.0, -0.4))
-	var r4 := _make_pose(rn_lean, 1.8 * w_bias, 0.15, rn_lean,
-		Vector3(-rn_hip * 0.78, 36.0, 14.0), Vector3(rn_hip, 16.0, -10.0),
-		Vector2(24.0, 42.0), Vector2(-12.0, 34.0), 30.0,
-		0.0, 1.0, 0.0, 1.0, 0.55, -0.85, -0.15, Vector2(0.4, 0.2), 6.2, 0.8, -0.35, Vector2(1.6, 0.1))
-	var r5 := _make_pose(rn_lean + 1.2, 3.0 if heavy else 2.5, 0.45, rn_lean + 1.0,
-		Vector3(-28.0, 66.0, 14.0), Vector3(14.0, 34.0, 0.0),
-		Vector2(15.0, 48.0), Vector2(-5.0, 42.0), 34.0,
-		0.0, 1.0, 0.0, 1.0, 0.0, 0.0, -0.45, Vector2(0.7, 0.6), 7.2, 1.0, -0.45, Vector2(1.9, 0.3))
-	var r6 := _make_pose(rn_lean + 0.5, 1.6, -0.15, rn_lean + 0.4,
-		Vector3(rn_hip * 0.72, 68.0, 4.0), Vector3(-rn_hip * 0.72, 14.0, 16.0),
-		Vector2(-8.0, 36.0), Vector2(20.0, 44.0), 42.0,
-		0.0, 0.76, 0.0, 0.85, -0.20, 1.0, 0.25, Vector2(0.5, -0.2), 6.8, 1.2, 0.0, Vector2(1.7, -0.2))
-	var r7 := _make_pose(rn_lean - 0.6, 1.0, -0.50, rn_lean - 0.5,
-		Vector3(rn_hip + 2.0, 22.0, -8.0), Vector3(-rn_hip * 0.86, 42.0, 16.0),
-		Vector2(-16.0, 30.0), Vector2(28.0, 40.0), 45.0,
-		0.0, 0.0, 0.0, 0.0, -0.45, 0.45, 0.4, Vector2(0.2, -0.5), 7.6, 1.6, 0.3, Vector2(2.0, -0.4))
+	var rn_lean: float = 14.0 if heavy else 13.0
+	var rn_hip: float = 32.0 if heavy else 37.0
+	var r0 := _make_pose(rn_lean, 2.0 * w_bias, 0.2, rn_lean - 1.5,
+		Vector3(rn_hip, 16.0, -11.0), Vector3(-rn_hip * 0.80, 40.0, 15.0),
+		Vector2(-14.0, 38.0), Vector2(32.0, 50.0), 42.0,
+		1.0, 0.0, 1.0, 0.0, -0.85, 0.55, -0.20, Vector2(0.5, 0.25), 7.2, 1.0, 0.40, Vector2(1.8, 0.15))
+	var r1 := _make_pose(rn_lean + 1.6, 3.5 if heavy else 2.8, 0.55, rn_lean,
+		Vector3(14.0, 38.0, 0.0), Vector3(-30.0, 74.0, 16.0),
+		Vector2(-4.0, 48.0), Vector2(20.0, 58.0), 46.0,
+		1.0, 0.0, 1.0, 0.0, 0.0, 0.0, -0.55, Vector2(0.8, 0.70), 8.2, 1.3, 0.50, Vector2(2.2, 0.35))
+	var r2 := _make_pose(rn_lean + 0.8, 1.5, -0.25, rn_lean - 0.5,
+		Vector3(-rn_hip * 0.76, 12.0, 18.0), Vector3(rn_hip * 0.78, 74.0, 4.0),
+		Vector2(22.0, 50.0), Vector2(-16.0, 40.0), 38.0,
+		0.76, 0.0, 0.86, 0.0, 1.0, -0.20, 0.30, Vector2(0.6, -0.35), 7.8, 1.5, 0.0, Vector2(1.9, -0.25))
+	# Истинная фаза полёта (flight): обе стопы оторваны от земли, переднее колено вынесено вперёд, плащ взлетает!
+	var r3 := _make_pose(rn_lean - 0.8, 0.6, -0.75, rn_lean - 1.5,
+		Vector3(-rn_hip * 0.90, 46.0, 18.0), Vector3(rn_hip + 4.0, 24.0, -9.0),
+		Vector2(30.0, 44.0), Vector2(-24.0, 32.0), 30.0,
+		0.0, 0.0, 0.0, 0.0, 0.45, -0.50, 0.45, Vector2(0.3, -0.75), 9.0, 2.0, -0.35, Vector2(2.4, -0.55))
+	var r4 := _make_pose(rn_lean, 2.0 * w_bias, 0.2, rn_lean - 1.5,
+		Vector3(-rn_hip * 0.80, 40.0, 15.0), Vector3(rn_hip, 16.0, -11.0),
+		Vector2(28.0, 48.0), Vector2(-16.0, 38.0), 28.0,
+		0.0, 1.0, 0.0, 1.0, 0.55, -0.85, -0.20, Vector2(0.5, 0.25), 7.2, 1.0, -0.40, Vector2(1.8, 0.15))
+	var r5 := _make_pose(rn_lean + 1.6, 3.5 if heavy else 2.8, 0.55, rn_lean,
+		Vector3(-30.0, 74.0, 16.0), Vector3(14.0, 38.0, 0.0),
+		Vector2(18.0, 54.0), Vector2(-6.0, 46.0), 34.0,
+		0.0, 1.0, 0.0, 1.0, 0.0, 0.0, -0.55, Vector2(0.8, 0.70), 8.2, 1.3, -0.50, Vector2(2.2, 0.35))
+	var r6 := _make_pose(rn_lean + 0.8, 1.5, -0.25, rn_lean - 0.5,
+		Vector3(rn_hip * 0.78, 74.0, 4.0), Vector3(-rn_hip * 0.76, 12.0, 18.0),
+		Vector2(-12.0, 40.0), Vector2(24.0, 50.0), 42.0,
+		0.0, 0.76, 0.0, 0.86, -0.20, 1.0, 0.30, Vector2(0.6, -0.35), 7.8, 1.5, 0.0, Vector2(1.9, -0.25))
+	var r7 := _make_pose(rn_lean - 0.8, 0.6, -0.75, rn_lean - 1.5,
+		Vector3(rn_hip + 4.0, 24.0, -9.0), Vector3(-rn_hip * 0.90, 46.0, 18.0),
+		Vector2(-20.0, 34.0), Vector2(32.0, 44.0), 46.0,
+		0.0, 0.0, 0.0, 0.0, -0.50, 0.45, 0.45, Vector2(0.3, -0.75), 9.0, 2.0, 0.35, Vector2(2.4, -0.55))
 	c_run.add_keyframe(0.0, r0, "cubic_hermite")
 	c_run.add_keyframe(0.125, r1, "cubic_hermite")
 	c_run.add_keyframe(0.25, r2, "cubic_hermite")
@@ -260,36 +266,40 @@ static func _build_library_for_style(style: String) -> Dictionary:
 	c_run.add_keyframe(1.0, r0.clone_pose(), "cubic_hermite")
 	c_run.add_contact_window(true, 0.0, 0.25)
 	c_run.add_contact_window(false, 0.50, 0.75)
-	c_run.add_event(0.03, "footstep")
-	c_run.add_event(0.53, "footstep")
+	c_run.add_event(0.03, "footstep", "contact")
+	c_run.add_event(0.53, "footstep", "contact")
 	lib["run"] = c_run
 
-	# ------------------------------------------------------------------ 4. START WALK & 5. START RUN
+	# ------------------------------------------------------------------ 4. START WALK & 5. START RUN (согласованная чётность ног: толчок ДАЛЬНЕЙ, вынос БЛИЖНЕЙ -> wk0/r0!)
 	var c_sw := PFPixelPoseClip.new()
 	c_sw.clip_name = "start_walk"
-	c_sw.duration = 0.22
+	c_sw.duration = 0.26 if heavy else 0.20
 	c_sw.loop = false
 	c_sw.animation_fps = 0.0
-	var sw0 := _make_pose(7.0, 1.2 * w_bias, 0.2, 6.5,
-		Vector3(-15.0, 13.0, 4.0), Vector3(19.0, 20.0, 0.0),
-		Vector2(-10.0, 24.0), Vector2(22.0, 22.0), item_rest + 5.0, 1.0, 0.45, 1.0, 0.45,
-		0.3, -0.2, -0.3, Vector2(0.8, 0.3), 2.6, 0.2, 0.2, Vector2(0.8, 0.1))
+	var sw0 := _make_pose(wl_lean + 2.5, 1.6 * w_bias, 0.25, wl_lean + 1.8,
+		Vector3(16.0, 38.0, 4.0), Vector3(-16.0, 14.0, 8.0),
+		Vector2(-10.0, 24.0), Vector2(20.0, 22.0), item_rest + 4.5, 0.0, 1.0, 0.0, 1.0,
+		-0.4, 0.45, -0.30, Vector2(0.8, 0.35), 2.8, 0.25, 0.22, Vector2(0.85, 0.12))
 	c_sw.add_keyframe(0.0, id0.clone_pose(), "ease_in_out")
-	c_sw.add_keyframe(0.45, sw0, "ease_out")
+	c_sw.add_keyframe(0.46, sw0, "ease_out")
 	c_sw.add_keyframe(1.0, wk0.clone_pose())
+	c_sw.add_contact_window(true, 0.86, 1.0)
+	c_sw.add_contact_window(false, 0.0, 0.85)
 	lib["start_walk"] = c_sw
 
 	var c_sr := PFPixelPoseClip.new()
 	c_sr.clip_name = "start_run"
-	c_sr.duration = 0.20
+	c_sr.duration = 0.24 if heavy else 0.18
 	c_sr.loop = false
 	c_sr.animation_fps = 0.0
-	var sr0 := _make_pose(14.0, 2.6, 0.4, 13.0,
-		Vector3(-26.0, 28.0, 12.0), Vector3(28.0, 42.0, 0.0),
-		Vector2(-16.0, 42.0), Vector2(30.0, 50.0), 46.0, 1.0, 0.0, 1.0, 0.0,
-		0.7, -0.3, -0.6, Vector2(1.2, 0.7), 6.2, 0.8, 0.3, Vector2(1.8, 0.2))
+	var sr0 := _make_pose(rn_lean + 3.0, 3.0 * w_bias, 0.45, rn_lean + 1.5,
+		Vector3(24.0, 52.0, 6.0), Vector3(-24.0, 22.0, 14.0),
+		Vector2(-16.0, 42.0), Vector2(30.0, 50.0), 46.0, 0.0, 1.0, 0.0, 1.0,
+		-0.5, 0.75, -0.60, Vector2(1.2, 0.70), 6.5, 0.90, 0.32, Vector2(1.9, 0.25))
 	c_sr.add_keyframe(0.0, sr0, "ease_out")
 	c_sr.add_keyframe(1.0, r0.clone_pose())
+	c_sr.add_contact_window(true, 0.82, 1.0)
+	c_sr.add_contact_window(false, 0.0, 0.78)
 	lib["start_run"] = c_sr
 
 	# ------------------------------------------------------------------ 6. STOP (мягкое естественное торможение без откидывания головы!)
@@ -446,7 +456,7 @@ static func _build_library_for_style(style: String) -> Dictionary:
 	c_hl.animation_fps = 16.0
 	var hl0 := _make_pose(16.0, 6.0, 1.2, 2.0,
 		Vector3(30.0, 72.0, 0.0), Vector3(-24.0, 66.0, 10.0),
-		Vector2(-20.0, 42.0), Vector2(38.0, 48.0), 12.0, 1.0, 1.0, 1.0, 1.0,
+		Vector2(18.0, 56.0), Vector2(38.0, 48.0), 86.0, 1.0, 1.0, 1.0, 1.0,
 		0.0, 0.3, -1.4, Vector2(0.4, 1.4), 7.2, 2.4, 0.0, Vector2(1.0, 1.6), 0.75)
 	c_hl.add_keyframe(0.0, hl0, "ease_out", 0.35)
 	c_hl.add_keyframe(0.68, sl0.clone_pose(), "ease_in_out")
@@ -483,30 +493,30 @@ static func _build_library_for_style(style: String) -> Dictionary:
 	c_dr.add_contact_window(false, 0.0, 1.0)
 	lib["dash_recovery"] = c_dr
 
-	# ------------------------------------------------------------------ 18-21. ATTACKS (выразительный замах -> резкий контакт -> вынос!)
-	var a_wind := _make_pose(-13.0 if agile else -18.0, 2.0 * w_bias, 0.4, -6.0,
-		Vector3(-16.0, 16.0, 0.0), Vector3(24.0, 18.0, 0.0),
-		Vector2(154.0 if agile else 166.0, 40.0), Vector2(52.0, 60.0),
-		212.0 if agile else 228.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.0, Vector2(-1.2, 0.3),
-		-2.4, 0.4, -0.4, Vector2(-1.4, 0.1), 0.4, 0.0, 75.0, 0.82)
-	var a_hit := _make_pose(18.0 if agile else 22.0, 3.0 * w_bias, 0.6, 12.0,
-		Vector3(28.0, 22.0, 0.0), Vector3(-24.0, 14.0, 8.0),
-		Vector2(74.0, 6.0), Vector2(-24.0, 28.0),
-		72.0, 1.0, 0.78, 1.0, 0.78, 0.0, 0.7, -0.6, Vector2(2.0, 0.4),
-		10.0, 1.8, 0.6, Vector2(2.6, 0.3), 0.3, 1.0, 102.0 if agile else 118.0, 1.15, Vector2(2.4, 0.0))
-	var a_follow := _make_pose(13.0, 1.8 * w_bias, 0.3, 9.0,
-		Vector3(22.0, 18.0, 0.0), Vector3(-18.0, 12.0, 5.0),
-		Vector2(40.0, 18.0), Vector2(-14.0, 24.0),
-		34.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.25, -0.3, Vector2(1.0, 0.1),
-		5.8, 0.8, 0.3, Vector2(1.4, 0.1), 0.65, 0.28, 56.0, 0.80, Vector2(1.4, 0.0))
+	# ------------------------------------------------------------------ 18-21. ATTACKS (выразительная 6-фазовая читаемость: замах -> удержание -> рывок -> удар -> пронос -> возврат!)
+	var a_wind := _make_pose(-12.0 if agile else -21.0, 2.2 * w_bias, 0.45, -5.0 if agile else -10.0,
+		Vector3(-18.0 if heavy else -15.0, 20.0 if heavy else 15.0, 0.0), Vector3(26.0 if heavy else 22.0, 22.0 if heavy else 16.0, 0.0),
+		Vector2(158.0 if agile else 172.0, 42.0 if agile else 48.0), Vector2(54.0, 62.0),
+		214.0 if agile else 234.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.0, 1.1, Vector2(-1.4 if heavy else -1.0, 0.4),
+		-1.2, 0.5, -0.3, Vector2(-1.6, 0.1), 0.25, 0.0, 75.0, 0.88)
+	var a_hit := _make_pose(17.0 if agile else 25.0, 3.0 if agile else 4.2, 0.65, 11.0 if agile else 15.0,
+		Vector3(28.0, 24.0 if heavy else 20.0, 0.0), Vector3(-25.0, 15.0, 9.0),
+		Vector2(76.0 if agile else 64.0, 6.0 if agile else 8.0), Vector2(-26.0, 28.0),
+		74.0 if agile else 52.0, 1.0, 0.78, 1.0, 0.78, 0.0, 0.72, -0.7, Vector2(2.4 if heavy else 1.8, 0.5),
+		9.5, 1.8, 0.5, Vector2(2.6, 0.3), 0.22, 1.0, 106.0 if agile else 124.0, 1.18, Vector2(2.8 if heavy else 2.2, 0.0))
+	var a_follow := _make_pose(12.0 if agile else 18.0, 1.8 if agile else 3.2, 0.35, 8.0 if agile else 11.0,
+		Vector3(22.0, 18.0, 0.0), Vector3(-19.0, 14.0, 6.0),
+		Vector2(38.0 if agile else 28.0, 18.0 if agile else 24.0), Vector2(-14.0, 24.0),
+		30.0 if agile else 16.0, 1.0, 1.0, 1.0, 1.0, 0.0, 0.28, -0.35, Vector2(1.2, 0.2),
+		5.6, 0.7, 0.25, Vector2(1.4, 0.1), 0.60, 0.24, 52.0, 0.78, Vector2(1.4, 0.0))
 
 	var c_aa := PFPixelPoseClip.new()
 	c_aa.clip_name = "attack_anticipation"
-	c_aa.duration = 0.48 if heavy else 0.14
+	c_aa.duration = 0.54 if heavy else 0.14
 	c_aa.loop = false
 	c_aa.animation_fps = fps_action
 	c_aa.add_keyframe(0.0, id0.clone_pose(), "ease_out")
-	c_aa.add_keyframe(0.65, a_wind, "stepped", 0.85)
+	c_aa.add_keyframe(0.58 if heavy else 0.65, a_wind, "stepped", 0.88 if heavy else 0.82)
 	c_aa.add_keyframe(1.0, a_wind.clone_pose())
 	c_aa.add_contact_window(true, 0.0, 1.0)
 	c_aa.add_contact_window(false, 0.0, 1.0)
@@ -514,21 +524,21 @@ static func _build_library_for_style(style: String) -> Dictionary:
 
 	var c_act := PFPixelPoseClip.new()
 	c_act.clip_name = "attack_action"
-	c_act.duration = 0.26 if heavy else 0.16
+	c_act.duration = 0.30 if heavy else 0.16
 	c_act.loop = false
-	c_act.animation_fps = 24.0
+	c_act.animation_fps = 16.0 if heavy else 24.0
 	c_act.add_keyframe(0.0, a_wind.clone_pose(), "stepped")
-	c_act.add_keyframe(0.22, a_hit, "ease_out", 0.35)
+	c_act.add_keyframe(0.20, a_hit, "ease_out", 0.42 if heavy else 0.32, {"arms": "stepped", "item": "stepped"})
 	c_act.add_keyframe(1.0, a_follow)
-	c_act.add_event(0.24, "strike_hit")
+	c_act.add_event(0.22, "strike_hit", "gameplay")
 	lib["attack_action"] = c_act
 
 	var c_ar := PFPixelPoseClip.new()
 	c_ar.clip_name = "attack_recovery"
-	c_ar.duration = 0.56 if heavy else 0.24
+	c_ar.duration = 0.62 if heavy else 0.24
 	c_ar.loop = false
 	c_ar.animation_fps = 0.0
-	c_ar.add_keyframe(0.0, a_follow.clone_pose(), "ease_in_out", 0.28 if heavy else 0.12)
+	c_ar.add_keyframe(0.0, a_follow.clone_pose(), "ease_in_out", 0.34 if heavy else 0.12)
 	c_ar.add_keyframe(1.0, id0.clone_pose())
 	c_ar.add_contact_window(true, 0.0, 1.0)
 	c_ar.add_contact_window(false, 0.0, 1.0)
@@ -536,15 +546,15 @@ static func _build_library_for_style(style: String) -> Dictionary:
 
 	var c_str := PFPixelPoseClip.new()
 	c_str.clip_name = "strike"
-	c_str.duration = 0.52 if heavy else 0.36
+	c_str.duration = 0.56 if heavy else 0.36
 	c_str.loop = false
-	c_str.animation_fps = 24.0
+	c_str.animation_fps = 16.0 if heavy else 24.0
 	c_str.add_keyframe(0.0, id0.clone_pose(), "ease_in")
-	c_str.add_keyframe(0.20, a_wind.clone_pose(), "stepped", 0.60)
-	c_str.add_keyframe(0.32, a_hit.clone_pose(), "ease_out", 0.32, {"arms": "stepped", "item": "stepped"})
-	c_str.add_keyframe(0.64, a_follow.clone_pose(), "ease_in_out", 0.14)
+	c_str.add_keyframe(0.22 if heavy else 0.19, a_wind.clone_pose(), "stepped", 0.65 if heavy else 0.58)
+	c_str.add_keyframe(0.36 if heavy else 0.31, a_hit.clone_pose(), "ease_out", 0.38 if heavy else 0.30, {"arms": "stepped", "item": "stepped"})
+	c_str.add_keyframe(0.68 if heavy else 0.62, a_follow.clone_pose(), "ease_in_out", 0.18 if heavy else 0.12)
 	c_str.add_keyframe(1.0, id0.clone_pose())
-	c_str.add_event(0.31, "strike_hit")
+	c_str.add_event(0.35 if heavy else 0.30, "strike_hit", "gameplay")
 	lib["strike"] = c_str
 
 	var c_str_air := c_str.duplicate(true) as PFPixelPoseClip

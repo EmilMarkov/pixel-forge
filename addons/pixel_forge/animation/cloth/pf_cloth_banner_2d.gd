@@ -8,7 +8,7 @@ extends Node2D
 ## - Капсульное обтекание и спутный поток при проходе персонажа сквозь полотно;
 ## - Плавная вершинная отрисовка складок (Gouraud-затенение без видимых швов между квадратами!).
 
-@export_enum("custom", "castle_banner", "battle_flag", "velvet_curtain", "tattered_pennant", "silk_tapestry") var preset_name: String = "castle_banner":
+@export_enum("custom", "castle_banner", "battle_flag", "velvet_curtain", "tattered_pennant", "silk_tapestry", "character_cloak", "short_garment") var preset_name: String = "castle_banner":
 	set(v):
 		preset_name = v
 		if v != "custom" and not _applying_preset:
@@ -44,8 +44,14 @@ extends Node2D
 @export_range(0.5, 10.0, 0.2) var wind_freq: float = 2.8
 @export_range(0.90, 0.996, 0.002) var damping: float = 0.968
 @export_range(2, 10, 1) var constraint_iterations: int = 4
+@export_range(0.05, 1.0, 0.02) var structural_v_stiffness: float = 0.96
+@export_range(0.05, 1.0, 0.02) var structural_h_stiffness: float = 0.36
 @export_range(0.01, 0.5, 0.005) var shear_stiffness: float = 0.04
 @export_range(0.005, 0.4, 0.005) var bend_stiffness: float = 0.03
+@export_range(0.0, 1.0, 0.05) var fold_depth: float = 0.28
+@export_range(1, 12, 1) var max_substeps_per_frame: int = 6
+@export var interpolate_render: bool = true
+@export var manual_step_mode: bool = false
 @export var interactor_paths: Array[NodePath] = []
 @export_range(8.0, 48.0, 2.0) var interactor_radius: float = 15.0
 @export var interactor_offset: Vector2 = Vector2(0.0, -24.0)
@@ -80,19 +86,33 @@ extends Node2D
 
 var _pos: PackedVector2Array = PackedVector2Array()
 var _prev: PackedVector2Array = PackedVector2Array()
+var _prev_step_pos: PackedVector2Array = PackedVector2Array()
+var _render_pos: PackedVector2Array = PackedVector2Array()
 var _rest: PackedVector2Array = PackedVector2Array()
 var _pinned: PackedByteArray = PackedByteArray()
 var _constraints: Array[Vector3] = []        # (idx_a, idx_b, rest_len)
 var _constraint_stiff: PackedFloat32Array = PackedFloat32Array()
+var _structural_count: int = 0
 var _time: float = 0.0
 var _accum: float = 0.0
 var _gust_impulse: Vector2 = Vector2.ZERO
 var _prev_interactors: Dictionary = {}
+var _interactor_accum_dt: Dictionary = {}
+var _prev_anchor_origin: Vector2 = Vector2.ZERO
+var _has_prev_anchor: bool = false
 var _applying_preset: bool = false
 var _preset_applied: bool = false
 
+# Честная диагностика Fixed Timestep и стабильности симуляции ткани (Часть V.28–V.29 & VIII.40)
+var diag_fixed_steps_total: int = 0
+var diag_substep_overflows: int = 0
+var diag_max_stretch_ratio: float = 1.0
+var diag_peak_stretch_ratio: float = 1.0
+var diag_last_alpha: float = 0.0
+
 const _FIXED_DT: float = 1.0 / 60.0
 const _MAX_STEP_PX: float = 6.5
+const _TELEPORT_THRESHOLD_PX: float = 48.0
 
 
 func _ready() -> void:
@@ -115,11 +135,52 @@ func trigger_wind_gust(impulse: Vector2) -> void:
 
 
 func get_bottom_center_world() -> Vector2:
+	var src: PackedVector2Array = _render_pos if (interpolate_render and _render_pos.size() == _pos.size() and not _render_pos.is_empty()) else _pos
+	if src.is_empty():
+		return global_position
+	var mid_c: int = grid_cols / 2
+	var idx: int = (grid_rows - 1) * grid_cols + mid_c
+	return src[clampi(idx, 0, src.size() - 1)]
+
+
+func get_sim_bottom_center_world() -> Vector2:
 	if _pos.is_empty():
 		return global_position
 	var mid_c: int = grid_cols / 2
 	var idx: int = (grid_rows - 1) * grid_cols + mid_c
 	return _pos[clampi(idx, 0, _pos.size() - 1)]
+
+
+func get_render_points_world() -> PackedVector2Array:
+	if interpolate_render and _render_pos.size() == _pos.size() and not _render_pos.is_empty():
+		return _render_pos
+	return _pos
+
+
+func reset_diagnostics() -> void:
+	diag_fixed_steps_total = 0
+	diag_substep_overflows = 0
+	diag_max_stretch_ratio = 1.0
+	diag_peak_stretch_ratio = 1.0
+
+
+func reset_simulation_history() -> void:
+	var xf: Transform2D = get_global_transform() if is_inside_tree() else Transform2D(0.0, position)
+	for i in _pos.size():
+		var wp: Vector2 = xf * _rest[i]
+		_pos[i] = wp
+		_prev[i] = wp
+		if i < _prev_step_pos.size():
+			_prev_step_pos[i] = wp
+		if i < _render_pos.size():
+			_render_pos[i] = wp
+	_accum = 0.0
+	_gust_impulse = Vector2.ZERO
+	_prev_interactors.clear()
+	_interactor_accum_dt.clear()
+	_prev_anchor_origin = xf.origin
+	_has_prev_anchor = true
+	queue_redraw()
 
 
 ## Мягкое капсульное взаимодействие персонажа с полотном:
@@ -173,14 +234,19 @@ func rebuild_cloth() -> void:
 	var total: int = grid_cols * grid_rows
 	_pos.resize(total)
 	_prev.resize(total)
+	_prev_step_pos.resize(total)
+	_render_pos.resize(total)
 	_rest.resize(total)
 	_pinned.resize(total)
 	_constraints.clear()
 	_constraint_stiff.clear()
+	_structural_count = 0
 
 	var dx: float = cloth_size.x / float(maxi(1, grid_cols - 1))
 	var dy: float = cloth_size.y / float(maxi(1, grid_rows - 1))
 	var xf: Transform2D = get_global_transform() if is_inside_tree() else Transform2D(0.0, position)
+	_prev_anchor_origin = xf.origin
+	_has_prev_anchor = true
 
 	for r in grid_rows:
 		for c in grid_cols:
@@ -192,6 +258,8 @@ func rebuild_cloth() -> void:
 			var wp: Vector2 = xf * lp
 			_pos[idx] = wp
 			_prev[idx] = wp
+			_prev_step_pos[idx] = wp
+			_render_pos[idx] = wp
 			var is_pin: bool = false
 			if pin_mode == 0:
 				is_pin = (r == 0)
@@ -202,13 +270,16 @@ func rebuild_cloth() -> void:
 			_pinned[idx] = 1 if is_pin else 0
 
 	# 1. Structural constraints (вертикальные держат длину без провисания, горизонтальные мягко собираются в складки!)
+	var v_stiff: float = structural_v_stiffness if pin_mode != 1 else maxf(0.42, structural_h_stiffness * 1.4)
+	var h_stiff: float = maxf(0.86, structural_v_stiffness * 0.94) if pin_mode == 1 else structural_h_stiffness
 	for r in grid_rows:
 		for c in grid_cols:
 			var idx: int = r * grid_cols + c
 			if r + 1 < grid_rows:
-				_add_constraint(idx, (r + 1) * grid_cols + c, 0.96 if pin_mode != 1 else 0.58)
+				_add_constraint(idx, (r + 1) * grid_cols + c, v_stiff)
 			if c + 1 < grid_cols:
-				_add_constraint(idx, r * grid_cols + (c + 1), 0.90 if pin_mode == 1 else 0.36)
+				_add_constraint(idx, r * grid_cols + (c + 1), h_stiff)
+	_structural_count = _constraints.size()
 
 	# 2. Симметричные мягкие Shear-диагонали (ОБЕ диагонали! Убирают перекос и эффект «жёсткой фанеры»!)
 	for r in range(grid_rows - 1):
@@ -229,35 +300,100 @@ func rebuild_cloth() -> void:
 			if c + 2 < grid_cols:
 				_add_constraint(idx, r * grid_cols + (c + 2), bend_stiffness * 0.72)
 
+	_accum = 0.0
+	_prev_interactors.clear()
+	_interactor_accum_dt.clear()
 	queue_redraw()
 
 
 func _process(delta: float) -> void:
-	if not is_inside_tree():
+	if manual_step_mode or not is_inside_tree():
 		return
-	var dt: float = minf(delta, 0.05)
-	if dt <= 0.0001:
+	step_simulation(delta)
+
+
+## ЧИСТЫЙ FIXED-TIMESTEP АККУМУЛЯТОР (Часть V.28–V.29):
+## - НИКАКОГО смешивания фиксированного и переменного dt (100% независимость физики от 30/60/120/144/200 FPS!);
+## - Интерполяция траектории интеракторов по всем подшагам (равномерная скорость, защита от телепортации);
+## - Интерполяция рендера _render_pos по остатку аккумулятора alpha для плавной отрисовки на 120–200 Гц!
+func step_simulation(delta: float) -> void:
+	var dt: float = maxf(0.0, minf(delta, 0.12))
+	if dt <= 0.000001:
 		return
 	var total: int = grid_cols * grid_rows
 	if _pos.size() != total:
 		rebuild_cloth()
 
+	var xf: Transform2D = get_global_transform() if is_inside_tree() else Transform2D(0.0, position)
+	if _has_prev_anchor and xf.origin.distance_to(_prev_anchor_origin) > _TELEPORT_THRESHOLD_PX:
+		reset_simulation_history()
+		return
+	_prev_anchor_origin = xf.origin
+	_has_prev_anchor = true
+
+	# Накапливаем реальный интервал для каждого интерактора (чтобы при 120/200 FPS скорость не завышалась и не обнулялась!)
+	for np in interactor_paths:
+		_interactor_accum_dt[np] = float(_interactor_accum_dt.get(np, 0.0)) + dt
+
 	_accum += dt
-	var steps: int = 0
-	while _accum >= _FIXED_DT and steps < 4:
-		_accum -= _FIXED_DT
-		steps += 1
-		_step_cloth(_FIXED_DT)
-	if steps == 0:
-		_step_cloth(dt)
-		_accum = 0.0
+	var steps: int = int(floorf(_accum / _FIXED_DT))
+	if steps > max_substeps_per_frame:
+		diag_substep_overflows += 1
+		steps = max_substeps_per_frame
+		_accum = fmod(_accum, _FIXED_DT)
+	else:
+		_accum -= float(steps) * _FIXED_DT
+
+	if steps > 0:
+		# Собираем согласованный буфер движения интеракторов на весь интервал (интерполируем по подшагам 1..steps!)
+		var interactor_batch: Array[Dictionary] = []
+		if is_inside_tree():
+			for np in interactor_paths:
+				var node: Node2D = get_node_or_null(np) as Node2D
+				if node == null:
+					continue
+				var cur_p: Vector2 = node.global_position + interactor_offset
+				var prev_p: Vector2 = _prev_interactors.get(np, cur_p) as Vector2
+				var span_dt: float = maxf(_FIXED_DT * 0.5, float(_interactor_accum_dt.get(np, dt)))
+				var move_dist: float = cur_p.distance_to(prev_p)
+				var bvel: Vector2 = Vector2.ZERO
+				if move_dist > _TELEPORT_THRESHOLD_PX:
+					# Телепортация интерактора: сбрасываем историю без взрыва импульса!
+					prev_p = cur_p
+				else:
+					bvel = (cur_p - prev_p) / span_dt
+				interactor_batch.append({
+					"prev": prev_p,
+					"cur": cur_p,
+					"vel": bvel,
+				})
+				_prev_interactors[np] = cur_p
+				_interactor_accum_dt[np] = 0.0
+
+		for s in steps:
+			for i in total:
+				_prev_step_pos[i] = _pos[i]
+			var frac: float = float(s + 1) / float(steps)
+			_step_cloth(_FIXED_DT, interactor_batch, frac)
+			diag_fixed_steps_total += 1
+
+	# Интерполяция отображаемых вершин по остатку аккумулятора (alpha in [0, 1))
+	var alpha: float = clampf(_accum / _FIXED_DT, 0.0, 1.0)
+	diag_last_alpha = alpha
+	if interpolate_render:
+		for i in total:
+			_render_pos[i] = _prev_step_pos[i].lerp(_pos[i], alpha)
+	else:
+		for i in total:
+			_render_pos[i] = _pos[i]
+
 	queue_redraw()
 
 
-func _step_cloth(dt: float) -> void:
+func _step_cloth(dt: float, interactor_batch: Array[Dictionary] = [], sub_frac: float = 1.0) -> void:
 	_time += dt
 	var total: int = grid_cols * grid_rows
-	var xf: Transform2D = get_global_transform()
+	var xf: Transform2D = get_global_transform() if is_inside_tree() else Transform2D(0.0, position)
 	var dt2: float = dt * dt
 
 	for i in total:
@@ -284,16 +420,13 @@ func _step_cloth(dt: float) -> void:
 
 	_gust_impulse = Vector2.ZERO
 
-	# Автоматическое взаимодействие с прописанными персонажами
-	for np in interactor_paths:
-		var node: Node2D = get_node_or_null(np) as Node2D
-		if node == null:
-			continue
-		var body_p: Vector2 = node.global_position + interactor_offset
-		var prev_p: Vector2 = _prev_interactors.get(np, body_p) as Vector2
-		var bvel: Vector2 = (body_p - prev_p) / maxf(0.001, dt)
-		_prev_interactors[np] = body_p
-		interact_with_point(body_p, bvel, interactor_radius)
+	# Согласованное интерполированное взаимодействие с интеракторами на текущем подшаге!
+	for entry in interactor_batch:
+		var p_prev: Vector2 = entry["prev"] as Vector2
+		var p_cur: Vector2 = entry["cur"] as Vector2
+		var sub_p: Vector2 = p_prev.lerp(p_cur, sub_frac)
+		var bvel: Vector2 = entry["vel"] as Vector2
+		interact_with_point(sub_p, bvel, interactor_radius)
 
 	# Мягкое многоуровневое удовлетворение связей (с индивидуальной stiffness!)
 	var n_c: int = _constraints.size()
@@ -325,6 +458,17 @@ func _step_cloth(dt: float) -> void:
 			if _pinned[i] == 1:
 				_pos[i] = xf * _rest[i]
 
+	# Честный замер максимального растяжения структурных связей (для диагностики стабильности!)
+	var max_ratio: float = 1.0
+	for ci in _structural_count:
+		var cspec2: Vector3 = _constraints[ci]
+		var rest_l2: float = cspec2.z
+		if rest_l2 > 0.01:
+			var d2: float = _pos[int(cspec2.x)].distance_to(_pos[int(cspec2.y)])
+			max_ratio = maxf(max_ratio, d2 / rest_l2)
+	diag_max_stretch_ratio = max_ratio
+	diag_peak_stretch_ratio = maxf(diag_peak_stretch_ratio, max_ratio)
+
 
 ## Вычисляет плавный цвет освещения в каждой вершине полотна (устраняет эффект «шахматных квадратов»!).
 func _compute_vertex_colors(pts: PackedVector2Array) -> PackedColorArray:
@@ -349,9 +493,9 @@ func _compute_vertex_colors(pts: PackedVector2Array) -> PackedColorArray:
 			var span_n: float = maxf(1.0, float(mini(grid_cols - 1, c + 1) - maxi(0, c - 1))) * rest_dx
 			var compress: float = clampf((p_r.x - p_l.x) / span_n, 0.35, 1.45)
 
-			# Мягкие вертикальные складки драпировки (непрерывные от верха до низа!)
+			# Мягкие вертикальные складки драпировки (непрерывные от верха до низа с настраиваемой глубиной fold_depth!)
 			var cu: float = float(c) / float(maxi(1, grid_cols - 1))
-			var pleat: float = sin(cu * PI * 3.0 + slope_x * 0.65) * 0.28 if pin_mode != 1 else sin(_time * wind_freq - cu * 4.2) * 0.25
+			var pleat: float = sin(cu * PI * 3.0 + slope_x * 0.65) * fold_depth if pin_mode != 1 else sin(_time * wind_freq - cu * 4.2) * (fold_depth * 0.9)
 			var lit: float = clampf(slope_x * 0.32 + (compress - 1.0) * 0.55 + pleat - (1.0 - ru) * 0.14, -1.0, 1.0)
 
 			var vcol: Color
@@ -370,15 +514,16 @@ func _compute_vertex_colors(pts: PackedVector2Array) -> PackedColorArray:
 
 
 func _draw() -> void:
-	if _pos.size() != grid_cols * grid_rows:
+	var src_pts: PackedVector2Array = get_render_points_world()
+	if src_pts.size() != grid_cols * grid_rows:
 		return
 
 	# Сохраняем гладкие локальные координаты для полотна (устраняет 1px «ступеньки квадратов» внутри сетки!),
 	# а финальную пикселизацию обеспечивает 480x270 PFPixelViewport!
 	var smooth_pts := PackedVector2Array()
-	smooth_pts.resize(_pos.size())
-	for i in _pos.size():
-		smooth_pts[i] = to_local(_pos[i])
+	smooth_pts.resize(src_pts.size())
+	for i in src_pts.size():
+		smooth_pts[i] = to_local(src_pts[i])
 
 	var vcols: PackedColorArray = _compute_vertex_colors(smooth_pts)
 

@@ -380,7 +380,7 @@ func step_pipeline(dt: float) -> void:
 	_last_pipeline_order.clear()
 	_last_confirmed_steps.clear()
 
-	# ЭТАП 1: Состояние персонажа, дельта движущейся платформы и фактическая пройденная дистанция
+	# ЭТАП 1: Состояние персонажа, АКТУАЛЬНАЯ дельта движущейся платформы (ДО расчёта фазы!) и относительное перемещение
 	_last_pipeline_order.append(PIPELINE_STAGES[0])
 	var world_x: float = global_position.x if is_inside_tree() else position.x
 	if not _has_prev_world_x:
@@ -392,7 +392,7 @@ func step_pipeline(dt: float) -> void:
 		notify_teleport()
 		delta_x = 0.0
 
-	var plat_delta: Vector2 = foot_stepper.get_active_platform_delta() if foot_stepper != null else Vector2.ZERO
+	var plat_delta: Vector2 = foot_stepper.sample_active_platform_motion(input_on_floor) if foot_stepper != null else Vector2.ZERO
 	var rel_dx: float = delta_x - plat_delta.x
 	_last_rel_dx = rel_dx
 
@@ -474,10 +474,22 @@ func step_pipeline(dt: float) -> void:
 		neutral.contact_near = 1.0
 		neutral.contact_far = 1.0
 		_pose_buffer.copy_from(neutral)
+	elif not input_on_floor and not is_full_sprite and eff_proc and current_loco_state in ["jump_takeoff", "jump_rise", "jump_apex", "fall"]:
+		# Адаптация воздушной позы к фактической горизонтальной и вертикальной траектории (Часть III.18)
+		var fwd_vx: float = -input_velocity.x if input_facing_left else input_velocity.x
+		var air_lean_mod: float = clampf(fwd_vx * 0.045, -3.5, 6.0)
+		var fall_reach_mod: float = clampf(input_velocity.y * 0.035, -5.0, 9.0)
+		_pose_buffer.lean_deg += air_lean_mod
+		_pose_buffer.leg_near.y = clampf(_pose_buffer.leg_near.y - fall_reach_mod, 8.0, 120.0)
+		_pose_buffer.cloth_lift = clampf(_pose_buffer.cloth_lift + clampf(input_velocity.y * 0.015, -2.5, 4.0), -4.0, 9.0)
 
 	var active_base_clip: PFPixelPoseClip = animator.get_active_pose_clip("base") if animator != null else null
 	var clip_allow_ik_n: bool = active_base_clip.allowed_ik_near if active_base_clip != null else true
 	var clip_allow_ik_f: bool = active_base_clip.allowed_ik_far if active_base_clip != null else true
+	var is_static_stance: bool = (
+		(active_base_clip != null and active_base_clip.is_static_stance_clip())
+		or current_loco_state in ["idle", "crouch", "stop", "soft_landing", "heavy_landing", "dash_recovery", "interaction", "attack_anticipation", "attack_recovery"]
+	)
 
 	# ЭТАП 8: Внешняя процедурная инерция корпуса и взгляд головы (только если eff_proc!)
 	_last_pipeline_order.append(PIPELINE_STAGES[7])
@@ -515,7 +527,8 @@ func step_pipeline(dt: float) -> void:
 					input_on_floor and not input_dashing,
 					eff_ik_w,
 					clip_allow_ik_n,
-					clip_allow_ik_f
+					clip_allow_ik_f,
+					is_static_stance
 				)
 			else:
 				if input_on_floor and not input_dashing:
@@ -536,10 +549,10 @@ func step_pipeline(dt: float) -> void:
 		var local_vel := Vector2(-input_velocity.x if input_facing_left else input_velocity.x, input_velocity.y)
 		skeleton.solve_pelvis_and_ik_pass(dt, local_vel, eff_ik, eff_sec)
 
-		# ЭТАП 11b: Пост-IK верификация реальных контактов (НЕ до IK!) и расчёт честных ошибок стоп!
+		# ЭТАП 11b: Отложенная пост-IK верификация реальных контактов (НЕ до IK!) и расчёт честных ошибок стоп!
 		_last_pipeline_order.append(PIPELINE_STAGES[11])
 		if eff_ik and foot_stepper != null:
-			_last_confirmed_steps = foot_stepper.confirm_post_ik_contacts(skeleton)
+			_last_confirmed_steps = foot_stepper.confirm_post_ik_contacts(skeleton, dt)
 			for cstep in _last_confirmed_steps:
 				step_confirmed.emit(int(cstep["foot"]), cstep["world_pos"] as Vector2, false)
 

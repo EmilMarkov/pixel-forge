@@ -24,17 +24,18 @@ func _init() -> void:
 
 func _draw() -> void:
 	super._draw()
-	if _pos.size() != grid_cols * grid_rows:
+	var src_pts: PackedVector2Array = get_render_points_world()
+	if src_pts.size() != grid_cols * grid_rows:
 		return
 	# Мягкие вертикальные линии драпировки внутри бархатного полотна (следует за изгибом ткани!)
 	for c in range(1, grid_cols - 1):
 		var fold_col: Color = shade_color if (c % 2 == 1) else highlight_color
 		fold_col.a = 0.34 if (c % 2 == 1) else 0.24
 		for r in range(grid_rows - 1):
-			var a: Vector2 = to_local(_pos[r * grid_cols + c])
-			var b: Vector2 = to_local(_pos[(r + 1) * grid_cols + c])
+			var a: Vector2 = to_local(src_pts[r * grid_cols + c])
+			var b: Vector2 = to_local(src_pts[(r + 1) * grid_cols + c])
 			draw_line(a, b, fold_col, 1.0)
 	# Кольца подвеса на карнизе поверх верхнего края ткани
 	for c in grid_cols:
-		var top_p: Vector2 = PFGrid.snap_vec2(to_local(_pos[c]))
+		var top_p: Vector2 = PFGrid.snap_vec2(to_local(src_pts[c]))
 		PFDrawUtil.draw_pixel_circle(self, top_p + Vector2(0.0, -1.0), 1, accent_color, outline_color)

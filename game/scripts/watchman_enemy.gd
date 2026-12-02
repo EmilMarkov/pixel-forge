@@ -13,6 +13,7 @@ signal swing_sound_requested()
 enum State { PATROL, WINDUP, SWING, RECOVER, STAGGER, DEFEATED }
 
 const WATCHMAN_MANIFEST_PATH := "res://game/assets/orig/anim/enemies/watchman.json"
+const HYBRID_ASSETS = preload("res://game/scripts/hybrid_rig_assets.gd")
 const WATCHMAN_ART_MAP := {
 	"idle": "idle",
 	"start_walk": "walk:0..2",
@@ -98,6 +99,7 @@ func _build_rig() -> void:
 	skin.relight_rim_amt = 0.30
 	add_child(skin)
 	skin.skeleton_path = skin.get_path_to(skeleton)
+	HYBRID_ASSETS.apply_watchman_hybrid_parts(skin)
 
 	animator = PFLayeredAnimator2D.new()
 	animator.name = "WatchmanAnimator"

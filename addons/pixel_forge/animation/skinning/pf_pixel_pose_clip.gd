@@ -123,13 +123,16 @@ func add_keyframe(
 	keyframes.sort_custom(_sort_by_time)
 
 
-func add_event(time_01: float, event_name: String, category: String = "gameplay") -> void:
+func add_event(time_01: float, event_name: String, category: String = "") -> void:
 	if event_name == "":
 		return
+	var explicit: bool = (category != "")
+	var eff_cat: String = category if explicit else infer_event_category(event_name)
 	events.append({
 		"time": clampf(time_01, 0.0, 1.0),
 		"name": event_name,
-		"category": category,
+		"category": eff_cat,
+		"explicit_category": explicit,
 	})
 	events.sort_custom(_sort_by_time)
 
@@ -191,6 +194,33 @@ func get_max_contact_window_ratio() -> float:
 			var span: float = (w.y - w.x) if w.x <= w.y else (1.0 - w.x + w.y)
 			best = maxf(best, span)
 	return best
+
+
+func is_full_stance_foot(is_near: bool) -> bool:
+	var wins: Array[Vector2] = contact_windows_near if is_near else contact_windows_far
+	for w in wins:
+		if w.x <= 0.001 and w.y >= 0.999:
+			return true
+	return false
+
+
+func is_static_stance_clip() -> bool:
+	return is_full_stance_foot(true) or is_full_stance_foot(false)
+
+
+static func infer_event_category(event_name: String) -> String:
+	var ev: String = event_name.to_lower()
+	if ev in ["strike_hit", "attack_hit", "hit_on", "hit", "interact_trigger", "dash_burst", "damage", "parry_window"]:
+		return "gameplay"
+	if ev in ["footstep", "step", "land_contact", "heavy_land", "foot_plant", "foot_release"]:
+		return "contact"
+	if ev in ["skid_dust", "dust", "spark", "flash"] or ev.begins_with("vfx_"):
+		return "vfx"
+	if ev.begins_with("sfx_") or ev.begins_with("audio_") or ev.begins_with("sound_"):
+		return "audio"
+	if ev.begins_with("state_") or ev.begins_with("transition_"):
+		return "state"
+	return "artistic"
 
 
 ## ГЕОМЕТРИЧЕСКИЙ АНАЛИЗАТОР ШАГА (Часть II.7):
@@ -313,11 +343,17 @@ func sample_into(time_01: float, out: PFPixelPose, apply_fps_quantize: bool = tr
 		curve = ease_curve
 
 	if curve == "cubic_hermite" and k_count >= 3:
-		# Циклический или краевой Catmull-Rom / Cardinal Hermite — гладкая скорость без «пульсации» на ключах!
-		var p_prev: PFPixelPose = _neighbor_pose(idx0, -1)
-		var p_next: PFPixelPose = _neighbor_pose(idx1, 1)
+		# Точный время-масштабированный C¹ Cardinal/Catmull-Rom Hermite:
+		# гарантирует совпадение левой и правой производной dp/dt в КАЖДОМ ключе (включая неравномерные интервалы и стык 0.0 <-> 1.0)!
+		var prev_info: Dictionary = _neighbor_info(idx0, -1)
+		var next_info: Dictionary = _neighbor_info(idx1, 1)
+		var dt_seg: float = maxf(0.0001, t1 - t0)
+		var dt_span0: float = maxf(0.0001, float(prev_info["dt"]) + dt_seg)
+		var dt_span1: float = maxf(0.0001, dt_seg + float(next_info["dt"]))
 		var tens: float = float(k0.get("tension", 0.0))
-		_eval_pose_hermite_into(p_prev, p0, p1, p_next, local_u, tens, out)
+		var scale0: float = (1.0 - tens) * (dt_seg / dt_span0)
+		var scale1: float = (1.0 - tens) * (dt_seg / dt_span1)
+		_eval_pose_hermite_into(prev_info["pose"] as PFPixelPose, p0, p1, next_info["pose"] as PFPixelPose, local_u, scale0, scale1, out)
 	else:
 		var shaped: float = _eval_curve_key(local_u, curve, k0)
 		PFPixelPose.blend_into(p0, p1, shaped, out, PFPixelPose.MASK_ALL)
@@ -333,7 +369,13 @@ func sample_into(time_01: float, out: PFPixelPose, apply_fps_quantize: bool = tr
 				continue
 			var pcurve_nm: String = String(pcurves[part_key])
 			if pcurve_nm == "cubic_hermite" and k_count >= 3:
-				_eval_pose_hermite_into(_neighbor_pose(idx0, -1), p0, p1, _neighbor_pose(idx1, 1), local_u, 0.0, _scratch_part)
+				var pi2: Dictionary = _neighbor_info(idx0, -1)
+				var ni2: Dictionary = _neighbor_info(idx1, 1)
+				var dt_s2: float = maxf(0.0001, t1 - t0)
+				_eval_pose_hermite_into(
+					pi2["pose"] as PFPixelPose, p0, p1, ni2["pose"] as PFPixelPose,
+					local_u, dt_s2 / maxf(0.0001, float(pi2["dt"]) + dt_s2), dt_s2 / maxf(0.0001, dt_s2 + float(ni2["dt"])), _scratch_part
+				)
 			else:
 				var p_u: float = _eval_curve_key(local_u, pcurve_nm, k0)
 				PFPixelPose.blend_into(p0, p1, p_u, _scratch_part, p_mask)
@@ -343,60 +385,79 @@ func sample_into(time_01: float, out: PFPixelPose, apply_fps_quantize: bool = tr
 	return out
 
 
-func _neighbor_pose(idx: int, step: int) -> PFPixelPose:
+func _neighbor_info(idx: int, step: int) -> Dictionary:
 	var n: int = keyframes.size()
-	var ni: int = idx + step
+	var t_cur: float = float(keyframes[idx]["time"])
 	if loop and n >= 3:
-		# Последний ключ (t=1.0) обычно дублирует первый (t=0.0): перепрыгиваем дубликат для чистых касательных!
 		var has_dup_end: bool = absf(float(keyframes[n - 1]["time"]) - 1.0) < 0.005 and absf(float(keyframes[0]["time"])) < 0.005
 		var span: int = (n - 1) if has_dup_end else n
-		ni = posmod(idx + step, span)
-	else:
-		ni = clampi(ni, 0, n - 1)
-	return keyframes[ni]["pose"] as PFPixelPose
+		var base_idx: int = idx % span
+		var ni: int = posmod(base_idx + step, span)
+		var t_nb: float = float(keyframes[ni]["time"])
+		var dt_nb: float
+		if step < 0:
+			dt_nb = (t_cur - t_nb) if t_cur >= t_nb else (t_cur + (1.0 - t_nb))
+			if absf(t_cur - 1.0) < 0.005 and base_idx == 0:
+				dt_nb = 1.0 - t_nb
+		else:
+			dt_nb = (t_nb - t_cur) if t_nb >= t_cur else ((1.0 - t_cur) + t_nb)
+			if absf(t_cur - 1.0) < 0.005 and base_idx == 0:
+				dt_nb = t_nb
+		return {"pose": keyframes[ni]["pose"] as PFPixelPose, "dt": maxf(0.0001, dt_nb)}
+	var ci: int = clampi(idx + step, 0, n - 1)
+	var t_c: float = float(keyframes[ci]["time"])
+	var dt_c: float = absf(t_c - t_cur)
+	if dt_c < 0.0001:
+		# На границах незацикленного клипа используем шаг соседнего сегмента
+		var alt: int = clampi(idx - step, 0, n - 1)
+		dt_c = maxf(0.0001, absf(float(keyframes[alt]["time"]) - t_cur))
+	return {"pose": keyframes[ci]["pose"] as PFPixelPose, "dt": dt_c}
 
 
-static func _hermite_f(pm1: float, p0: float, p1: float, p2: float, u: float, tension: float = 0.0) -> float:
-	var s: float = (1.0 - tension) * 0.5
-	var m0: float = (p1 - pm1) * s
-	var m1: float = (p2 - p0) * s
+func _neighbor_pose(idx: int, step: int) -> PFPixelPose:
+	return _neighbor_info(idx, step)["pose"] as PFPixelPose
+
+
+static func _hermite_f(pm1: float, p0: float, p1: float, p2: float, u: float, s0: float = 0.5, s1: float = 0.5) -> float:
+	var m0: float = (p1 - pm1) * s0
+	var m1: float = (p2 - p0) * s1
 	var u2: float = u * u
 	var u3: float = u2 * u
 	return (2.0 * u3 - 3.0 * u2 + 1.0) * p0 + (u3 - 2.0 * u2 + u) * m0 + (-2.0 * u3 + 3.0 * u2) * p1 + (u3 - u2) * m1
 
 
-static func _hermite_v2(pm1: Vector2, p0: Vector2, p1: Vector2, p2: Vector2, u: float, tension: float = 0.0) -> Vector2:
+static func _hermite_v2(pm1: Vector2, p0: Vector2, p1: Vector2, p2: Vector2, u: float, s0: float = 0.5, s1: float = 0.5) -> Vector2:
 	return Vector2(
-		_hermite_f(pm1.x, p0.x, p1.x, p2.x, u, tension),
-		_hermite_f(pm1.y, p0.y, p1.y, p2.y, u, tension)
+		_hermite_f(pm1.x, p0.x, p1.x, p2.x, u, s0, s1),
+		_hermite_f(pm1.y, p0.y, p1.y, p2.y, u, s0, s1)
 	)
 
 
-static func _eval_pose_hermite_into(pm1: PFPixelPose, p0: PFPixelPose, p1: PFPixelPose, p2: PFPixelPose, u: float, tension: float, out: PFPixelPose) -> void:
+static func _eval_pose_hermite_into(pm1: PFPixelPose, p0: PFPixelPose, p1: PFPixelPose, p2: PFPixelPose, u: float, s0: float, s1: float, out: PFPixelPose) -> void:
 	out.copy_from(p0)
-	if u <= 0.0001:
+	if u <= 0.0000001:
 		return
-	if u >= 0.9999:
+	if u >= 0.9999999:
 		out.copy_from(p1)
 		return
-	out.root_offset = _hermite_v2(pm1.root_offset, p0.root_offset, p1.root_offset, p2.root_offset, u, tension)
-	out.pelvis_shift = _hermite_v2(pm1.pelvis_shift, p0.pelvis_shift, p1.pelvis_shift, p2.pelvis_shift, u, tension)
-	out.bob = _hermite_f(pm1.bob, p0.bob, p1.bob, p2.bob, u, tension)
-	out.lean_deg = _hermite_f(pm1.lean_deg, p0.lean_deg, p1.lean_deg, p2.lean_deg, u, tension)
-	out.crouch = _hermite_f(pm1.crouch, p0.crouch, p1.crouch, p2.crouch, u, tension)
-	out.shoulder_shrug = _hermite_f(pm1.shoulder_shrug, p0.shoulder_shrug, p1.shoulder_shrug, p2.shoulder_shrug, u, tension)
-	out.head_deg = _hermite_f(pm1.head_deg, p0.head_deg, p1.head_deg, p2.head_deg, u, tension)
-	out.arm_near = _hermite_v2(pm1.arm_near, p0.arm_near, p1.arm_near, p2.arm_near, u, tension)
-	out.arm_far = _hermite_v2(pm1.arm_far, p0.arm_far, p1.arm_far, p2.arm_far, u, tension)
+	out.root_offset = _hermite_v2(pm1.root_offset, p0.root_offset, p1.root_offset, p2.root_offset, u, s0, s1)
+	out.pelvis_shift = _hermite_v2(pm1.pelvis_shift, p0.pelvis_shift, p1.pelvis_shift, p2.pelvis_shift, u, s0, s1)
+	out.bob = _hermite_f(pm1.bob, p0.bob, p1.bob, p2.bob, u, s0, s1)
+	out.lean_deg = _hermite_f(pm1.lean_deg, p0.lean_deg, p1.lean_deg, p2.lean_deg, u, s0, s1)
+	out.crouch = _hermite_f(pm1.crouch, p0.crouch, p1.crouch, p2.crouch, u, s0, s1)
+	out.shoulder_shrug = _hermite_f(pm1.shoulder_shrug, p0.shoulder_shrug, p1.shoulder_shrug, p2.shoulder_shrug, u, s0, s1)
+	out.head_deg = _hermite_f(pm1.head_deg, p0.head_deg, p1.head_deg, p2.head_deg, u, s0, s1)
+	out.arm_near = _hermite_v2(pm1.arm_near, p0.arm_near, p1.arm_near, p2.arm_near, u, s0, s1)
+	out.arm_far = _hermite_v2(pm1.arm_far, p0.arm_far, p1.arm_far, p2.arm_far, u, s0, s1)
 	out.leg_near = Vector3(
-		_hermite_f(pm1.leg_near.x, p0.leg_near.x, p1.leg_near.x, p2.leg_near.x, u, tension),
-		clampf(_hermite_f(pm1.leg_near.y, p0.leg_near.y, p1.leg_near.y, p2.leg_near.y, u, tension), 0.0, 155.0),
-		_hermite_f(pm1.leg_near.z, p0.leg_near.z, p1.leg_near.z, p2.leg_near.z, u, tension)
+		_hermite_f(pm1.leg_near.x, p0.leg_near.x, p1.leg_near.x, p2.leg_near.x, u, s0, s1),
+		clampf(_hermite_f(pm1.leg_near.y, p0.leg_near.y, p1.leg_near.y, p2.leg_near.y, u, s0, s1), 0.0, 155.0),
+		_hermite_f(pm1.leg_near.z, p0.leg_near.z, p1.leg_near.z, p2.leg_near.z, u, s0, s1)
 	)
 	out.leg_far = Vector3(
-		_hermite_f(pm1.leg_far.x, p0.leg_far.x, p1.leg_far.x, p2.leg_far.x, u, tension),
-		clampf(_hermite_f(pm1.leg_far.y, p0.leg_far.y, p1.leg_far.y, p2.leg_far.y, u, tension), 0.0, 155.0),
-		_hermite_f(pm1.leg_far.z, p0.leg_far.z, p1.leg_far.z, p2.leg_far.z, u, tension)
+		_hermite_f(pm1.leg_far.x, p0.leg_far.x, p1.leg_far.x, p2.leg_far.x, u, s0, s1),
+		clampf(_hermite_f(pm1.leg_far.y, p0.leg_far.y, p1.leg_far.y, p2.leg_far.y, u, s0, s1), 0.0, 155.0),
+		_hermite_f(pm1.leg_far.z, p0.leg_far.z, p1.leg_far.z, p2.leg_far.z, u, s0, s1)
 	)
 	out.foot_ik_weight_near = clampf(lerpf(p0.foot_ik_weight_near, p1.foot_ik_weight_near, u), 0.0, 1.0)
 	out.foot_ik_weight_far = clampf(lerpf(p0.foot_ik_weight_far, p1.foot_ik_weight_far, u), 0.0, 1.0)
@@ -404,15 +465,15 @@ static func _eval_pose_hermite_into(pm1: PFPixelPose, p0: PFPixelPose, p1: PFPix
 	out.contact_far = clampf(lerpf(p0.contact_far, p1.contact_far, u), 0.0, 1.0)
 	out.foot_pivot_near = clampf(lerpf(p0.foot_pivot_near, p1.foot_pivot_near, u), -1.0, 1.0)
 	out.foot_pivot_far = clampf(lerpf(p0.foot_pivot_far, p1.foot_pivot_far, u), -1.0, 1.0)
-	out.item_angle_deg = _hermite_f(pm1.item_angle_deg, p0.item_angle_deg, p1.item_angle_deg, p2.item_angle_deg, u, tension)
+	out.item_angle_deg = _hermite_f(pm1.item_angle_deg, p0.item_angle_deg, p1.item_angle_deg, p2.item_angle_deg, u, s0, s1)
 	out.item_grip = lerpf(p0.item_grip, p1.item_grip, u)
 	out.smear_alpha = clampf(lerpf(p0.smear_alpha, p1.smear_alpha, u), 0.0, 1.0)
 	out.smear_arc_deg = lerpf(p0.smear_arc_deg, p1.smear_arc_deg, u)
-	out.cloth_flare = _hermite_f(pm1.cloth_flare, p0.cloth_flare, p1.cloth_flare, p2.cloth_flare, u, tension)
-	out.cloth_sway = _hermite_f(pm1.cloth_sway, p0.cloth_sway, p1.cloth_sway, p2.cloth_sway, u, tension)
-	out.cloth_lift = _hermite_f(pm1.cloth_lift, p0.cloth_lift, p1.cloth_lift, p2.cloth_lift, u, tension)
+	out.cloth_flare = _hermite_f(pm1.cloth_flare, p0.cloth_flare, p1.cloth_flare, p2.cloth_flare, u, s0, s1)
+	out.cloth_sway = _hermite_f(pm1.cloth_sway, p0.cloth_sway, p1.cloth_sway, p2.cloth_sway, u, s0, s1)
+	out.cloth_lift = _hermite_f(pm1.cloth_lift, p0.cloth_lift, p1.cloth_lift, p2.cloth_lift, u, s0, s1)
 	out.secondary_weight = clampf(lerpf(p0.secondary_weight, p1.secondary_weight, u), 0.0, 1.0)
-	out.hair_lag = _hermite_v2(pm1.hair_lag, p0.hair_lag, p1.hair_lag, p2.hair_lag, u, tension)
+	out.hair_lag = _hermite_v2(pm1.hair_lag, p0.hair_lag, p1.hair_lag, p2.hair_lag, u, s0, s1)
 	out.accent_glow = maxf(0.0, lerpf(p0.accent_glow, p1.accent_glow, u))
 	out.blink = p1.blink if u >= 0.5 else p0.blink
 	if u >= 0.5:
@@ -489,17 +550,32 @@ static func _part_name_to_mask(nm: String) -> int:
 	return 0
 
 
-func collect_events(prev_t01: float, curr_t01: float, wrapped: bool) -> Array[String]:
-	var fired: Array[String] = []
+func collect_event_entries(prev_t01: float, curr_t01: float, wrapped: bool) -> Array[Dictionary]:
+	var fired: Array[Dictionary] = []
 	for ev in events:
 		var et: float = float(ev.get("time", 0.0))
 		var nm: String = String(ev.get("name", ""))
 		if nm == "":
 			continue
-		if not wrapped:
-			if et > prev_t01 and et <= curr_t01:
-				fired.append(nm)
-		else:
-			if et > prev_t01 or et <= curr_t01:
-				fired.append(nm)
+		var hit: bool = (et > prev_t01 and et <= curr_t01) if not wrapped else (et > prev_t01 or et <= curr_t01)
+		if hit:
+			var cat: String = String(ev.get("category", ""))
+			if cat == "" or cat == "gameplay":
+				var inferred: String = infer_event_category(nm)
+				if cat == "":
+					cat = inferred
+				elif not bool(ev.get("explicit_category", false)) and inferred != "artistic":
+					cat = inferred
+			fired.append({
+				"name": nm,
+				"category": cat,
+				"time": et,
+			})
+	return fired
+
+
+func collect_events(prev_t01: float, curr_t01: float, wrapped: bool) -> Array[String]:
+	var fired: Array[String] = []
+	for entry in collect_event_entries(prev_t01, curr_t01, wrapped):
+		fired.append(String(entry["name"]))
 	return fired

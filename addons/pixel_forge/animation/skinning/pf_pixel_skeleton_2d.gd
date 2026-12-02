@@ -99,6 +99,8 @@ var _coat_pts: PackedVector2Array = PackedVector2Array()
 var _hair_lag_smooth: Vector2 = Vector2.ZERO
 var _pelvis_adapt_smooth: float = 0.0
 var _prev_world_pos: Vector2 = Vector2.ZERO
+var _prev_local_vel: Vector2 = Vector2.ZERO
+var _coat_accel_impulse: Vector2 = Vector2.ZERO
 var _has_prev_world: bool = false
 var _time: float = 0.0
 
@@ -211,6 +213,8 @@ func reset_secondary_motion() -> void:
 	_init_coat_chain()
 	_hair_lag_smooth = Vector2.ZERO
 	_pelvis_adapt_smooth = 0.0
+	_prev_local_vel = Vector2.ZERO
+	_coat_accel_impulse = Vector2.ZERO
 	if is_inside_tree():
 		_prev_world_pos = global_position
 		_has_prev_world = true
@@ -285,9 +289,26 @@ static func _rot_vec(v: Vector2, deg: float) -> Vector2:
 	return Vector2(v.x * c - v.y * s, v.x * s + v.y * c)
 
 
-## НАСТОЯЩИЙ ГЕОМЕТРИЧЕСКИЙ HEEL/SOLE/TOE PIVOT (Часть II.10):
+## Единая непрерывная модель переката Heel -> Flat -> Toe (Часть I.5):
+## Возвращает Vector2(geom_pivot_in_minus1_plus1, roll_angle_deg):
+## - piv < -0.10 (касание пяткой -> перенос нагрузки): активная опора = ПЯТКА (-1.0), носок плавно опускается (-15° -> 0°);
+## - -0.10 <= piv <= +0.10 (полная опора): угол переката = 0°, опора непрерывно переносится от пятки (-1) к носку (+1)
+##   одновременно с продвижением мировой точки вдоль подошвы (0.000 px скачка лодыжки!);
+## - piv > +0.10 (перекат на носок -> отталкивание): активная опора = НОСОК (+1.0), пятка поднимается (0° -> +16°).
+static func compute_heel_toe_roll(pivot_val: float) -> Vector2:
+	var pv: float = clampf(pivot_val, -1.0, 1.0)
+	if pv < -0.10:
+		var a: float = clampf((-pv - 0.10) / 0.90, 0.0, 1.0)
+		return Vector2(-1.0, -15.0 * a)
+	if pv > 0.10:
+		var b: float = clampf((pv - 0.10) / 0.90, 0.0, 1.0)
+		return Vector2(1.0, 16.0 * b)
+	return Vector2(pv / 0.10, 0.0)
+
+
+## НАСТОЯЩИЙ ГЕОМЕТРИЧЕСКИЙ HEEL/SOLE/TOE PIVOT (Часть II.10 & I.5):
 ## По заданной точке контакта на поверхности `ground_canvas`, финальному углу стопы `foot_deg`
-## и активной фазе переката `pivot_val` (-1=пятка, 0=подошва, +1=носок) вычисляет точное положение лодыжки!
+## и активной геометрической точке подошвы `geom_pivot` (-1=пятка, 0=подошва, +1=носок) вычисляет точное положение лодыжки!
 static func compute_ankle_for_ground_pivot(ground_canvas: Vector2, foot_deg: float, pivot_val: float, prof: PFRigProfile) -> Vector2:
 	var u: float = clampf((pivot_val + 1.0) * 0.5, 0.0, 1.0)
 	var local_pivot := Vector2(
@@ -425,8 +446,8 @@ func _fill_fk_dict(p: PFPixelPose, pelvis_adapt_y: float, out_d: Dictionary) -> 
 	var knee_f: Vector2 = hip_f + adir(p.leg_far.x) * profile.thigh_len
 	var ankle_f: Vector2 = knee_f + adir(p.leg_far.x - p.leg_far.y) * profile.shin_len
 
-	var fp_n: Dictionary = compute_foot_points(ankle_n, p.leg_near.z, p.foot_pivot_near, profile)
-	var fp_f: Dictionary = compute_foot_points(ankle_f, p.leg_far.z, p.foot_pivot_far, profile)
+	var fp_n: Dictionary = compute_foot_points(ankle_n, p.leg_near.z, compute_heel_toe_roll(p.foot_pivot_near).x, profile)
+	var fp_f: Dictionary = compute_foot_points(ankle_f, p.leg_far.z, compute_heel_toe_roll(p.foot_pivot_far).x, profile)
 
 	var item_anchor: Vector2 = hand_n if p.item_hand == 0 else (hand_f if p.item_hand == 1 else chest + Vector2(-2.0, 2.0))
 	var item_dir: Vector2 = adir(p.item_angle_deg)
@@ -528,13 +549,17 @@ func solve_pelvis_and_ik_pass(
 	var fk_ankle_n: Vector2 = fk_joints["ankle_n"] as Vector2
 	var fk_ankle_f: Vector2 = fk_joints["ankle_f"] as Vector2
 
-	# Вычисляем угол стопы и геометрическую цель лодыжки по настоящему Heel/Sole/Toe Pivot!
-	var piv_n: float = p.foot_pivot_near if near_pivot_override < -50.0 else near_pivot_override
-	var piv_f: float = p.foot_pivot_far if far_pivot_override < -50.0 else far_pivot_override
+	# Вычисляем угол стопы и геометрическую цель лодыжки по непрерывному Heel/Sole/Toe Pivot (Часть I.5)!
+	var raw_piv_n: float = p.foot_pivot_near if near_pivot_override < -50.0 else near_pivot_override
+	var raw_piv_f: float = p.foot_pivot_far if far_pivot_override < -50.0 else far_pivot_override
+	var roll_n: Vector2 = compute_heel_toe_roll(raw_piv_n)
+	var roll_f: Vector2 = compute_heel_toe_roll(raw_piv_f)
+	var piv_n: float = roll_n.x
+	var piv_f: float = roll_f.x
 	var slope_signed_n: float = -near_slope_deg if facing_left else near_slope_deg
 	var slope_signed_f: float = -far_slope_deg if facing_left else far_slope_deg
-	var target_foot_deg_n: float = clampf(slope_signed_n + piv_n * 15.0, -36.0, 36.0)
-	var target_foot_deg_f: float = clampf(slope_signed_f + piv_f * 15.0, -36.0, 36.0)
+	var target_foot_deg_n: float = clampf(slope_signed_n + roll_n.y, -36.0, 36.0)
+	var target_foot_deg_f: float = clampf(slope_signed_f + roll_f.y, -36.0, 36.0)
 
 	var ground_n: Vector2 = fk_joints["active_pivot_n"] as Vector2
 	var ground_f: Vector2 = fk_joints["active_pivot_f"] as Vector2
@@ -702,25 +727,39 @@ func solve(dt: float = 0.016, local_vel: Vector2 = Vector2.ZERO) -> void:
 	solve_pelvis_and_ik_pass(dt, local_vel, true, true)
 
 
+## Вторичная динамика полы плаща (Часть V.32):
+## Реагирует на скорость, ускорение/торможение (dv/dt), прыжок/падение/приземление и ветер,
+## смешивая авторскую форму позы (p.cloth_flare/lift) с физической инерцией по p.secondary_weight
+## и не перекрывая силуэт оружия спереди при атаках!
 func _step_coat_chain(root_p: Vector2, dt: float, p: PFPixelPose, local_vel: Vector2, sec_w: float) -> void:
 	var seg_len: float = maxf(2.5, profile.coat_tail_length / 3.0)
-	var vel_flare: float = clampf(local_vel.x * 0.055, -4.5, 11.0) * sec_w
-	var vel_lift: float = clampf(local_vel.y * 0.022, -3.0, 6.5) * sec_w
-	var flare: float = p.cloth_flare + vel_flare
-	var lift: float = p.cloth_lift + vel_lift
+	var dv: Vector2 = (local_vel - _prev_local_vel) / maxf(0.008, dt)
+	_prev_local_vel = local_vel
+	# Инерционный отклик на ускорение, торможение и приземление (ограничен, без перехлёста через силуэт оружия!)
+	var accel_push := Vector2(clampf(dv.x * 0.0045, -3.5, 4.5), clampf(-dv.y * 0.004, -2.2, 3.2))
+	_coat_accel_impulse = PFGrid.damp_vec2(_coat_accel_impulse, accel_push * sec_w, 9.0, dt)
+
+	var vel_flare: float = clampf(local_vel.x * 0.058, -4.0, 11.5) * sec_w + _coat_accel_impulse.x
+	var vel_lift: float = clampf(local_vel.y * 0.024, -3.2, 7.0) * sec_w + _coat_accel_impulse.y
+	# Смешиваем авторскую форму (flare/lift позы) с физической реакцией; не допускаем выноса плаща вперёд на оружие!
+	var flare: float = clampf(p.cloth_flare + vel_flare, -1.8, 15.0)
+	var lift: float = clampf(p.cloth_lift + vel_lift, -4.0, 9.5)
 	_coat_pts[0] = root_p
 
 	for i in range(1, 4):
 		var t_i: float = float(i) / 3.0
-		var sway_x: float = sin(_time * 4.4 - float(i) * 0.95) * (0.9 + absf(p.cloth_sway) * 1.4) * sec_w
+		var wave_amp: float = (0.75 + absf(p.cloth_sway) * 1.35 + minf(absf(local_vel.x) * 0.008, 0.85)) * sec_w
+		var sway_x: float = sin(_time * 4.4 - float(i) * 1.05) * wave_amp
 		var target := root_p + Vector2(
-			-1.8 * float(i) - flare * t_i * 0.85 + sway_x,
-			seg_len * float(i) * (1.0 - clampf(lift * 0.04, -0.25, 0.45)) - lift * t_i * 0.65
+			-1.8 * float(i) - flare * t_i * 0.88 + sway_x,
+			seg_len * float(i) * (1.0 - clampf(lift * 0.042, -0.25, 0.48)) - lift * t_i * 0.68
 		)
+		# Ограничиваем, чтобы пола плаща не залезала впереди торса на оружие во время атак
+		target.x = minf(target.x, root_p.x + 1.2)
 		if sec_w <= 0.02:
 			_coat_pts[i] = target
 		else:
-			var rate: float = lerpf(32.0, 15.0 - float(i) * 2.2, sec_w)
+			var rate: float = lerpf(34.0, 14.0 - float(i) * 2.0, sec_w)
 			_coat_pts[i] = PFGrid.damp_vec2(_coat_pts[i], target, rate, dt)
 
 	for _it in 3:

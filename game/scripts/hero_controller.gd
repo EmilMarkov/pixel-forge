@@ -26,6 +26,7 @@ const COYOTE_TIME := 0.10
 const JUMP_BUFFER := 0.10
 
 const MIRA_MANIFEST_PATH := "res://game/assets/orig/anim/mira/mira.json"
+const HYBRID_ASSETS = preload("res://game/scripts/hybrid_rig_assets.gd")
 const MIRA_ART_MAP := {
 	"idle": "idle",
 	"start_walk": "run:0..2",
@@ -129,7 +130,7 @@ func _build_rig() -> void:
 	skeleton.preview_idle_in_editor = false
 	add_child(skeleton)
 
-	# 3. Гибридный пиксельный скиннинг (1:1 SubViewport + Coherent Pixel Snap + 4 режима!)
+	# 3. Гибридный пиксельный скиннинг (1:1 SubViewport + Coherent Pixel Snap + художественные слои Миры!)
 	skin = PFPixelSkin2D.new()
 	skin.name = "HeroSkin"
 	skin.profile_preset = "bell_tuner"
@@ -138,6 +139,7 @@ func _build_rig() -> void:
 	skin.relight_rim_amt = 0.34
 	add_child(skin)
 	skin.skeleton_path = skin.get_path_to(skeleton)
+	HYBRID_ASSETS.apply_mira_hybrid_parts(skin)
 
 	# 4. Единый микшер анимаций (Real Crossfade + Override + Additive + Annotated Sprite Frames!)
 	animator = PFLayeredAnimator2D.new()
