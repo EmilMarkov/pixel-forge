@@ -1,0 +1,42 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://addons/pixel_forge/gameplay/abilities/pf_ability_system_component.gd" id="1_asc"]
+
+[sub_resource type="Animation" id="Animation_dummy_slash"]
+length = 0.25
+
+[sub_resource type="AnimationLibrary" id="AnimationLibrary_dummy"]
+_data = {
+&"dummy_slash": SubResource("Animation_dummy_slash")
+}
+
+[node name="LabAnimPlayerDummy" type="Node2D"]
+texture_filter = 1
+
+[node name="BodyVisual" type="ColorRect" parent="."]
+offset_left = -6.0
+offset_top = -28.0
+offset_right = 6.0
+offset_bottom = 0.0
+color = Color(0.3529412, 0.53333336, 0.72156864, 1)
+
+[node name="weapon_tip" type="Marker2D" parent="."]
+position = Vector2(14, -18)
+
+[node name="TipDot" type="ColorRect" parent="weapon_tip"]
+offset_left = -2.0
+offset_top = -2.0
+offset_right = 2.0
+offset_bottom = 2.0
+color = Color(1, 0.8901961, 0.49019608, 1)
+
+[node name="DummyAnimationPlayer" type="AnimationPlayer" parent="."]
+libraries = {
+&"": SubResource("AnimationLibrary_dummy")
+}
+
+[node name="DummyAbilitySystem" type="Node" parent="."]
+script = ExtResource("1_asc")
+simulation_mode = 1
+stable_actor_id = "LabAnimPlayerDummy"
+initial_tags = PackedStringArray("team.neutral", "state.alive")

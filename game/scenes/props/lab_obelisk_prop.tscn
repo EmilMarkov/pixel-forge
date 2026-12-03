@@ -1,0 +1,35 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://addons/pixel_forge/gameplay/abilities/pf_ability_system_component.gd" id="1_asc"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_obelisk"]
+size = Vector2(16, 28)
+
+[node name="LabObeliskProp" type="StaticBody2D"]
+texture_filter = 1
+collision_layer = 2
+collision_mask = 0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="."]
+shape = SubResource("RectangleShape2D_obelisk")
+
+[node name="StoneBody" type="ColorRect" parent="."]
+offset_left = -8.0
+offset_top = -14.0
+offset_right = 8.0
+offset_bottom = 14.0
+color = Color(0.34901962, 0.40784314, 0.47843137, 1)
+
+[node name="RuneGlow" type="ColorRect" parent="."]
+offset_left = -5.0
+offset_top = -8.0
+offset_right = 5.0
+offset_bottom = -4.0
+color = Color(0.43137255, 0.9607843, 0.9019608, 1)
+
+[node name="ObeliskAbilitySystem" type="Node" parent="."]
+script = ExtResource("1_asc")
+simulation_mode = 1
+stable_actor_id = "LabObeliskProp"
+initial_tags = PackedStringArray("team.neutral", "target.destructible", "state.alive")
+auto_bind_animation = false

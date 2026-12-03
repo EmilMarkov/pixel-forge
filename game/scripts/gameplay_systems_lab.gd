@@ -11,39 +11,49 @@ extends Node2D
 ## 5. Targeting 2D Lab     — реальная физика Godot 2D (Radius/Rect/Cone/Line/Raycast/Area2D), LOS стена, дедупликация;
 ## 6. Integration Lab      — Mira (Hybrid), Watchman (Hybrid), ClockworkSpider (animation-less), AnimationPlayer Dummy, Non-Animated Prop.
 
-const HERO_SCENE := preload("res://game/scenes/actors/hero.tscn")
-const WATCHMAN_SCENE := preload("res://game/scenes/actors/watchman.tscn")
 const V501_QA := preload("res://game/scripts/gameplay_v501_qa_suite.gd")
 
-var hero: HeroController = null
-var watchman: WatchmanEnemy = null
-var spider: PFMultiLegCreature2D = null
-var spider_asc: PFAbilitySystemComponent = null
-var anim_player_dummy: Node2D = null
-var anim_player: AnimationPlayer = null
-var anim_player_asc: PFAbilitySystemComponent = null
-var prop_actor: StaticBody2D = null
-var prop_asc: PFAbilitySystemComponent = null
+# Scene-first узлы из gameplay_systems_lab.tscn и его подсцен
+@onready var hero: HeroController = $Actors/LabMira
+@onready var watchman: WatchmanEnemy = $Actors/LabWatchman
+@onready var spider: PFMultiLegCreature2D = $Actors/LabSpider
+@onready var spider_asc: PFAbilitySystemComponent = $Actors/LabSpider/SpiderAbilitySystem
+@onready var anim_player_dummy: Node2D = $Actors/LabAnimPlayerDummy
+@onready var anim_player: AnimationPlayer = $Actors/LabAnimPlayerDummy/DummyAnimationPlayer
+@onready var anim_player_asc: PFAbilitySystemComponent = $Actors/LabAnimPlayerDummy/DummyAbilitySystem
+@onready var prop_actor: StaticBody2D = $Actors/LabObeliskProp
+@onready var prop_asc: PFAbilitySystemComponent = $Actors/LabObeliskProp/ObeliskAbilitySystem
 
-# Targeting 2D real physics arena nodes
-var targeting_arena: Node2D = null
-var tgt_source: CharacterBody2D = null
-var tgt_source_asc: PFAbilitySystemComponent = null
-var tgt_enemy_near: CharacterBody2D = null
-var tgt_enemy_near_asc: PFAbilitySystemComponent = null
-var tgt_enemy_behind_wall: CharacterBody2D = null
-var tgt_enemy_behind_wall_asc: PFAbilitySystemComponent = null
-var tgt_enemy_back: CharacterBody2D = null
-var tgt_enemy_back_asc: PFAbilitySystemComponent = null
-var tgt_ally: CharacterBody2D = null
-var tgt_ally_asc: PFAbilitySystemComponent = null
-var tgt_wall: StaticBody2D = null
-var tgt_area: Area2D = null
+# Targeting 2D real physics arena (подсцена game/scenes/gameplay/targeting_physics_arena.tscn)
+@onready var targeting_arena: Node2D = $TargetingPhysicsArena
+@onready var tgt_source: CharacterBody2D = $TargetingPhysicsArena/TgtSource
+@onready var tgt_source_asc: PFAbilitySystemComponent = $TargetingPhysicsArena/TgtSource/ASC
+@onready var tgt_enemy_near: CharacterBody2D = $TargetingPhysicsArena/TgtEnemyMultiShape
+@onready var tgt_enemy_near_asc: PFAbilitySystemComponent = $TargetingPhysicsArena/TgtEnemyMultiShape/ASC
+@onready var tgt_enemy_behind_wall: CharacterBody2D = $TargetingPhysicsArena/TgtEnemyBehindWall
+@onready var tgt_enemy_behind_wall_asc: PFAbilitySystemComponent = $TargetingPhysicsArena/TgtEnemyBehindWall/ASC
+@onready var tgt_enemy_back: CharacterBody2D = $TargetingPhysicsArena/TgtEnemyBehind
+@onready var tgt_enemy_back_asc: PFAbilitySystemComponent = $TargetingPhysicsArena/TgtEnemyBehind/ASC
+@onready var tgt_ally: CharacterBody2D = $TargetingPhysicsArena/TgtAlly
+@onready var tgt_ally_asc: PFAbilitySystemComponent = $TargetingPhysicsArena/TgtAlly/ASC
+@onready var tgt_wall: StaticBody2D = $TargetingPhysicsArena/TgtLosWall
+@onready var tgt_area: Area2D = $TargetingPhysicsArena/TgtOverlapArea
 
-var _ui_layer: CanvasLayer = null
-var _debugger: PFGameplayDebugger = null
-var _zone_lbl: Label = null
-var _qa_log_lbl: Label = null
+# UI и живой отладчик из сцены LabUiLayer
+@onready var _ui_layer: CanvasLayer = $LabUiLayer
+@onready var _debugger: PFGameplayDebugger = $LabUiLayer/LabGameplayDebugger
+@onready var _zone_lbl: Label = $LabUiLayer/TopToolbarPanel/TopVBox/ZoneLabel
+@onready var _qa_log_lbl: Label = $LabUiLayer/BottomStatusPanel/QaLogLabel
+@onready var _btn_dash: Button = $LabUiLayer/TopToolbarPanel/TopVBox/ToolbarRow/BtnDash
+@onready var _btn_fire_dash: Button = $LabUiLayer/TopToolbarPanel/TopVBox/ToolbarRow/BtnFireDash
+@onready var _btn_strike: Button = $LabUiLayer/TopToolbarPanel/TopVBox/ToolbarRow/BtnStrike
+@onready var _btn_heal: Button = $LabUiLayer/TopToolbarPanel/TopVBox/ToolbarRow/BtnHeal
+@onready var _btn_haste: Button = $LabUiLayer/TopToolbarPanel/TopVBox/ToolbarRow/BtnHaste
+@onready var _btn_shield: Button = $LabUiLayer/TopToolbarPanel/TopVBox/ToolbarRow/BtnShield
+@onready var _btn_poison_w: Button = $LabUiLayer/TopToolbarPanel/TopVBox/ToolbarRow/BtnPoisonW
+@onready var _btn_wet_elec_sp: Button = $LabUiLayer/TopToolbarPanel/TopVBox/ToolbarRow/BtnWetElecSp
+@onready var _btn_main: Button = $LabUiLayer/TopToolbarPanel/TopVBox/ToolbarRow/BtnMain
+
 var _active_zone: int = 0
 var _last_targeting_viz: Dictionary = {}
 
@@ -65,10 +75,9 @@ func _ready() -> void:
 		return
 	PFGrid.apply_nearest(self)
 	_parse_args()
-	_build_visual_backdrop()
-	_build_integration_actors()
-	_build_targeting_physics_arena()
-	_build_ui_and_debugger()
+	_configure_scene_actors()
+	_configure_targeting_arena_attributes()
+	_connect_scene_ui_and_debugger()
 	if _qa_mode:
 		call_deferred("_run_full_gameplay_qa")
 
@@ -83,166 +92,47 @@ func _parse_args() -> void:
 			_shot_dir = a.substr("--shotdir=".length())
 
 
-func _build_visual_backdrop() -> void:
-	var bg := ColorRect.new()
-	bg.name = "LabBg"
-	bg.color = Color("#121722")
-	bg.position = Vector2(0.0, 0.0)
-	bg.size = Vector2(960.0, 540.0)
-	bg.z_index = -20
-	add_child(bg)
-
-	var cam := Camera2D.new()
-	cam.name = "LabCamera"
-	cam.position = Vector2(240.0, 135.0)
-	cam.zoom = Vector2(1.0, 1.0)
-	cam.enabled = true
-	add_child(cam)
-
-
-func _build_integration_actors() -> void:
-	# 1. Mira (HeroController + PFHybridAnimationAdapter + PFAbilitySystemComponent)
-	hero = HERO_SCENE.instantiate() as HeroController
-	hero.name = "LabMira"
+func _configure_scene_actors() -> void:
+	# 1. Mira (инстанс hero.tscn в сцене)
 	hero.input_override_active = true
-	add_child(hero)
-	hero.configure_room(Callable(GameplaySystemsLab, "_lab_ground_y"), 16.0, 464.0, 92.0, false)
+	hero.configure_room(Callable(GameplaySystemsLab, "_lab_ground_y"), 16.0, 464.0, hero.position.x, false)
 	hero.set_display_mode(PFAnimationController2D.DisplayMode.HYBRID_PARTS)
 
-	# 2. Watchman (WatchmanEnemy + PFHybridAnimationAdapter + PFAbilitySystemComponent)
-	watchman = WATCHMAN_SCENE.instantiate() as WatchmanEnemy
-	watchman.name = "LabWatchman"
-	add_child(watchman)
-	watchman.setup(Callable(GameplaySystemsLab, "_lab_ground_y"), hero, 210.0, 175.0, 265.0)
+	# 2. Watchman (инстанс watchman.tscn в сцене)
+	watchman.setup(Callable(GameplaySystemsLab, "_lab_ground_y"), hero, watchman.position.x, watchman.position.x - 35.0, watchman.position.x + 55.0)
 	watchman.set_display_mode(PFAnimationController2D.DisplayMode.HYBRID_PARTS)
 
-	# 3. Clockwork Spider (PFMultiLegCreature2D + Animation-Less PFAbilitySystemComponent)
-	spider = PFMultiLegCreature2D.new()
-	spider.name = "LabSpider"
-	spider.position = Vector2(310.0, 208.0)
-	spider.body_archetype = 1
-	spider.upper_length = 9.0
-	spider.lower_length = 11.0
-	spider.leg_spread_px = 14.0
-	spider.ground_y_offset = 10.0
-	add_child(spider)
+	# 3. Clockwork Spider (инстанс lab_spider.tscn — animation-less ASC, initial_tags заданы в сцене)
 	spider.set_ground_sampler(Callable(GameplaySystemsLab, "_lab_ground_y"))
-
-	spider_asc = PFAbilitySystemComponent.new()
-	spider_asc.name = "SpiderAbilitySystem"
-	spider_asc.auto_bind_animation = false
-	spider_asc.simulation_mode = PFAbilitySystemComponent.SimulationMode.PROCESS
-	spider.add_child(spider_asc)
-	spider_asc.attributes.initialize_from_definitions(PFStandardAbilityLibrary.make_standard_actor_attributes(80.0, 60.0, 0.0, 1.0, 10.0, 2.0))
-	spider_asc.tags.add_tag_owned("team.enemy", "lab", "initial", "lab")
-	spider_asc.tags.add_tag_owned("target.creature", "lab", "initial", "lab")
-	spider_asc.tags.add_tag_owned("state.alive", "lab", "initial", "lab")
+	if spider_asc.get_attribute_ids().is_empty():
+		spider_asc.attributes.initialize_from_definitions(PFStandardAbilityLibrary.make_standard_actor_attributes(80.0, 60.0, 0.0, 1.0, 10.0, 2.0))
 	PFStandardAbilityLibrary.register_all_standard_cues(spider_asc.cue_manager)
 
-	# 4. Standard Godot AnimationPlayer Dummy (PFAnimationPlayerAdapter)
-	anim_player_dummy = Node2D.new()
-	anim_player_dummy.name = "LabAnimPlayerDummy"
-	anim_player_dummy.position = Vector2(380.0, 218.0)
-	add_child(anim_player_dummy)
+	# 4. Standard Godot AnimationPlayer Dummy (инстанс lab_anim_player_dummy.tscn)
+	if anim_player_asc.get_attribute_ids().is_empty():
+		anim_player_asc.attributes.initialize_from_definitions(PFStandardAbilityLibrary.make_standard_actor_attributes(60.0, 50.0, 30.0, 50.0, 12.0, 1.0))
 
-	var marker := Marker2D.new()
-	marker.name = "weapon_tip"
-	marker.position = Vector2(14.0, -18.0)
-	anim_player_dummy.add_child(marker)
-
-	anim_player = AnimationPlayer.new()
-	anim_player.name = "DummyAnimationPlayer"
-	var lib := AnimationLibrary.new()
-	var clip := Animation.new()
-	clip.length = 0.25
-	clip.loop_mode = Animation.LOOP_NONE
-	lib.add_animation(&"dummy_slash", clip)
-	anim_player.add_animation_library(&"", lib)
-	anim_player_dummy.add_child(anim_player)
-
-	anim_player_asc = PFAbilitySystemComponent.new()
-	anim_player_asc.name = "DummyAbilitySystem"
-	anim_player_asc.simulation_mode = PFAbilitySystemComponent.SimulationMode.PROCESS
-	anim_player_dummy.add_child(anim_player_asc)
-	anim_player_asc.attributes.initialize_from_definitions(PFStandardAbilityLibrary.make_standard_actor_attributes(60.0, 50.0, 30.0, 50.0, 12.0, 1.0))
-	anim_player_asc.tags.add_tag_owned("team.neutral", "lab", "initial", "lab")
-	anim_player_asc.tags.add_tag_owned("state.alive", "lab", "initial", "lab")
-
-	# 5. Non-Animated Destructible / Resonance Obelisk (StaticBody2D + PFAbilitySystemComponent, NO animation!)
-	prop_actor = StaticBody2D.new()
-	prop_actor.name = "LabObeliskProp"
-	prop_actor.position = Vector2(436.0, 206.0)
-	prop_actor.collision_layer = 2
-	var ps := CollisionShape2D.new()
-	var pr := RectangleShape2D.new()
-	pr.size = Vector2(16.0, 28.0)
-	ps.shape = pr
-	prop_actor.add_child(ps)
-	add_child(prop_actor)
-
-	prop_asc = PFAbilitySystemComponent.new()
-	prop_asc.name = "ObeliskAbilitySystem"
-	prop_asc.auto_bind_animation = false
-	prop_asc.simulation_mode = PFAbilitySystemComponent.SimulationMode.PROCESS
-	prop_actor.add_child(prop_asc)
-	prop_asc.attributes.initialize_from_definitions(PFStandardAbilityLibrary.make_standard_actor_attributes(40.0, 0.0, 0.0, 0.0, 0.0, 0.0))
-	prop_asc.tags.add_tag_owned("team.neutral", "lab", "initial", "lab")
-	prop_asc.tags.add_tag_owned("target.destructible", "lab", "initial", "lab")
-	prop_asc.tags.add_tag_owned("state.alive", "lab", "initial", "lab")
+	# 5. Non-Animated Destructible Obelisk (инстанс lab_obelisk_prop.tscn)
+	if prop_asc.get_attribute_ids().is_empty():
+		prop_asc.attributes.initialize_from_definitions(PFStandardAbilityLibrary.make_standard_actor_attributes(40.0, 0.0, 0.0, 0.0, 0.0, 0.0))
 
 
-func _build_targeting_physics_arena() -> void:
-	targeting_arena = Node2D.new()
-	targeting_arena.name = "TargetingPhysicsArena"
-	targeting_arena.position = Vector2(0.0, 0.0)
-	add_child(targeting_arena)
-
-	# Источник запросов (Layer 2, x=90, y=126)
-	tgt_source = _make_physics_actor("TgtSource", Vector2(90.0, 126.0), 2, ["team.player", "state.alive"], 100.0, 1)
-	tgt_source_asc = PFTargetingQuery2D.resolve_asc_for_node(tgt_source) as PFAbilitySystemComponent
-
-	# Враг 1: близко спереди с 3 CollisionShape2D (проверка дедупликации!) (x=140, y=126)
-	tgt_enemy_near = _make_physics_actor("TgtEnemyMultiShape", Vector2(140.0, 126.0), 2, ["team.enemy", "state.alive", "status.wet"], 45.0, 3)
-	tgt_enemy_near_asc = PFTargetingQuery2D.resolve_asc_for_node(tgt_enemy_near) as PFAbilitySystemComponent
-
-	# Каменная стена для Line of Sight (Layer 1, x=170, y=126)
-	tgt_wall = StaticBody2D.new()
-	tgt_wall.name = "TgtLosWall"
-	tgt_wall.position = Vector2(170.0, 126.0)
-	tgt_wall.collision_layer = 1
-	tgt_wall.collision_mask = 0
-	var ws := CollisionShape2D.new()
-	var wr := RectangleShape2D.new()
-	wr.size = Vector2(10.0, 48.0)
-	ws.shape = wr
-	tgt_wall.add_child(ws)
-	targeting_arena.add_child(tgt_wall)
-
-	# Враг 2: ЗА стеной (x=204, y=126) — блокируется LOS!
-	tgt_enemy_behind_wall = _make_physics_actor("TgtEnemyBehindWall", Vector2(204.0, 126.0), 2, ["team.enemy", "state.alive"], 80.0, 1)
-	tgt_enemy_behind_wall_asc = PFTargetingQuery2D.resolve_asc_for_node(tgt_enemy_behind_wall) as PFAbilitySystemComponent
-
-	# Враг 3: СЗАДИ источника (x=48, y=126) — вне конуса спереди, но внутри радиуса!
-	tgt_enemy_back = _make_physics_actor("TgtEnemyBehind", Vector2(48.0, 126.0), 2, ["team.enemy", "state.alive"], 25.0, 1)
-	tgt_enemy_back_asc = PFTargetingQuery2D.resolve_asc_for_node(tgt_enemy_back) as PFAbilitySystemComponent
-
-	# Союзник: рядом спереди (x=118, y=110) — фильтруется по TeamPolicy!
-	tgt_ally = _make_physics_actor("TgtAlly", Vector2(118.0, 110.0), 2, ["team.player", "state.alive"], 90.0, 1)
-	tgt_ally_asc = PFTargetingQuery2D.resolve_asc_for_node(tgt_ally) as PFAbilitySystemComponent
-
-	# Area2D для проверки AREA_OVERLAP вокруг (140, 126)
-	tgt_area = Area2D.new()
-	tgt_area.name = "TgtOverlapArea"
-	tgt_area.position = Vector2(140.0, 126.0)
-	tgt_area.collision_layer = 0
-	tgt_area.collision_mask = 2
-	tgt_area.monitoring = true
-	var ashp := CollisionShape2D.new()
-	var acirc := CircleShape2D.new()
-	acirc.radius = 22.0
-	ashp.shape = acirc
-	tgt_area.add_child(ashp)
-	targeting_arena.add_child(tgt_area)
+func _configure_targeting_arena_attributes() -> void:
+	# Все физические тела, коллайдеры, стена LOS, Area2D и initial_tags размещены в targeting_physics_arena.tscn.
+	var arena_hp := {
+		tgt_source_asc: 100.0,
+		tgt_enemy_near_asc: 45.0,
+		tgt_enemy_behind_wall_asc: 80.0,
+		tgt_enemy_back_asc: 25.0,
+		tgt_ally_asc: 90.0,
+	}
+	for asc_key in arena_hp.keys():
+		var asc := asc_key as PFAbilitySystemComponent
+		if asc == null:
+			continue
+		if asc.get_attribute_ids().is_empty():
+			asc.attributes.initialize_from_definitions(PFStandardAbilityLibrary.make_standard_actor_attributes(100.0, 100.0, 50.0, 80.0, 15.0, 2.0))
+		asc.set_attribute_base_value("health", float(arena_hp[asc_key]), "init")
 
 
 func _make_physics_actor(
@@ -253,6 +143,7 @@ func _make_physics_actor(
 	hp_val: float,
 	shape_count: int
 ) -> CharacterBody2D:
+	# Используется в QA-тесте G07 для создания временной цели, уничтожаемой через .free() ради проверки revalidate().
 	var body := CharacterBody2D.new()
 	body.name = p_name
 	body.position = pos
@@ -279,179 +170,25 @@ func _make_physics_actor(
 	return body
 
 
-func _make_lab_panel_style(bg: Color, border: Color) -> StyleBoxFlat:
-	var s := StyleBoxFlat.new()
-	s.bg_color = bg
-	s.border_color = border
-	s.set_border_width_all(1)
-	s.set_corner_radius_all(3)
-	s.content_margin_left = 5.0
-	s.content_margin_right = 5.0
-	s.content_margin_top = 3.0
-	s.content_margin_bottom = 3.0
-	return s
-
-
-func _make_lab_btn_style(bg: Color, border: Color) -> StyleBoxFlat:
-	var s := StyleBoxFlat.new()
-	s.bg_color = bg
-	s.border_color = border
-	s.set_border_width_all(1)
-	s.set_corner_radius_all(2)
-	s.content_margin_left = 5.0
-	s.content_margin_right = 5.0
-	s.content_margin_top = 1.0
-	s.content_margin_bottom = 1.0
-	return s
-
-
-func _build_ui_and_debugger() -> void:
-	_ui_layer = CanvasLayer.new()
-	_ui_layer.name = "LabUiLayer"
-	_ui_layer.layer = 40
-	add_child(_ui_layer)
-
-	# Чёткая контрастная верхняя панель (LINEAR-фильтрация для кристального HD/Retina текста!)
-	var top_panel := PanelContainer.new()
-	top_panel.name = "TopToolbarPanel"
-	top_panel.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	top_panel.position = Vector2(6.0, 4.0)
-	top_panel.size = Vector2(468.0, 32.0)
-	top_panel.add_theme_stylebox_override("panel", _make_lab_panel_style(Color(0.05, 0.07, 0.12, 0.92), Color("#3f6384")))
-	_ui_layer.add_child(top_panel)
-
-	var top_vbox := VBoxContainer.new()
-	top_vbox.add_theme_constant_override("separation", 2)
-	top_panel.add_child(top_vbox)
-
-	var top := HFlowContainer.new()
-	top.add_theme_constant_override("h_separation", 3)
-	top.add_theme_constant_override("v_separation", 2)
-	top_vbox.add_child(top)
-
-	var title := Label.new()
-	title.text = "PF v5.0 GAS LAB"
-	title.add_theme_font_size_override("font_size", 9)
-	title.add_theme_color_override("font_color", Color("#9ee8ff"))
-	top.add_child(title)
-
-	_add_lab_btn(top, "Dash", func() -> void: hero.trigger_dash())
-	_add_lab_btn(top, "FireDash", func() -> void: hero.trigger_fire_dash())
-	_add_lab_btn(top, "Strike", func() -> void: hero.trigger_attack(true))
-	_add_lab_btn(top, "Heal", func() -> void: hero.ability_system.try_activate_ability("heal"))
-	_add_lab_btn(top, "Haste", func() -> void: hero.ability_system.try_activate_ability("haste"))
-	_add_lab_btn(top, "Shield", func() -> void: hero.ability_system.try_activate_ability("protective_shield"))
-	_add_lab_btn(top, "Poison->W", func() -> void:
+func _connect_scene_ui_and_debugger() -> void:
+	_btn_dash.pressed.connect(func() -> void: hero.trigger_dash())
+	_btn_fire_dash.pressed.connect(func() -> void: hero.trigger_fire_dash())
+	_btn_strike.pressed.connect(func() -> void: hero.trigger_attack(true))
+	_btn_heal.pressed.connect(func() -> void: hero.ability_system.try_activate_ability("heal"))
+	_btn_haste.pressed.connect(func() -> void: hero.ability_system.try_activate_ability("haste"))
+	_btn_shield.pressed.connect(func() -> void: hero.ability_system.try_activate_ability("protective_shield"))
+	_btn_poison_w.pressed.connect(func() -> void:
 		watchman.ability_system.apply_effect_to_self(PFStandardAbilityLibrary.make_poison_effect())
 	)
-	_add_lab_btn(top, "Wet+Elec->Sp", func() -> void:
+	_btn_wet_elec_sp.pressed.connect(func() -> void:
 		spider_asc.apply_effect_to_self(PFStandardAbilityLibrary.make_wet_effect(4.0))
 		spider_asc.apply_effect_to_self(PFStandardAbilityLibrary.make_electric_damage_effect(16.0))
 	)
-	_add_lab_btn(top, "Main", func() -> void: get_tree().change_scene_to_file("res://game/scenes/main.tscn"))
+	_btn_main.pressed.connect(func() -> void: get_tree().change_scene_to_file("res://game/scenes/main.tscn"))
 
-	_zone_lbl = Label.new()
-	_zone_lbl.add_theme_font_size_override("font_size", 7)
-	_zone_lbl.add_theme_color_override("font_color", Color("#ffe39c"))
-	_zone_lbl.text = "Zones 1-6 Live: Attributes | Effects | 8 Abilities | Cues | Targeting 2D | Multi-Actor Integration"
-	top_vbox.add_child(_zone_lbl)
-
-	# Нижняя статусная плашка
-	var bot_panel := PanelContainer.new()
-	bot_panel.name = "BottomStatusPanel"
-	bot_panel.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
-	bot_panel.position = Vector2(6.0, 248.0)
-	bot_panel.size = Vector2(468.0, 18.0)
-	bot_panel.add_theme_stylebox_override("panel", _make_lab_panel_style(Color(0.05, 0.07, 0.12, 0.90), Color("#375a78")))
-	_ui_layer.add_child(bot_panel)
-
-	_qa_log_lbl = Label.new()
-	_qa_log_lbl.clip_text = true
-	_qa_log_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
-	_qa_log_lbl.add_theme_font_size_override("font_size", 8)
-	_qa_log_lbl.add_theme_color_override("font_color", Color("#95f7b2"))
-	_qa_log_lbl.text = "Interactive mode active (buttons above or --qa for full automated suite)"
-	bot_panel.add_child(_qa_log_lbl)
-
-	_debugger = PFGameplayDebugger.new()
-	_debugger.name = "LabGameplayDebugger"
-	_debugger.position = Vector2(236.0, 40.0)
-	_debugger.size = Vector2(238.0, 134.0)
-	_debugger.custom_minimum_size = Vector2(238.0, 134.0)
-	_debugger.compact_font_size = 7
-	_ui_layer.add_child(_debugger)
 	_debugger.refresh_actor_list()
 	if hero != null and hero.ability_system != null:
 		_debugger.set_target_asc(hero.ability_system)
-
-
-func _add_lab_btn(parent: Container, txt: String, cb: Callable) -> void:
-	var b := Button.new()
-	b.text = txt
-	b.focus_mode = Control.FOCUS_NONE
-	b.add_theme_font_size_override("font_size", 7)
-	b.add_theme_color_override("font_color", Color("#edf5ff"))
-	b.add_theme_color_override("font_hover_color", Color("#ffffff"))
-	b.add_theme_stylebox_override("normal", _make_lab_btn_style(Color(0.11, 0.16, 0.25, 0.96), Color("#466c90")))
-	b.add_theme_stylebox_override("hover", _make_lab_btn_style(Color(0.17, 0.25, 0.37, 0.98), Color("#80ebff")))
-	b.add_theme_stylebox_override("pressed", _make_lab_btn_style(Color(0.22, 0.33, 0.48, 1.0), Color("#b0f6ff")))
-	b.pressed.connect(cb)
-	parent.add_child(b)
-
-
-func _process(_delta: float) -> void:
-	if Engine.is_editor_hint():
-		return
-	queue_redraw()
-
-
-func _draw() -> void:
-	# Земля тестовой площадки (y = 218)
-	draw_rect(Rect2(Vector2(0.0, 218.0), Vector2(480.0, 52.0)), Color("#1d2432"))
-	draw_line(Vector2(0.0, 218.0), Vector2(480.0, 218.0), Color("#4c6482"), 1.0)
-
-	# Визуализация Targeting 2D Physics Arena (y = 92..162)
-	draw_rect(Rect2(Vector2(10.0, 88.0), Vector2(226.0, 72.0)), Color(0.08, 0.11, 0.16, 0.78))
-	draw_rect(Rect2(Vector2(10.0, 88.0), Vector2(226.0, 72.0)), Color("#345070"), false, 1.0)
-	if tgt_wall != null:
-		draw_rect(Rect2(tgt_wall.position - Vector2(5.0, 24.0), Vector2(10.0, 48.0)), Color("#7e8a9c"))
-	if tgt_source != null:
-		draw_circle(tgt_source.position, 5.0, Color("#6be5ff"))
-		draw_arc(tgt_source.position, 72.0, -deg_to_rad(45.0), deg_to_rad(45.0), 16, Color(0.45, 0.9, 1.0, 0.45), 1.0)
-	if tgt_enemy_near != null:
-		draw_circle(tgt_enemy_near.position, 6.0, Color("#ff6e66"))
-	if tgt_enemy_behind_wall != null:
-		draw_circle(tgt_enemy_behind_wall.position, 6.0, Color("#c95a72"))
-	if tgt_enemy_back != null:
-		draw_circle(tgt_enemy_back.position, 5.0, Color("#e0884a"))
-	if tgt_ally != null:
-		draw_circle(tgt_ally.position, 5.0, Color("#6ef29e"))
-
-	# Визуализация AnimationPlayer Dummy и Non-Animated Obelisk
-	if anim_player_dummy != null:
-		draw_rect(Rect2(anim_player_dummy.position - Vector2(6.0, 28.0), Vector2(12.0, 28.0)), Color("#5a88b8"))
-		draw_circle(anim_player_dummy.position + Vector2(14.0, -18.0), 2.5, Color("#ffe37d"))
-	if prop_actor != null:
-		draw_rect(Rect2(prop_actor.position - Vector2(8.0, 14.0), Vector2(16.0, 28.0)), Color("#59687a"))
-		draw_rect(Rect2(prop_actor.position - Vector2(5.0, 8.0), Vector2(10.0, 4.0)), Color("#6ef5e6"))
-
-	# Чёткие подписи зон и всех 5 акторов (рендерятся в HD/Retina при canvas_items!)
-	var fnt: Font = ThemeDB.fallback_font
-	if fnt != null:
-		draw_string(fnt, Vector2(14.0, 97.0), "TARGETING 2D ARENA (Real Physics + LOS Wall)", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Color("#99c7eb"))
-		if tgt_source != null:
-			draw_string(fnt, tgt_source.position + Vector2(-12.0, 16.0), "Src", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Color("#7eeaff"))
-		if tgt_enemy_near != null:
-			draw_string(fnt, tgt_enemy_near.position + Vector2(-12.0, 16.0), "E1×3", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Color("#ff8a82"))
-		if tgt_enemy_behind_wall != null:
-			draw_string(fnt, tgt_enemy_behind_wall.position + Vector2(-14.0, 16.0), "LOS×", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Color("#e88ba0"))
-		if tgt_wall != null:
-			draw_string(fnt, tgt_wall.position + Vector2(-9.0, 32.0), "Wall", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Color("#c0ccd9"))
-		draw_string(fnt, Vector2(64.0, 232.0), "Mira [Hybrid]", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Color("#d9eeff"))
-		draw_string(fnt, Vector2(182.0, 232.0), "Watchman", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Color("#ffd6c4"))
-		draw_string(fnt, Vector2(284.0, 232.0), "Spider [NoAnim]", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Color("#a3f0e4"))
-		draw_string(fnt, Vector2(354.0, 232.0), "AnimPlayer", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Color("#b8d7ff"))
-		draw_string(fnt, Vector2(418.0, 232.0), "Obelisk", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Color("#b6c6d9"))
 
 
 # ============================================================================== АВТОМАТИЧЕСКИЙ QA & PROFILER (§54–§65)
@@ -1110,6 +847,16 @@ func _qa_g08_animation_integrations() -> void:
 	dummy_asc.tags.add_tag_owned("team.enemy", "t", "init")
 
 	# 1a. Отмена Resonance Strike ДО события strike_hit -> 0 урона и 0 списания стамины (commit_policy = ON_EVENT)!
+	var g08_log := {"commits": 0, "spent_stamina": 0.0}
+	var on_g08_commit := func(inst: PFAbilityInstance) -> void:
+		if inst.ability_id == "resonance_strike":
+			g08_log["commits"] = int(g08_log["commits"]) + 1
+	var on_g08_spend := func(attr_id: String, amt: float, _rem: float, src: String) -> void:
+		if attr_id == "stamina" and src == "resonance_strike":
+			g08_log["spent_stamina"] = float(g08_log["spent_stamina"]) + amt
+	h_asc.ability_committed.connect(on_g08_commit)
+	h_asc.attributes.resource_spent.connect(on_g08_spend)
+
 	var ctx_a := PFGameplayContext.make(hero, h_asc, dummy_rec["node"] as Node, dummy_asc, "resonance_strike")
 	ctx_a.metadata["targeting_overrides"] = {"candidate_nodes": [dummy_rec["node"]]}
 	var r_cancel := h_asc.try_activate_ability("resonance_strike", ctx_a)
@@ -1119,14 +866,22 @@ func _qa_g08_animation_integrations() -> void:
 	for _s1 in 30:
 		ac.step_fixed_tick(0.016)
 		h_asc.step_gameplay_tick(0.016)
-	var cancel_zero_dmg: bool = absf(dummy_asc.get_attribute_value("health") - 100.0) < 0.01 and absf(h_asc.get_attribute_value("stamina") - 100.0) < 0.01
+	var cancel_zero_dmg: bool = absf(dummy_asc.get_attribute_value("health") - 100.0) < 0.01 and int(g08_log["commits"]) == 0 and absf(float(g08_log["spent_stamina"])) < 0.01
 
-	# 1b. Полный Resonance Strike -> ждёт strike_hit по своему playback_instance_id, коммитит и наносит урон!
+	# 1b. Полный Resonance Strike -> ждёт strike_hit по своему playback_instance_id, коммитит (строго 12 stamina) и наносит урон!
 	var r_hit := h_asc.try_activate_ability("resonance_strike", ctx_a)
 	for _s2 in 34:
 		ac.step_fixed_tick(0.016)
 		h_asc.step_gameplay_tick(0.016)
-	var hit_landed: bool = r_hit.success and dummy_asc.get_attribute_value("health") < 90.0 and h_asc.get_attribute_value("stamina") < 95.0 and not h_asc.is_ability_active("resonance_strike")
+	var hit_landed: bool = (
+		r_hit.success
+		and dummy_asc.get_attribute_value("health") < 90.0
+		and int(g08_log["commits"]) == 1
+		and absf(float(g08_log["spent_stamina"]) - 12.0) < 0.01
+		and not h_asc.is_ability_active("resonance_strike")
+	)
+	h_asc.ability_committed.disconnect(on_g08_commit)
+	h_asc.attributes.resource_spent.disconnect(on_g08_spend)
 
 	# Восстанавливаем режим Миры
 	ac.manual_step_mode = false

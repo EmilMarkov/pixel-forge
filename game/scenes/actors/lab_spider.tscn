@@ -1,0 +1,21 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://addons/pixel_forge/animation/inverse_kinematics/pf_multi_leg_creature_2d.gd" id="1_spider"]
+[ext_resource type="Script" path="res://addons/pixel_forge/gameplay/abilities/pf_ability_system_component.gd" id="2_asc"]
+
+[node name="LabSpider" type="Node2D"]
+texture_filter = 1
+script = ExtResource("1_spider")
+preset_name = "custom"
+body_archetype = 1
+upper_length = 9.0
+lower_length = 11.0
+leg_spread_px = 14.0
+ground_y_offset = 10.0
+
+[node name="SpiderAbilitySystem" type="Node" parent="."]
+script = ExtResource("2_asc")
+simulation_mode = 1
+stable_actor_id = "LabSpider"
+initial_tags = PackedStringArray("team.enemy", "target.creature", "state.alive")
+auto_bind_animation = false
