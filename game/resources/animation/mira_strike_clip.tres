@@ -1,0 +1,168 @@
+[gd_resource type="Resource" script_class="PFPixelPoseClip" format=3]
+
+[ext_resource type="Script" path="res://addons/pixel_forge/animation/skinning/pf_pixel_pose.gd" id="1_enbc5"]
+[ext_resource type="Script" path="res://addons/pixel_forge/animation/skinning/pf_pixel_pose_clip.gd" id="2_1u8rl"]
+[ext_resource type="Script" path="res://addons/pixel_forge/animation/skinning/pf_sprite_frame_meta.gd" id="3_ts681"]
+
+[sub_resource type="Resource" id="Resource_oak6o"]
+script = ExtResource("1_enbc5")
+pelvis_shift = Vector2(-0.35, 0)
+lean_deg = 1.8
+crouch = 0.65
+head_deg = 1.8
+arm_near = Vector2(-6, 22)
+arm_far = Vector2(18, 16)
+leg_near = Vector3(-10.5, 6, 0)
+leg_far = Vector3(14.5, 7, 0)
+item_angle_deg = 32.0
+cloth_flare = 1.35
+cloth_sway = 0.14
+
+[sub_resource type="Resource" id="Resource_rcyib"]
+script = ExtResource("1_enbc5")
+pelvis_shift = Vector2(-1, 0.4)
+bob = 0.45
+lean_deg = -12.0
+crouch = 2.0240000000000005
+shoulder_shrug = 1.1
+head_deg = -5.0
+arm_near = Vector2(158, 42)
+arm_far = Vector2(54, 62)
+leg_near = Vector3(-15, 15, 0)
+leg_far = Vector3(22, 16, 0)
+item_angle_deg = 214.0
+cloth_flare = -1.2
+cloth_sway = -0.3
+cloth_lift = 0.5
+secondary_weight = 0.25
+hair_lag = Vector2(-1.6, 0.1)
+accent_glow = 0.88
+
+[sub_resource type="Resource" id="Resource_kpae2"]
+script = ExtResource("1_enbc5")
+root_offset = Vector2(2.2, 0)
+pelvis_shift = Vector2(1.8, 0.5)
+bob = 0.65
+lean_deg = 17.0
+crouch = 3.0
+shoulder_shrug = -0.7
+head_deg = 11.0
+arm_near = Vector2(76, 6)
+arm_far = Vector2(-26, 28)
+leg_near = Vector3(28, 20, 0)
+leg_far = Vector3(-25, 15, 9)
+foot_ik_weight_far = 0.78
+contact_far = 0.78
+foot_pivot_far = 0.72
+item_angle_deg = 74.0
+smear_alpha = 1.0
+smear_arc_deg = 106.0
+cloth_flare = 9.5
+cloth_sway = 0.5
+cloth_lift = 1.8
+secondary_weight = 0.22
+hair_lag = Vector2(2.6, 0.3)
+accent_glow = 1.18
+
+[sub_resource type="Resource" id="Resource_b45bs"]
+script = ExtResource("1_enbc5")
+root_offset = Vector2(1.4, 0)
+pelvis_shift = Vector2(1.2, 0.2)
+bob = 0.35
+lean_deg = 12.0
+crouch = 1.8
+shoulder_shrug = -0.35
+head_deg = 8.0
+arm_near = Vector2(38, 18)
+arm_far = Vector2(-14, 24)
+leg_near = Vector3(22, 18, 0)
+leg_far = Vector3(-19, 14, 6)
+foot_pivot_far = 0.28
+item_angle_deg = 30.0
+smear_alpha = 0.24
+smear_arc_deg = 52.0
+cloth_flare = 5.6
+cloth_sway = 0.25
+cloth_lift = 0.7
+secondary_weight = 0.6
+hair_lag = Vector2(1.4, 0.1)
+accent_glow = 0.78
+
+[sub_resource type="Resource" id="Resource_6co6v"]
+script = ExtResource("1_enbc5")
+pelvis_shift = Vector2(-0.35, 0)
+lean_deg = 1.8
+crouch = 0.65
+head_deg = 1.8
+arm_near = Vector2(-6, 22)
+arm_far = Vector2(18, 16)
+leg_near = Vector3(-10.5, 6, 0)
+leg_far = Vector3(14.5, 7, 0)
+item_angle_deg = 32.0
+cloth_flare = 1.35
+cloth_sway = 0.14
+
+[resource]
+resource_name = "Mira Strike"
+script = ExtResource("2_1u8rl")
+clip_name = "strike"
+duration = 0.36
+loop = false
+animation_fps = 24.0
+keyframes = Array[Dictionary]([{
+"bezier_p1": Vector2(0.25, 0.1),
+"bezier_p2": Vector2(0.25, 1),
+"ease": "ease_in",
+"hold": 0.0,
+"part_curves": {},
+"pose": SubResource("Resource_oak6o"),
+"tension": 0.0,
+"time": 0.0
+}, {
+"bezier_p1": Vector2(0.25, 0.1),
+"bezier_p2": Vector2(0.25, 1),
+"ease": "stepped",
+"hold": 0.58,
+"part_curves": {},
+"pose": SubResource("Resource_rcyib"),
+"tension": 0.0,
+"time": 0.19
+}, {
+"bezier_p1": Vector2(0.25, 0.1),
+"bezier_p2": Vector2(0.25, 1),
+"ease": "ease_out",
+"hold": 0.3,
+"part_curves": {
+"arms": "stepped",
+"item": "stepped"
+},
+"pose": SubResource("Resource_kpae2"),
+"tension": 0.0,
+"time": 0.31
+}, {
+"bezier_p1": Vector2(0.25, 0.1),
+"bezier_p2": Vector2(0.25, 1),
+"ease": "ease_in_out",
+"hold": 0.12,
+"part_curves": {},
+"pose": SubResource("Resource_b45bs"),
+"tension": 0.0,
+"time": 0.62
+}, {
+"bezier_p1": Vector2(0.25, 0.1),
+"bezier_p2": Vector2(0.25, 1),
+"ease": "",
+"hold": 0.0,
+"part_curves": {},
+"pose": SubResource("Resource_6co6v"),
+"tension": 0.0,
+"time": 1.0
+}])
+events = Array[Dictionary]([{
+"category": "gameplay",
+"explicit_category": true,
+"name": "strike_hit",
+"payload": {},
+"relevant_socket": "item_tip",
+"time": 0.3
+}])

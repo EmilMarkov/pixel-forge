@@ -1,0 +1,312 @@
+[gd_resource type="Resource" script_class="PFPixelPoseClip" format=3]
+
+[ext_resource type="Script" path="res://addons/pixel_forge/animation/skinning/pf_pixel_pose.gd" id="1_xk5hp"]
+[ext_resource type="Script" path="res://addons/pixel_forge/animation/skinning/pf_pixel_pose_clip.gd" id="2_w8t4u"]
+[ext_resource type="Script" path="res://addons/pixel_forge/animation/skinning/pf_sprite_frame_meta.gd" id="3_j2nvd"]
+
+[sub_resource type="Resource" id="Resource_87v3e"]
+script = ExtResource("1_xk5hp")
+pelvis_shift = Vector2(0.5, 0.25)
+bob = 0.2
+lean_deg = 13.0
+crouch = 1.84
+shoulder_shrug = -0.2
+head_deg = 11.5
+arm_near = Vector2(-14, 38)
+arm_far = Vector2(32, 50)
+leg_near = Vector3(37, 16, -11)
+leg_far = Vector3(-29.6, 40, 15)
+foot_ik_weight_far = 0.0
+contact_far = 0.0
+foot_pivot_near = -0.85
+foot_pivot_far = 0.55
+item_angle_deg = 42.0
+cloth_flare = 7.2
+cloth_sway = 0.4
+cloth_lift = 1.0
+hair_lag = Vector2(1.8, 0.15)
+
+[sub_resource type="Resource" id="Resource_mxymc"]
+script = ExtResource("1_xk5hp")
+pelvis_shift = Vector2(0.8, 0.7)
+bob = 0.55
+lean_deg = 14.6
+crouch = 2.8
+shoulder_shrug = -0.55
+head_deg = 13.0
+arm_near = Vector2(-4, 48)
+arm_far = Vector2(20, 58)
+leg_near = Vector3(14, 38, 0)
+leg_far = Vector3(-30, 74, 16)
+foot_ik_weight_far = 0.0
+contact_far = 0.0
+item_angle_deg = 46.0
+cloth_flare = 8.2
+cloth_sway = 0.5
+cloth_lift = 1.3
+hair_lag = Vector2(2.2, 0.35)
+
+[sub_resource type="Resource" id="Resource_lvkbe"]
+script = ExtResource("1_xk5hp")
+pelvis_shift = Vector2(0.6, -0.35)
+bob = -0.25
+lean_deg = 13.8
+crouch = 1.5
+shoulder_shrug = 0.3
+head_deg = 12.5
+arm_near = Vector2(22, 50)
+arm_far = Vector2(-16, 40)
+leg_near = Vector3(-28.12, 12, 18)
+leg_far = Vector3(28.86, 74, 4)
+foot_ik_weight_near = 0.86
+foot_ik_weight_far = 0.0
+contact_near = 0.76
+contact_far = 0.0
+foot_pivot_near = 1.0
+foot_pivot_far = -0.2
+item_angle_deg = 38.0
+cloth_flare = 7.8
+cloth_lift = 1.5
+hair_lag = Vector2(1.9, -0.25)
+
+[sub_resource type="Resource" id="Resource_jhx3d"]
+script = ExtResource("1_xk5hp")
+pelvis_shift = Vector2(0.3, -0.75)
+bob = -0.75
+lean_deg = 12.2
+crouch = 0.6
+shoulder_shrug = 0.45
+head_deg = 11.5
+arm_near = Vector2(30, 44)
+arm_far = Vector2(-24, 32)
+leg_near = Vector3(-33.3, 46, 18)
+leg_far = Vector3(41, 24, -9)
+foot_ik_weight_near = 0.0
+foot_ik_weight_far = 0.0
+contact_near = 0.0
+contact_far = 0.0
+foot_pivot_near = 0.45
+foot_pivot_far = -0.5
+item_angle_deg = 30.0
+cloth_flare = 9.0
+cloth_sway = -0.35
+cloth_lift = 2.0
+hair_lag = Vector2(2.4, -0.55)
+
+[sub_resource type="Resource" id="Resource_srnx2"]
+script = ExtResource("1_xk5hp")
+pelvis_shift = Vector2(0.5, 0.25)
+bob = 0.2
+lean_deg = 13.0
+crouch = 1.84
+shoulder_shrug = -0.2
+head_deg = 11.5
+arm_near = Vector2(28, 48)
+arm_far = Vector2(-16, 38)
+leg_near = Vector3(-29.6, 40, 15)
+leg_far = Vector3(37, 16, -11)
+foot_ik_weight_near = 0.0
+contact_near = 0.0
+foot_pivot_near = 0.55
+foot_pivot_far = -0.85
+item_angle_deg = 28.0
+cloth_flare = 7.2
+cloth_sway = -0.4
+cloth_lift = 1.0
+hair_lag = Vector2(1.8, 0.15)
+
+[sub_resource type="Resource" id="Resource_m0dqn"]
+script = ExtResource("1_xk5hp")
+pelvis_shift = Vector2(0.8, 0.7)
+bob = 0.55
+lean_deg = 14.6
+crouch = 2.8
+shoulder_shrug = -0.55
+head_deg = 13.0
+arm_near = Vector2(18, 54)
+arm_far = Vector2(-6, 46)
+leg_near = Vector3(-30, 74, 16)
+leg_far = Vector3(14, 38, 0)
+foot_ik_weight_near = 0.0
+contact_near = 0.0
+cloth_flare = 8.2
+cloth_sway = -0.5
+cloth_lift = 1.3
+hair_lag = Vector2(2.2, 0.35)
+
+[sub_resource type="Resource" id="Resource_tncwd"]
+script = ExtResource("1_xk5hp")
+pelvis_shift = Vector2(0.6, -0.35)
+bob = -0.25
+lean_deg = 13.8
+crouch = 1.5
+shoulder_shrug = 0.3
+head_deg = 12.5
+arm_near = Vector2(-12, 40)
+arm_far = Vector2(24, 50)
+leg_near = Vector3(28.86, 74, 4)
+leg_far = Vector3(-28.12, 12, 18)
+foot_ik_weight_near = 0.0
+foot_ik_weight_far = 0.86
+contact_near = 0.0
+contact_far = 0.76
+foot_pivot_near = -0.2
+foot_pivot_far = 1.0
+item_angle_deg = 42.0
+cloth_flare = 7.8
+cloth_lift = 1.5
+hair_lag = Vector2(1.9, -0.25)
+
+[sub_resource type="Resource" id="Resource_3cbjt"]
+script = ExtResource("1_xk5hp")
+pelvis_shift = Vector2(0.3, -0.75)
+bob = -0.75
+lean_deg = 12.2
+crouch = 0.6
+shoulder_shrug = 0.45
+head_deg = 11.5
+arm_near = Vector2(-20, 34)
+arm_far = Vector2(32, 44)
+leg_near = Vector3(41, 24, -9)
+leg_far = Vector3(-33.3, 46, 18)
+foot_ik_weight_near = 0.0
+foot_ik_weight_far = 0.0
+contact_near = 0.0
+contact_far = 0.0
+foot_pivot_near = -0.5
+foot_pivot_far = 0.45
+item_angle_deg = 46.0
+cloth_flare = 9.0
+cloth_sway = 0.35
+cloth_lift = 2.0
+hair_lag = Vector2(2.4, -0.55)
+
+[sub_resource type="Resource" id="Resource_cuq2c"]
+script = ExtResource("1_xk5hp")
+pelvis_shift = Vector2(0.5, 0.25)
+bob = 0.2
+lean_deg = 13.0
+crouch = 1.84
+shoulder_shrug = -0.2
+head_deg = 11.5
+arm_near = Vector2(-14, 38)
+arm_far = Vector2(32, 50)
+leg_near = Vector3(37, 16, -11)
+leg_far = Vector3(-29.6, 40, 15)
+foot_ik_weight_far = 0.0
+contact_far = 0.0
+foot_pivot_near = -0.85
+foot_pivot_far = 0.55
+item_angle_deg = 42.0
+cloth_flare = 7.2
+cloth_sway = 0.4
+cloth_lift = 1.0
+hair_lag = Vector2(1.8, 0.15)
+
+[resource]
+resource_name = "Mira Run"
+script = ExtResource("2_w8t4u")
+clip_name = "run"
+duration = 0.52
+ease_curve = "cubic_hermite"
+reference_speed_px = 86.0
+stride_length_px = 46.0
+contact_windows_near = Array[Vector2]([Vector2(0, 0.25)])
+contact_windows_far = Array[Vector2]([Vector2(0.5, 0.75)])
+keyframes = Array[Dictionary]([{
+"bezier_p1": Vector2(0.25, 0.1),
+"bezier_p2": Vector2(0.25, 1),
+"ease": "cubic_hermite",
+"hold": 0.0,
+"part_curves": {},
+"pose": SubResource("Resource_87v3e"),
+"tension": 0.0,
+"time": 0.0
+}, {
+"bezier_p1": Vector2(0.25, 0.1),
+"bezier_p2": Vector2(0.25, 1),
+"ease": "cubic_hermite",
+"hold": 0.0,
+"part_curves": {},
+"pose": SubResource("Resource_mxymc"),
+"tension": 0.0,
+"time": 0.125
+}, {
+"bezier_p1": Vector2(0.25, 0.1),
+"bezier_p2": Vector2(0.25, 1),
+"ease": "cubic_hermite",
+"hold": 0.0,
+"part_curves": {},
+"pose": SubResource("Resource_lvkbe"),
+"tension": 0.0,
+"time": 0.25
+}, {
+"bezier_p1": Vector2(0.25, 0.1),
+"bezier_p2": Vector2(0.25, 1),
+"ease": "cubic_hermite",
+"hold": 0.0,
+"part_curves": {},
+"pose": SubResource("Resource_jhx3d"),
+"tension": 0.0,
+"time": 0.375
+}, {
+"bezier_p1": Vector2(0.25, 0.1),
+"bezier_p2": Vector2(0.25, 1),
+"ease": "cubic_hermite",
+"hold": 0.0,
+"part_curves": {},
+"pose": SubResource("Resource_srnx2"),
+"tension": 0.0,
+"time": 0.5
+}, {
+"bezier_p1": Vector2(0.25, 0.1),
+"bezier_p2": Vector2(0.25, 1),
+"ease": "cubic_hermite",
+"hold": 0.0,
+"part_curves": {},
+"pose": SubResource("Resource_m0dqn"),
+"tension": 0.0,
+"time": 0.625
+}, {
+"bezier_p1": Vector2(0.25, 0.1),
+"bezier_p2": Vector2(0.25, 1),
+"ease": "cubic_hermite",
+"hold": 0.0,
+"part_curves": {},
+"pose": SubResource("Resource_tncwd"),
+"tension": 0.0,
+"time": 0.75
+}, {
+"bezier_p1": Vector2(0.25, 0.1),
+"bezier_p2": Vector2(0.25, 1),
+"ease": "cubic_hermite",
+"hold": 0.0,
+"part_curves": {},
+"pose": SubResource("Resource_3cbjt"),
+"tension": 0.0,
+"time": 0.875
+}, {
+"bezier_p1": Vector2(0.25, 0.1),
+"bezier_p2": Vector2(0.25, 1),
+"ease": "cubic_hermite",
+"hold": 0.0,
+"part_curves": {},
+"pose": SubResource("Resource_cuq2c"),
+"tension": 0.0,
+"time": 1.0
+}])
+events = Array[Dictionary]([{
+"category": "contact",
+"explicit_category": true,
+"name": "footstep",
+"payload": {},
+"relevant_socket": "active_contact_n",
+"time": 0.03
+}, {
+"category": "contact",
+"explicit_category": true,
+"name": "footstep",
+"payload": {},
+"relevant_socket": "active_contact_n",
+"time": 0.53
+}])

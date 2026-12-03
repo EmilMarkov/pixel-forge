@@ -1,0 +1,9 @@
+[gd_resource type="Resource" script_class="PFDefenseProfile" format=3]
+
+[ext_resource type="Script" path="res://addons/pixel_forge/combat/defense/pf_defense_profile.gd" id="1_6ro5f"]
+
+[resource]
+resource_name = "Mira Defense Profile"
+script = ExtResource("1_6ro5f")
+block_damage_reduction = 0.8
+enable_perfect_dodge = true

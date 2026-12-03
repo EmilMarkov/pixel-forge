@@ -1,0 +1,77 @@
+[gd_resource type="Resource" script_class="PFAttackDefinition" format=3]
+
+[ext_resource type="Script" path="res://addons/pixel_forge/combat/attacks/pf_attack_window.gd" id="1_3giqd"]
+[ext_resource type="Script" path="res://addons/pixel_forge/gameplay/effects/pf_gameplay_effect.gd" id="2_kjfbf"]
+[ext_resource type="Script" path="res://addons/pixel_forge/combat/resolution/pf_damage_profile.gd" id="3_xbtbe"]
+[ext_resource type="Script" path="res://addons/pixel_forge/combat/hitboxes/pf_hitbox_definition.gd" id="4_ovu25"]
+[ext_resource type="Script" path="res://addons/pixel_forge/combat/attacks/pf_attack_definition.gd" id="5_3iuam"]
+
+[sub_resource type="Resource" id="Resource_4nij6"]
+script = ExtResource("1_3giqd")
+time_source = 2
+start_time_sec = 0.05
+end_time_sec = 0.17
+associated_hitbox_ids = PackedStringArray("tuning_fork_sweep")
+granted_tags = PackedStringArray()
+allowed_cancel_tags = PackedStringArray()
+
+[sub_resource type="Resource" id="Resource_ju3ha"]
+script = ExtResource("1_3giqd")
+window_id = "combo_next"
+window_type = 6
+start_time_sec = 0.24
+end_time_sec = 0.36
+associated_hitbox_ids = PackedStringArray()
+granted_tags = PackedStringArray()
+allowed_cancel_tags = PackedStringArray()
+
+[sub_resource type="Resource" id="Resource_t57yp"]
+script = ExtResource("1_3giqd")
+window_id = "dodge_cancel"
+window_type = 7
+start_time_sec = 0.2
+end_time_sec = 0.36
+associated_hitbox_ids = PackedStringArray()
+granted_tags = PackedStringArray()
+allowed_cancel_tags = PackedStringArray("ability.dodge", "ability.parry")
+
+[sub_resource type="Resource" id="Resource_rbkg5"]
+script = ExtResource("3_xbtbe")
+profile_id = "dmg_mira_light_2"
+damage_type_tag = "damage.physical.slash"
+poise_damage = 14.0
+guard_damage = 15.0
+knockback_strength = 88.0
+hit_stop_sec = 0.04
+
+[sub_resource type="Resource" id="Resource_y63li"]
+script = ExtResource("4_ovu25")
+hitbox_id = "tuning_fork_sweep"
+activation_window_id = "hitbox_main"
+radius_px = 7.5
+segment_start_local = Vector2(6, -18)
+segment_end_local = Vector2(36, -16)
+polygon_points = PackedVector2Array()
+required_target_tags = PackedStringArray()
+blocked_target_tags = PackedStringArray("state.dead")
+allowed_hurtbox_regions = PackedStringArray()
+blocked_hurtbox_regions = PackedStringArray()
+
+[resource]
+resource_name = "Mira Light 2"
+script = ExtResource("5_3iuam")
+attack_id = "mira_light_2"
+display_name = "Resonance Slash II"
+attack_tags = PackedStringArray("ability.attack", "attack.melee", "attack.light")
+animation_speed = 1.22
+startup_duration = 0.05
+active_duration = 0.12
+recovery_duration = 0.19
+end_on_animation_complete = true
+attack_windows = Array[ExtResource("1_3giqd")]([SubResource("Resource_4nij6"), SubResource("Resource_ju3ha"), SubResource("Resource_t57yp")])
+hitboxes = Array[ExtResource("4_ovu25")]([SubResource("Resource_y63li")])
+damage_profile = SubResource("Resource_rbkg5")
+attack_movement_velocity = Vector2(48, 0)
+combo_links = PackedStringArray("mira_light_3", "mira_heavy_strike")
+cancel_allowed_tags = PackedStringArray("ability.dodge")
+trail_color = Color(0.65882355, 0.9490196, 1, 1)

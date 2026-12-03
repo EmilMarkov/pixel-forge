@@ -1,0 +1,81 @@
+[gd_resource type="Resource" script_class="PFAttackDefinition" format=3]
+
+[ext_resource type="Script" path="res://addons/pixel_forge/combat/attacks/pf_attack_window.gd" id="1_0ej1y"]
+[ext_resource type="Script" path="res://addons/pixel_forge/gameplay/effects/pf_gameplay_effect.gd" id="2_6xrxq"]
+[ext_resource type="Script" path="res://addons/pixel_forge/combat/resolution/pf_damage_profile.gd" id="3_4r104"]
+[ext_resource type="Script" path="res://addons/pixel_forge/combat/hitboxes/pf_hitbox_definition.gd" id="4_ojhkl"]
+[ext_resource type="Script" path="res://addons/pixel_forge/combat/attacks/pf_attack_definition.gd" id="5_po6hd"]
+
+[sub_resource type="Resource" id="Resource_k3lys"]
+script = ExtResource("1_0ej1y")
+window_id = "super_armor"
+window_type = 4
+start_time_sec = 0.1
+end_time_sec = 0.3
+associated_hitbox_ids = PackedStringArray()
+granted_tags = PackedStringArray("state.super_armor")
+allowed_cancel_tags = PackedStringArray()
+
+[sub_resource type="Resource" id="Resource_jwyi4"]
+script = ExtResource("1_0ej1y")
+time_source = 2
+start_time_sec = 0.18
+end_time_sec = 0.33
+associated_hitbox_ids = PackedStringArray("heavy_fork_sweep")
+granted_tags = PackedStringArray()
+allowed_cancel_tags = PackedStringArray()
+
+[sub_resource type="Resource" id="Resource_2uati"]
+script = ExtResource("1_0ej1y")
+window_id = "dodge_cancel"
+window_type = 7
+start_time_sec = 0.36
+end_time_sec = 0.61
+associated_hitbox_ids = PackedStringArray()
+granted_tags = PackedStringArray()
+allowed_cancel_tags = PackedStringArray("ability.dodge")
+
+[sub_resource type="Resource" id="Resource_r1pdp"]
+script = ExtResource("3_4r104")
+profile_id = "dmg_mira_heavy"
+base_damage = 32.0
+damage_type_tag = "damage.physical.blunt"
+poise_damage = 34.0
+guard_damage = 38.0
+knockback_strength = 165.0
+hit_stop_sec = 0.07
+breaks_super_armor = true
+presentation_profile_id = "heavy_hit"
+
+[sub_resource type="Resource" id="Resource_kh18i"]
+script = ExtResource("4_ojhkl")
+hitbox_id = "heavy_fork_sweep"
+activation_window_id = "hitbox_main"
+radius_px = 10.0
+segment_start_local = Vector2(4, -24)
+segment_end_local = Vector2(44, -14)
+polygon_points = PackedVector2Array()
+required_target_tags = PackedStringArray()
+blocked_target_tags = PackedStringArray("state.dead")
+allowed_hurtbox_regions = PackedStringArray()
+blocked_hurtbox_regions = PackedStringArray()
+
+[resource]
+resource_name = "Mira Heavy Strike"
+script = ExtResource("5_po6hd")
+attack_id = "mira_heavy_strike"
+display_name = "Heavy Tuning Slam"
+attack_tags = PackedStringArray("ability.attack", "ability.attack.heavy", "attack.melee", "attack.heavy")
+priority = 15
+animation_speed = 0.82
+startup_duration = 0.18
+active_duration = 0.15
+recovery_duration = 0.28
+attack_windows = Array[ExtResource("1_0ej1y")]([SubResource("Resource_k3lys"), SubResource("Resource_jwyi4"), SubResource("Resource_2uati")])
+hitboxes = Array[ExtResource("4_ojhkl")]([SubResource("Resource_kh18i")])
+damage_profile = SubResource("Resource_r1pdp")
+attack_movement_velocity = Vector2(54, 0)
+combo_links = PackedStringArray()
+cancel_allowed_tags = PackedStringArray("ability.dodge")
+presentation_profile_id = "heavy_hit"
+trail_color = Color(1, 0.6117647, 0.3019608, 1)

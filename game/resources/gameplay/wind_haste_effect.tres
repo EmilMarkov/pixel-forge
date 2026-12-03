@@ -1,0 +1,35 @@
+[gd_resource type="Resource" script_class="PFGameplayEffect" format=3]
+
+[ext_resource type="Script" path="res://addons/pixel_forge/gameplay/cues/pf_gameplay_cue.gd" id="1_k1cs6"]
+[ext_resource type="Script" path="res://addons/pixel_forge/gameplay/attributes/pf_attribute_modifier.gd" id="2_fyfml"]
+[ext_resource type="Script" path="res://addons/pixel_forge/gameplay/effects/pf_gameplay_effect.gd" id="3_3lik8"]
+
+[sub_resource type="Resource" id="Resource_6nckr"]
+script = ExtResource("2_fyfml")
+attribute_id = "movement_speed"
+operation = 2
+magnitude = 1.35
+set_by_caller_key = "speed_mult"
+required_tags = PackedStringArray()
+blocked_tags = PackedStringArray()
+scale_by_stacks = false
+
+[resource]
+resource_name = "Wind Haste Effect"
+script = ExtResource("3_3lik8")
+effect_id = "ge_haste"
+display_name = "Haste"
+duration_policy = 1
+duration_sec = 4.0
+modifiers = Array[ExtResource("2_fyfml")]([SubResource("Resource_6nckr")])
+asset_tags = PackedStringArray("status.haste")
+granted_tags = PackedStringArray("status.haste")
+required_tags = PackedStringArray()
+blocked_tags = PackedStringArray()
+immunity_tags = PackedStringArray()
+removal_tags = PackedStringArray()
+ongoing_required_tags = PackedStringArray()
+ongoing_blocked_tags = PackedStringArray()
+remove_effects_with_tags = PackedStringArray()
+stacking_policy = 1
+cue_tags = PackedStringArray("cue.haste")

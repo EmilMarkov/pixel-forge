@@ -1,0 +1,33 @@
+[gd_resource type="Resource" script_class="PFGameplayAbility" format=3]
+
+[ext_resource type="Script" path="res://addons/pixel_forge/gameplay/abilities/pf_gameplay_ability.gd" id="1_u0hc1"]
+[ext_resource type="Script" path="res://addons/pixel_forge/gameplay/effects/pf_gameplay_effect.gd" id="2_skawx"]
+
+[resource]
+resource_name = "Mira Resonance Dash"
+script = ExtResource("1_u0hc1")
+ability_id = "dash"
+display_name = "Dash"
+description = "Swift evasive dash consuming Stamina with brief invulnerability."
+trigger_event_tags = PackedStringArray()
+ability_tags = PackedStringArray("ability.dash")
+required_tags = PackedStringArray()
+blocked_tags = PackedStringArray("state.stunned", "state.dashing", "state.dead")
+target_required_tags = PackedStringArray()
+target_blocked_tags = PackedStringArray()
+granted_tags_while_active = PackedStringArray("state.dashing", "state.invulnerable")
+cancel_abilities_with_tags = PackedStringArray("ability.attack")
+block_abilities_with_tags = PackedStringArray()
+costs = {
+"stamina": 20.0
+}
+cooldown_sec = 0.42
+cooldown_tags = PackedStringArray("cooldown.dash")
+cooldown_group_sec = 0.25
+cooldown_group_tags = PackedStringArray("cooldown.dash.group")
+animation_clip = "dash"
+animation_layer = "base"
+duration_sec = 0.16
+cue_tag_on_activate = "cue.dash"
+movement_impulse_speed_px = 224.0
+movement_impulse_tag = "dash"

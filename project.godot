@@ -30,7 +30,6 @@ window/size/viewport_height=270
 window/size/window_width_override=1440
 window/size/window_height_override=810
 window/stretch/mode="canvas_items"
-window/stretch/scale_mode="fractional"
 
 [dotnet]
 
@@ -38,7 +37,7 @@ project/assembly_name="Pixel Forge — Below the Ringing Showcase"
 
 [editor_plugins]
 
-enabled=PackedStringArray("res://addons/godot_ai/plugin.cfg", "res://addons/pixel_forge/plugin.cfg")
+enabled=PackedStringArray("res://addons/godot_ai/plugin.cfg", "res://addons/pixel_forge/plugin.cfg", "res://addons/pixel_forge_studio/plugin.cfg")
 
 [layer_names]
 

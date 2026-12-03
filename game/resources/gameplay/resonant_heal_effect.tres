@@ -1,0 +1,29 @@
+[gd_resource type="Resource" script_class="PFGameplayEffect" format=3]
+
+[ext_resource type="Script" path="res://addons/pixel_forge/gameplay/cues/pf_gameplay_cue.gd" id="1_xg6rx"]
+[ext_resource type="Script" path="res://addons/pixel_forge/gameplay/effects/pf_effect_execution.gd" id="2_8bm8i"]
+[ext_resource type="Script" path="res://addons/pixel_forge/gameplay/attributes/pf_attribute_modifier.gd" id="3_3dmvb"]
+[ext_resource type="Script" path="res://addons/pixel_forge/gameplay/effects/pf_gameplay_effect.gd" id="4_e6mo2"]
+
+[sub_resource type="Resource" id="Resource_jqwn7"]
+script = ExtResource("2_8bm8i")
+mode = 2
+base_magnitude = 30.0
+set_by_caller_key = "heal"
+
+[resource]
+resource_name = "Resonant Heal Effect"
+script = ExtResource("4_e6mo2")
+effect_id = "ge_heal"
+display_name = "Heal"
+execution = SubResource("Resource_jqwn7")
+asset_tags = PackedStringArray("ability.heal")
+granted_tags = PackedStringArray()
+required_tags = PackedStringArray()
+blocked_tags = PackedStringArray()
+immunity_tags = PackedStringArray()
+removal_tags = PackedStringArray()
+ongoing_required_tags = PackedStringArray()
+ongoing_blocked_tags = PackedStringArray()
+remove_effects_with_tags = PackedStringArray()
+cue_tags = PackedStringArray("cue.heal")
