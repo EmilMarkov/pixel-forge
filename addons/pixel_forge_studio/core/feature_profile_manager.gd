@@ -9,7 +9,8 @@ extends RefCounted
 ## - НИКОГДА не перезаписывает существующие пользовательские профили;
 ## - При отключении Studio восстанавливает предыдущее состояние ТОЛЬКО если пользователь сам не сменил профиль!
 
-const PROFILE_NAME := "Pixel Forge — 2D Development"
+const PROFILE_NAME := "PixelForge2D"
+const PROFILE_DISPLAY_NAME := "Pixel Forge — 2D Development"
 const STATE_SECTION := "feature_profile"
 
 var _editor_interface: Object = null

@@ -18,6 +18,7 @@ var _inspector: PFInspectorPlugin = null
 var _anim_dock: PFAnimationTimelineDock = null
 var _gameplay_dock: PFGameplayEditorDock = null
 var _combat_dock: PFCombatEditorDock = null
+var _studio_override_active: bool = false
 
 # Состояние интерактивного 2D-редактирования суставов скелета и разметки спрайтов
 var _edit_skeleton: PFPixelSkeleton2D = null
@@ -29,35 +30,77 @@ var _drag_annot_start_dict: Dictionary = {}
 
 
 func _enter_tree() -> void:
+	Engine.set_meta(&"pf_framework_plugin_ref", self)
 	_registry = REGISTRY_SCRIPT.new()
 	_registry.build_catalog()
 	_registry.register_all_enabled(self)
 
-	_dock = DOCK_SCRIPT.new()
-	add_control_to_dock(EditorPlugin.DOCK_SLOT_RIGHT_UL, _dock)
-	_dock.setup(self, _registry)
-
 	_inspector = INSPECTOR_SCRIPT.new()
 	add_inspector_plugin(_inspector)
 
-	_anim_dock = ANIM_DOCK_SCRIPT.new()
-	_anim_dock.set_undo_redo(get_undo_redo())
-	_anim_dock.annotation_changed.connect(update_overlays)
-	add_control_to_bottom_panel(_anim_dock, "PF Animator")
-
-	_gameplay_dock = GAMEPLAY_DOCK_SCRIPT.new()
-	add_control_to_bottom_panel(_gameplay_dock, "PF Gameplay")
-
-	_combat_dock = COMBAT_DOCK_SCRIPT.new()
-	_combat_dock.set_undo_redo(get_undo_redo())
-	add_control_to_bottom_panel(_combat_dock, "PF Combat")
+	_studio_override_active = Engine.has_meta(&"pf_studio_native_active") and bool(Engine.get_meta(&"pf_studio_native_active"))
+	if not _studio_override_active:
+		_mount_legacy_docks()
 
 	var sel: EditorSelection = get_editor_interface().get_selection()
 	if sel != null and not sel.selection_changed.is_connected(_on_editor_selection_changed):
 		sel.selection_changed.connect(_on_editor_selection_changed)
 
 
+## Вызывается расширенным Studio (если включён), чтобы убрать дублирующие legacy-доки и
+## автоматически восстановить их при отключении Studio (без жёсткой зависимости Framework от Studio!).
+func set_studio_override(active: bool) -> void:
+	if _studio_override_active == active:
+		return
+	_studio_override_active = active
+	if active:
+		_unmount_legacy_docks()
+	else:
+		_mount_legacy_docks()
+	update_overlays()
+
+
+func _mount_legacy_docks() -> void:
+	if _dock == null:
+		_dock = DOCK_SCRIPT.new()
+		add_control_to_dock(EditorPlugin.DOCK_SLOT_RIGHT_UL, _dock)
+		_dock.setup(self, _registry)
+	if _anim_dock == null:
+		_anim_dock = ANIM_DOCK_SCRIPT.new()
+		_anim_dock.set_undo_redo(get_undo_redo())
+		_anim_dock.annotation_changed.connect(update_overlays)
+		add_control_to_bottom_panel(_anim_dock, "PF Animator")
+	if _gameplay_dock == null:
+		_gameplay_dock = GAMEPLAY_DOCK_SCRIPT.new()
+		add_control_to_bottom_panel(_gameplay_dock, "PF Gameplay")
+	if _combat_dock == null:
+		_combat_dock = COMBAT_DOCK_SCRIPT.new()
+		_combat_dock.set_undo_redo(get_undo_redo())
+		add_control_to_bottom_panel(_combat_dock, "PF Combat")
+
+
+func _unmount_legacy_docks() -> void:
+	if _combat_dock != null:
+		remove_control_from_bottom_panel(_combat_dock)
+		_combat_dock.queue_free()
+		_combat_dock = null
+	if _gameplay_dock != null:
+		remove_control_from_bottom_panel(_gameplay_dock)
+		_gameplay_dock.queue_free()
+		_gameplay_dock = null
+	if _anim_dock != null:
+		remove_control_from_bottom_panel(_anim_dock)
+		_anim_dock.queue_free()
+		_anim_dock = null
+	if _dock != null:
+		remove_control_from_docks(_dock)
+		_dock.queue_free()
+		_dock = null
+
+
 func _handles(object: Object) -> bool:
+	if _studio_override_active:
+		return false
 	return object is PFPixelSkeleton2D or object is PFAnimationController2D
 
 
@@ -268,28 +311,15 @@ func _on_editor_selection_changed() -> void:
 
 
 func _exit_tree() -> void:
+	if Engine.has_meta(&"pf_framework_plugin_ref") and Engine.get_meta(&"pf_framework_plugin_ref") == self:
+		Engine.remove_meta(&"pf_framework_plugin_ref")
 	var sel: EditorSelection = get_editor_interface().get_selection()
 	if sel != null and sel.selection_changed.is_connected(_on_editor_selection_changed):
 		sel.selection_changed.disconnect(_on_editor_selection_changed)
-	if _combat_dock != null:
-		remove_control_from_bottom_panel(_combat_dock)
-		_combat_dock.queue_free()
-		_combat_dock = null
-	if _gameplay_dock != null:
-		remove_control_from_bottom_panel(_gameplay_dock)
-		_gameplay_dock.queue_free()
-		_gameplay_dock = null
-	if _anim_dock != null:
-		remove_control_from_bottom_panel(_anim_dock)
-		_anim_dock.queue_free()
-		_anim_dock = null
+	_unmount_legacy_docks()
 	if _inspector != null:
 		remove_inspector_plugin(_inspector)
 		_inspector = null
-	if _dock != null:
-		remove_control_from_docks(_dock)
-		_dock.queue_free()
-		_dock = null
 	if _registry != null:
 		_registry.unregister_all(self)
 		_registry = null

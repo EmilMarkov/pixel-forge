@@ -37,7 +37,7 @@ project/assembly_name="Pixel Forge — Below the Ringing Showcase"
 
 [editor_plugins]
 
-enabled=PackedStringArray("res://addons/godot_ai/plugin.cfg", "res://addons/pixel_forge/plugin.cfg", "res://addons/pixel_forge_studio/plugin.cfg")
+enabled=PackedStringArray("res://addons/godot_ai/plugin.cfg", "res://addons/pixel_forge/plugin.cfg", "res://addons/pixel_forge_animation/plugin.cfg", "res://addons/pixel_forge_combat/plugin.cfg", "res://addons/pixel_forge_gameplay/plugin.cfg", "res://addons/pixel_forge_studio/plugin.cfg")
 
 [layer_names]
 

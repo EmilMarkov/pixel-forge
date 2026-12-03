@@ -78,7 +78,6 @@ stretch = true
 
 [node name="SubViewport" type="SubViewport" parent="ViewportFrame/SubViewportContainer"]
 disable_3d = true
-own_world_2d = true
 transparent_bg = false
 handle_input_locally = false
 canvas_item_default_texture_filter = 0

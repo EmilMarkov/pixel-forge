@@ -86,6 +86,24 @@ func get_model() -> PFTimelineModel:
 	return _model
 
 
+## Выбирает элемент на Timeline и синхронизирует его (реальный Resource или Proxy) со штатным Godot Inspector (§16, §81).
+func select_item_by_id(item_id: String, sync_inspector: bool = true) -> Variant:
+	var it: Dictionary = _model.find_item(item_id)
+	if it.is_empty():
+		return null
+	selected_item_id = item_id
+	var resolved: Variant = _adapter.resolve_selection(it) if _adapter != null else it
+	item_selected.emit(it, resolved)
+	if _ctx != null:
+		if resolved is Object:
+			_ctx.selection_service.select_sub_element(resolved as Object, "timeline_item", sync_inspector, "timeline", {"item_id": item_id})
+		else:
+			_ctx.selection_service.select(resolved, "timeline_item", "timeline", "", "", {"item_id": item_id})
+	if _canvas != null:
+		_canvas.queue_redraw()
+	return resolved
+
+
 func set_playhead(t: float, emit_sig: bool = false) -> void:
 	playhead_time = clampf(t, 0.0, maxf(0.05, _model.duration_sec))
 	_update_playhead_label()
@@ -209,7 +227,7 @@ func _rebuild_track_headers() -> void:
 	var spacer := Label.new()
 	spacer.custom_minimum_size = Vector2(0.0, RULER_H)
 	spacer.text = " Tracks (%.0f FPS)" % (_model.artistic_fps if _model.artistic_fps > 0.0 else _model.simulation_hz)
-	spacer.add_theme_color_override("font_color", PFStudioTheme.COL_TEXT_MUTED)
+	spacer.add_theme_color_override("font_color", PFStudioEditorStyle.ROLE_MUTED)
 	_headers_box.add_child(spacer)
 
 	for i in _model.tracks.size():
@@ -219,7 +237,8 @@ func _rebuild_track_headers() -> void:
 		row.add_theme_constant_override("separation", 3)
 
 		var vis_btn := Button.new()
-		vis_btn.text = "👁" if bool(tr.get("visible", true)) else "·"
+		vis_btn.flat = true
+		vis_btn.text = "●" if bool(tr.get("visible", true)) else "○"
 		vis_btn.custom_minimum_size = Vector2(22.0, 22.0)
 		vis_btn.tooltip_text = "Toggle Track Visibility"
 		vis_btn.pressed.connect(func() -> void:
@@ -230,7 +249,8 @@ func _rebuild_track_headers() -> void:
 		row.add_child(vis_btn)
 
 		var lock_btn := Button.new()
-		lock_btn.text = "🔒" if bool(tr.get("locked", false)) else "🔓"
+		lock_btn.flat = true
+		lock_btn.text = "L" if bool(tr.get("locked", false)) else "·"
 		lock_btn.custom_minimum_size = Vector2(22.0, 22.0)
 		lock_btn.tooltip_text = "Lock / Unlock Track"
 		lock_btn.pressed.connect(func() -> void:
@@ -244,7 +264,7 @@ func _rebuild_track_headers() -> void:
 		lbl.text = String(tr.get("display_name", tr.get("track_id", "")))
 		lbl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		lbl.clip_text = true
-		lbl.add_theme_color_override("font_color", PFStudioTheme.color_for_role(String(tr.get("color_role", "info"))))
+		lbl.add_theme_color_override("font_color", PFStudioEditorStyle.color_for_role(String(tr.get("color_role", "info"))))
 		row.add_child(lbl)
 		_headers_box.add_child(row)
 
@@ -273,21 +293,26 @@ func _x_to_time(x: float) -> float:
 func _draw_timeline_canvas() -> void:
 	var sz: Vector2 = _canvas.size
 	var fnt: Font = ThemeDB.fallback_font
-	_canvas.draw_rect(Rect2(Vector2.ZERO, sz), PFStudioTheme.COL_BG_DARK, true)
+	var bg_col: Color = PFStudioEditorStyle.get_theme_color(&"dark_color_2", &"Editor", Color("#1b1f27"))
+	var hdr_col: Color = PFStudioEditorStyle.get_theme_color(&"dark_color_3", &"Editor", Color("#141820"))
+	var border_col: Color = PFStudioEditorStyle.get_theme_color(&"separator", &"Editor", Color(1.0, 1.0, 1.0, 0.14))
+	var txt_col: Color = PFStudioEditorStyle.get_theme_color(&"font_color", &"Editor", Color(0.88, 0.90, 0.94))
+	var muted_col: Color = PFStudioEditorStyle.ROLE_MUTED
+	_canvas.draw_rect(Rect2(Vector2.ZERO, sz), bg_col, true)
 
 	# 1. Линейка времени (Ruler)
-	_canvas.draw_rect(Rect2(0.0, 0.0, sz.x, RULER_H), PFStudioTheme.COL_BG_HEADER, true)
-	_canvas.draw_line(Vector2(0.0, RULER_H), Vector2(sz.x, RULER_H), PFStudioTheme.COL_BORDER, 1.0)
+	_canvas.draw_rect(Rect2(0.0, 0.0, sz.x, RULER_H), hdr_col, true)
+	_canvas.draw_line(Vector2(0.0, RULER_H), Vector2(sz.x, RULER_H), border_col, 1.0)
 	var step_s: float = 0.05 if px_per_sec >= 500.0 else (0.10 if px_per_sec >= 220.0 else 0.25)
 	var dur: float = maxf(0.2, _model.duration_sec)
 	var t_tick: float = 0.0
 	while t_tick <= dur + step_s:
 		var x: float = _time_to_x(t_tick)
 		_canvas.draw_line(Vector2(x, RULER_H - 8.0), Vector2(x, sz.y), Color(1.0, 1.0, 1.0, 0.06), 1.0)
-		_canvas.draw_line(Vector2(x, RULER_H - 9.0), Vector2(x, RULER_H), PFStudioTheme.COL_TEXT_MUTED, 1.0)
+		_canvas.draw_line(Vector2(x, RULER_H - 9.0), Vector2(x, RULER_H), muted_col, 1.0)
 		if fnt != null:
 			var t_lbl: String = "f%d" % seconds_to_frame(t_tick) if show_frames else ("%.2fs" % t_tick)
-			_canvas.draw_string(fnt, Vector2(x + 2.0, 13.0), t_lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, PFStudioTheme.COL_TEXT_MUTED)
+			_canvas.draw_string(fnt, Vector2(x + 2.0, 13.0), t_lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, muted_col)
 		t_tick += step_s
 
 	# 2. Дорожки и элементы
@@ -305,7 +330,7 @@ func _draw_timeline_canvas() -> void:
 			var iid: String = String(it["item_id"])
 			var st: float = float(it["start_time"])
 			var en: float = float(it["end_time"])
-			var col: Color = PFStudioTheme.color_for_role(String(it.get("color_role", "info")))
+			var col: Color = PFStudioEditorStyle.color_for_role(String(it.get("color_role", "info")))
 			var is_sel: bool = (iid == selected_item_id)
 			var prov_tag: String = _provenance_badge(String(it.get("provenance", PFTimelineModel.PROVENANCE_AUTHORED)))
 			if locked or not bool(it.get("editable", true)):
@@ -319,7 +344,7 @@ func _draw_timeline_canvas() -> void:
 				if is_sel:
 					_canvas.draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]]), Color.WHITE, 1.5)
 				if fnt != null:
-					_canvas.draw_string(fnt, Vector2(cx + 8.0, cy + 4.0), "%s %s" % [prov_tag, String(it["label"])], HORIZONTAL_ALIGNMENT_LEFT, -1, 10, PFStudioTheme.COL_TEXT)
+					_canvas.draw_string(fnt, Vector2(cx + 8.0, cy + 4.0), "%s %s" % [prov_tag, String(it["label"])], HORIZONTAL_ALIGNMENT_LEFT, -1, 10, txt_col)
 			else:
 				var x0: float = _time_to_x(st)
 				var x1: float = maxf(x0 + 8.0, _time_to_x(en))
@@ -327,7 +352,7 @@ func _draw_timeline_canvas() -> void:
 				_canvas.draw_rect(rect, Color(col.r, col.g, col.b, 0.42 if not is_sel else 0.72), true)
 				_canvas.draw_rect(rect, Color.WHITE if is_sel else col, false, 1.5 if is_sel else 1.0)
 				if fnt != null and rect.size.x > 26.0:
-					_canvas.draw_string(fnt, Vector2(rect.position.x + 4.0, rect.position.y + 13.0), "%s %s" % [prov_tag, String(it["label"])], HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 6.0, 10, PFStudioTheme.COL_TEXT)
+					_canvas.draw_string(fnt, Vector2(rect.position.x + 4.0, rect.position.y + 13.0), "%s %s" % [prov_tag, String(it["label"])], HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 6.0, 10, txt_col)
 
 	# 3. Playhead
 	var px: float = _time_to_x(playhead_time)
@@ -362,12 +387,7 @@ func _on_canvas_gui_input(ev: InputEvent) -> void:
 			var hit: Dictionary = _hit_test_item(mb.position)
 			if not hit.is_empty():
 				var it: Dictionary = hit["item"] as Dictionary
-				selected_item_id = String(it["item_id"])
-				var resolved: Variant = _adapter.resolve_selection(it) if _adapter != null else it
-				item_selected.emit(it, resolved)
-				if _ctx != null:
-					var active_doc: PFStudioDocument = _ctx.document_manager.get_active_document()
-					_ctx.selection_service.select(resolved, "timeline_item", "timeline", _ctx.workspace_manager.get_active_workspace_id(), active_doc.document_id if active_doc != null else "", {"item_id": selected_item_id})
+				select_item_by_id(String(it["item_id"]), true)
 				if bool(it.get("editable", true)) and not _model.is_track_locked(String(it["track_id"])):
 					_begin_drag(selected_item_id, String(hit["part"]), mb.position.x, float(it["start_time"]), float(it["end_time"]))
 				_canvas.queue_redraw()

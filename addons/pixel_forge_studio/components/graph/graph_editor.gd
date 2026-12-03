@@ -1,16 +1,19 @@
 @tool
 class_name PFStudioGraphEditor
 extends VBoxContainer
-## Переиспользуемый фундамент графового редактора поверх Godot GraphEdit/GraphNode (§§46-47).
+## Переиспользуемый графовый редактор поверх Godot GraphEdit/GraphNode (§44, §§46-47).
 ##
-## НЕ создаёт отдельный графовый runtime:
-## - Редактирует/отображает реальные `PFComboDefinition` (узлы, переходы, Hit-Confirm, валидация, позиции узлов);
-## - Отображает read-only граф зависимостей ресурсов с честным указанием ограничений.
+## - Полностью наследует тему Godot Editor (без чужеродных цветов);
+## - Редактирует реальные `PFComboDefinition` с Undo/Redo, Fit Graph, Auto Layout и
+##   прямой синхронизацией выбранного узла (ComboNodeProxy) / перехода со штатным Godot Inspector;
+## - Отображает read-only граф зависимостей ресурсов с кликом -> Inspector!
 
 signal graph_node_selected(node_data: Dictionary)
+signal node_object_selected(obj: Object)
 signal graph_modified(resource: Resource)
 
 @onready var _title_lbl: Label = $HeaderBar/TitleLabel
+@onready var _fit_btn: Button = $HeaderBar/FitGraphBtn
 @onready var _auto_layout_btn: Button = $HeaderBar/AutoLayoutBtn
 @onready var _validate_btn: Button = $HeaderBar/ValidateBtn
 @onready var _graph: GraphEdit = $GraphEdit
@@ -21,12 +24,22 @@ var _combo_resource: Resource = null
 var _read_only: bool = false
 var _saved_positions: Dictionary = {} # node_id -> Vector2
 var _nodes_by_id: Dictionary = {}
+var _entry_index_by_node_id: Dictionary = {}
+var _dep_res_by_node_id: Dictionary = {}
+var _active_proxy: Resource = null
 
 
 func _ready() -> void:
+	if _fit_btn != null:
+		_fit_btn.icon = PFStudioEditorStyle.get_pf_icon("fit", _fit_btn)
+		_fit_btn.text = PFStudioL10n.tr_key("act.fit_graph", "Fit Graph")
+		_fit_btn.pressed.connect(fit_graph)
 	if _auto_layout_btn != null:
+		_auto_layout_btn.text = PFStudioL10n.tr_key("act.auto_layout", "Auto Layout")
 		_auto_layout_btn.pressed.connect(_auto_layout_nodes)
 	if _validate_btn != null:
+		_validate_btn.icon = PFStudioEditorStyle.get_pf_icon("validate", _validate_btn)
+		_validate_btn.text = PFStudioL10n.tr_key("act.validate", "Validate")
 		_validate_btn.pressed.connect(_validate_current_graph)
 	if _graph != null:
 		_graph.connection_request.connect(_on_connection_request)
@@ -38,7 +51,6 @@ func setup(ctx: PFStudioContext) -> void:
 	_ctx = ctx
 
 
-## Загружает реальный `PFComboDefinition` для просмотра и редактирования переходов (§47).
 func load_combo_definition(combo_res: Resource) -> void:
 	_combo_resource = combo_res
 	_read_only = false
@@ -47,21 +59,23 @@ func load_combo_definition(combo_res: Resource) -> void:
 		_set_status("Select a PFComboDefinition resource to inspect its Combo Graph.")
 		return
 	if _title_lbl != null:
-		_title_lbl.text = "Combo Graph — %s (Editable Transitions)" % String(combo_res.get("combo_id"))
+		_title_lbl.text = "Combo Graph — %s" % String(combo_res.get("combo_id"))
 
 	var entries_v: Variant = combo_res.get("entry_nodes")
 	var transitions_v: Variant = combo_res.get("transitions")
 	var entry_arr: Array = entries_v as Array if entries_v is Array else []
 	var trans_arr: Array = transitions_v as Array if transitions_v is Array else []
 
-	# Собираем уникальные узлы из реальных entry_nodes и transitions PFComboDefinition!
-	var node_attack_map: Dictionary = {} # node_id -> attack_id
-	for en_v in entry_arr:
-		if en_v is Dictionary:
-			var en: Dictionary = en_v as Dictionary
+	var node_attack_map: Dictionary = {}
+	var node_action_map: Dictionary = {}
+	for i in entry_arr.size():
+		if entry_arr[i] is Dictionary:
+			var en: Dictionary = entry_arr[i] as Dictionary
 			var nid: String = String(en.get("node_id", en.get("attack_id", "")))
 			if nid != "":
 				node_attack_map[nid] = String(en.get("attack_id", nid))
+				node_action_map[nid] = String(en.get("action_id", ""))
+				_entry_index_by_node_id[nid] = i
 	for tr_v in trans_arr:
 		if tr_v is Dictionary:
 			var tr: Dictionary = tr_v as Dictionary
@@ -71,12 +85,13 @@ func load_combo_definition(combo_res: Resource) -> void:
 				node_attack_map[fn] = fn
 			if tn != "":
 				node_attack_map[tn] = String(tr.get("to_attack_id", tn))
+				if not node_action_map.has(tn):
+					node_action_map[tn] = String(tr.get("action_id", ""))
 
-	# 1. Создаём стартовый узел Entry
-	var entry_gn := _create_node("ENTRY", "Combo Entry", ["Entries: %d" % entry_arr.size()], Color("#4ec98b"), Vector2(20.0, 120.0), false, true)
+	var entry_gn := _create_node("ENTRY", "Combo Entry", ["Entries: %d" % entry_arr.size()], PFStudioEditorStyle.ROLE_OK, Vector2(24.0, 196.0), false, true)
 	entry_gn.set_meta("node_data", {"kind": "entry", "entry_count": entry_arr.size()})
 
-	# 2. Вычисляем слои (BFS-глубина от Entry), чтобы граф не перекрывался!
+	# BFS-слои для читаемой раскладки без перекрытий (§44)
 	var depths: Dictionary = {}
 	var queue: Array[String] = []
 	for en_v in entry_arr:
@@ -96,42 +111,39 @@ func load_combo_definition(combo_res: Resource) -> void:
 				if nxt != "" and not depths.has(nxt):
 					depths[nxt] = dcur + 1
 					queue.append(nxt)
+
 	var layer_rows: Dictionary = {}
 	for nid_v in node_attack_map.keys():
 		var nid: String = String(nid_v)
 		var atk_id: String = String(node_attack_map[nid_v])
+		var act_s: String = String(node_action_map.get(nid, ""))
 		var layer: int = int(depths.get(nid, 2))
 		var row: int = int(layer_rows.get(layer, 0))
 		layer_rows[layer] = row + 1
-		var def_pos := Vector2(20.0 + float(layer) * 245.0, 20.0 + float(row) * 92.0)
+		var def_pos := Vector2(24.0 + float(layer) * 265.0, 76.0 + float(row) * 102.0)
 		var pos: Vector2 = _saved_positions.get(nid, def_pos) as Vector2
-		var gn := _create_node(nid, nid, [atk_id], PFStudioTheme.ROLE_ACTIVE, pos, true, true)
+		var lines: Array[String] = ["Attack: " + atk_id]
+		if act_s != "":
+			lines.append("Input: " + act_s)
+		var gn := _create_node(nid, nid, lines, PFStudioEditorStyle.ROLE_ACTIVE, pos, true, true)
 		gn.set_meta("node_data", {"kind": "combo_node", "node_id": nid, "attack_id": atk_id})
-	if _graph != null:
-		_graph.zoom = 0.85
-		_graph.scroll_offset = Vector2(-10.0, -10.0)
 
-	# 3. Связи Entry -> Nodes
 	for en_v in entry_arr:
 		if en_v is Dictionary:
 			var target_nid: String = String((en_v as Dictionary).get("node_id", (en_v as Dictionary).get("attack_id", "")))
 			if _nodes_by_id.has(target_nid):
 				_graph.connect_node("ENTRY", 0, target_nid, 0)
-
-	# 4. Реальные переходы Combo Transitions
 	for tr_v in trans_arr:
-		if not (tr_v is Dictionary):
-			continue
-		var tr: Dictionary = tr_v as Dictionary
-		var from_n: String = String(tr.get("from_node_id", ""))
-		var to_n: String = String(tr.get("to_node_id", tr.get("to_attack_id", "")))
-		if _nodes_by_id.has(from_n) and _nodes_by_id.has(to_n):
-			_graph.connect_node(from_n, 0, to_n, 0)
+		if tr_v is Dictionary:
+			var from_n: String = String((tr_v as Dictionary).get("from_node_id", ""))
+			var to_n: String = String((tr_v as Dictionary).get("to_node_id", (tr_v as Dictionary).get("to_attack_id", "")))
+			if _nodes_by_id.has(from_n) and _nodes_by_id.has(to_n):
+				_graph.connect_node(from_n, 0, to_n, 0)
 
-	_set_status("Loaded Combo '%s': %d nodes, %d transitions." % [String(combo_res.get("combo_id")), node_attack_map.size(), trans_arr.size()])
+	fit_graph()
+	_set_status("Combo '%s': %d nodes, %d transitions. Click any node to edit in Godot Inspector." % [String(combo_res.get("combo_id")), node_attack_map.size(), trans_arr.size()])
 
 
-## Отображает read-only граф зависимостей ресурса (Ability -> Effects / Attack -> DamageProfile & Hitboxes, §47).
 func load_dependency_graph(root_res: Resource) -> void:
 	_combo_resource = null
 	_read_only = true
@@ -141,9 +153,10 @@ func load_dependency_graph(root_res: Resource) -> void:
 		return
 	var rtype: String = PFStudioModuleBridge.get_effective_class_name(root_res)
 	if _title_lbl != null:
-		_title_lbl.text = "Dependency Graph [Read-Only] — %s" % rtype
+		_title_lbl.text = "Dependencies (Read-Only) — %s" % rtype
 	var root_nm: String = root_res.resource_name if root_res.resource_name != "" else root_res.resource_path.get_file()
-	_create_node("ROOT", "%s (%s)" % [root_nm, rtype], [root_res.resource_path], PFStudioTheme.COL_ACCENT, Vector2(40.0, 90.0), false, true)
+	_create_node("ROOT", "%s (%s)" % [root_nm, rtype], [root_res.resource_path], PFStudioEditorStyle.ROLE_BONE, Vector2(36.0, 90.0), false, true)
+	_dep_res_by_node_id["ROOT"] = root_res
 
 	var dep_i: int = 0
 	for prop in root_res.get_property_list():
@@ -155,7 +168,8 @@ func load_dependency_graph(root_res: Resource) -> void:
 			var dr: Resource = val as Resource
 			var did: String = "DEP_%d" % dep_i
 			var dcls: String = PFStudioModuleBridge.get_effective_class_name(dr)
-			_create_node(did, "%s: %s" % [pname, dcls], [dr.resource_path if dr.resource_path != "" else "<Embedded>"], PFStudioTheme.ROLE_VFX, Vector2(320.0, 30.0 + float(dep_i) * 95.0), true, false)
+			_create_node(did, "%s: %s" % [pname, dcls], [dr.resource_path if dr.resource_path != "" else "<Embedded>"], PFStudioEditorStyle.ROLE_COMBO, Vector2(340.0, 28.0 + float(dep_i) * 96.0), true, false)
+			_dep_res_by_node_id[did] = dr
 			_graph.connect_node("ROOT", 0, did, 0)
 			dep_i += 1
 		elif val is Array:
@@ -164,10 +178,32 @@ func load_dependency_graph(root_res: Resource) -> void:
 					var dr2: Resource = el as Resource
 					var did2: String = "DEP_%d" % dep_i
 					var dcls2: String = PFStudioModuleBridge.get_effective_class_name(dr2)
-					_create_node(did2, "%s[]: %s" % [pname, dcls2], [dr2.resource_path if dr2.resource_path != "" else "<Embedded>"], PFStudioTheme.ROLE_ANIMATION, Vector2(320.0, 30.0 + float(dep_i) * 95.0), true, false)
+					_create_node(did2, "%s[]: %s" % [pname, dcls2], [dr2.resource_path if dr2.resource_path != "" else "<Embedded>"], PFStudioEditorStyle.ROLE_IK, Vector2(340.0, 28.0 + float(dep_i) * 96.0), true, false)
+					_dep_res_by_node_id[did2] = dr2
 					_graph.connect_node("ROOT", 0, did2, 0)
 					dep_i += 1
-	_set_status("Read-only dependency view: %d linked resources." % dep_i)
+	fit_graph()
+	_set_status("Linked resources: %d. Click any node to open in Godot Inspector." % dep_i)
+
+
+func fit_graph() -> void:
+	if _graph == null or _nodes_by_id.is_empty():
+		return
+	var min_p := Vector2(1e6, 1e6)
+	var max_p := Vector2(-1e6, -1e6)
+	for gn_v in _nodes_by_id.values():
+		var gn: GraphNode = gn_v as GraphNode
+		if gn == null:
+			continue
+		var p: Vector2 = gn.position_offset
+		var sz: Vector2 = gn.custom_minimum_size
+		min_p = Vector2(minf(min_p.x, p.x), minf(min_p.y, p.y))
+		max_p = Vector2(maxf(max_p.x, p.x + sz.x), maxf(max_p.y, p.y + sz.y))
+	var span: Vector2 = (max_p - min_p).max(Vector2(240.0, 140.0))
+	var avail: Vector2 = _graph.size if _graph.size.x > 120.0 else Vector2(820.0, 420.0)
+	var z: float = clampf(minf((avail.x - 60.0) / span.x, (avail.y - 84.0) / span.y), 0.65, 1.15)
+	_graph.zoom = z
+	_graph.scroll_offset = min_p * z - Vector2(20.0, 58.0)
 
 
 func get_node_count() -> int:
@@ -178,16 +214,27 @@ func get_connection_count() -> int:
 	return _graph.get_connection_list().size() if _graph != null else 0
 
 
+func select_node_by_id(nid: String) -> Object:
+	if not _nodes_by_id.has(nid):
+		return null
+	var gn: GraphNode = _nodes_by_id[nid] as GraphNode
+	if gn != null:
+		gn.selected = true
+		_on_graph_node_selected(gn)
+		return _active_proxy if _active_proxy != null else _dep_res_by_node_id.get(nid, _combo_resource)
+	return null
+
+
 func _create_node(nid: String, title_txt: String, lines: Array[String], accent: Color, pos: Vector2, has_in: bool, has_out: bool) -> GraphNode:
 	var gn := GraphNode.new()
 	gn.name = nid
+	gn.set_meta("pf_node_id", nid)
 	gn.title = title_txt
 	gn.position_offset = pos
-	gn.custom_minimum_size = Vector2(180.0, 68.0)
+	gn.custom_minimum_size = Vector2(PFStudioEditorStyle.px(210), PFStudioEditorStyle.px(74))
 	for ln in lines:
 		var l := Label.new()
 		l.text = ln
-		l.add_theme_color_override("font_color", PFStudioTheme.COL_TEXT)
 		gn.add_child(l)
 	if gn.get_child_count() == 0:
 		var sp := Label.new(); sp.text = " "
@@ -200,9 +247,7 @@ func _create_node(nid: String, title_txt: String, lines: Array[String], accent: 
 
 
 func _on_connection_request(from_node: StringName, from_port: int, to_node: StringName, to_port: int) -> void:
-	if _read_only or _combo_resource == null or String(from_node) == String(to_node):
-		return
-	if String(from_node) == "ENTRY":
+	if _read_only or _combo_resource == null or String(from_node) == String(to_node) or String(from_node) == "ENTRY":
 		return
 	var trans_raw: Variant = _combo_resource.get("transitions")
 	var old_trans: Array = (trans_raw as Array).duplicate(true) if trans_raw is Array else []
@@ -212,17 +257,10 @@ func _on_connection_request(from_node: StringName, from_port: int, to_node: Stri
 			_set_status("Transition %s -> %s already exists." % [String(from_node), String(to_node)])
 			return
 	new_trans.append({
-		"from_node_id": String(from_node),
-		"to_node_id": String(to_node),
-		"to_attack_id": String(to_node),
-		"action_id": "attack.light",
-		"hit_confirm": 0,
-		"require_combo_window": true,
-		"required_tags": PackedStringArray(),
-		"blocked_tags": PackedStringArray(),
-		"target_required_tags": PackedStringArray(),
-		"priority": 10,
-		"is_cycle_link": false,
+		"from_node_id": String(from_node), "to_node_id": String(to_node), "to_attack_id": String(to_node),
+		"action_id": "attack.light", "hit_confirm": 0, "require_combo_window": true,
+		"required_tags": PackedStringArray(), "blocked_tags": PackedStringArray(),
+		"target_required_tags": PackedStringArray(), "priority": 10, "is_cycle_link": false,
 	})
 	if _ctx != null and _ctx.undo_redo != null:
 		_ctx.undo_redo.commit_property_edit("Connect Combo %s->%s" % [String(from_node), String(to_node)], _combo_resource, &"transitions", old_trans, new_trans, func() -> void:
@@ -259,35 +297,67 @@ func _on_disconnection_request(from_node: StringName, _from_port: int, to_node: 
 
 
 func _on_graph_node_selected(node: Node) -> void:
-	if node != null and node.has_meta("node_data"):
+	if node == null:
+		return
+	var nid: String = String(node.get_meta("pf_node_id", String(node.name)))
+	if node.has_meta("node_data"):
 		var d: Dictionary = node.get_meta("node_data") as Dictionary
 		graph_node_selected.emit(d)
+	# Синхронизируем выбранный узел со ШТАТНЫМ Godot Inspector (§16, §44)!
+	if _read_only and _dep_res_by_node_id.has(nid):
+		var dep_r: Resource = _dep_res_by_node_id[nid] as Resource
+		_active_proxy = dep_r
+		node_object_selected.emit(dep_r)
+		return
+	if _combo_resource != null:
+		if nid == "ENTRY":
+			_active_proxy = _combo_resource
+			node_object_selected.emit(_combo_resource)
+		elif _entry_index_by_node_id.has(nid):
+			var proxy := PFStudioSubElementProxies.ComboNodeProxy.new()
+			proxy.bind_entry(_combo_resource, int(_entry_index_by_node_id[nid]), _ctx.undo_redo if _ctx != null else null, func() -> void:
+				load_combo_definition(_combo_resource)
+			)
+			_active_proxy = proxy
+			node_object_selected.emit(proxy)
+		else:
+			# Ищем переход, ведущий к этому узлу, чтобы можно было редактировать переход в Inspector!
+			var trans_v: Variant = _combo_resource.get("transitions")
+			if trans_v is Array:
+				for i in (trans_v as Array).size():
+					var tr: Dictionary = (trans_v as Array)[i] as Dictionary
+					if String(tr.get("to_node_id", "")) == nid:
+						var tproxy := PFStudioSubElementProxies.ComboTransitionProxy.new()
+						tproxy.bind(_combo_resource, i, _ctx.undo_redo if _ctx != null else null, func() -> void:
+							load_combo_definition(_combo_resource)
+						)
+						_active_proxy = tproxy
+						node_object_selected.emit(tproxy)
+						return
+			node_object_selected.emit(_combo_resource)
 
 
 func _auto_layout_nodes() -> void:
-	var idx: int = 0
-	for nid in _nodes_by_id.keys():
-		var gn: GraphNode = _nodes_by_id[nid] as GraphNode
-		if nid == "ENTRY" or nid == "ROOT":
-			gn.position_offset = Vector2(30.0, 90.0)
-		else:
-			gn.position_offset = Vector2(260.0 + float(idx % 3) * 230.0, 40.0 + float(idx / 3) * 140.0)
-			idx += 1
-		_saved_positions[nid] = gn.position_offset
+	_saved_positions.clear()
+	if _combo_resource != null:
+		load_combo_definition(_combo_resource)
+	else:
+		fit_graph()
 
 
 func _validate_current_graph() -> void:
 	if _combo_resource != null and _ctx != null:
 		var issues: Array[Dictionary] = _ctx.validation_service.validate_resource(_combo_resource)
-		if issues.is_empty():
-			_set_status("Graph Validation OK: 0 issues.")
-		else:
-			_set_status("Graph Validation: %d issues found (see Inspector -> Validation)." % issues.size())
+		_set_status("Graph Validation OK: 0 issues." if issues.is_empty() else "Graph Validation: %d issues found." % issues.size())
 	else:
 		_set_status("Dependency graph is read-only.")
 
 
 func _clear_graph() -> void:
+	_nodes_by_id.clear()
+	_entry_index_by_node_id.clear()
+	_dep_res_by_node_id.clear()
+	_active_proxy = null
 	if _graph == null:
 		return
 	_graph.clear_connections()
@@ -295,7 +365,6 @@ func _clear_graph() -> void:
 		if ch is GraphNode:
 			_graph.remove_child(ch)
 			ch.queue_free()
-	_nodes_by_id.clear()
 
 
 func _set_status(msg: String) -> void:

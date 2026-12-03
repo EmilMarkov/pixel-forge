@@ -33,10 +33,11 @@ func build_model() -> PFTimelineModel:
 	m.artistic_fps = 12.0
 	m.simulation_hz = 60.0
 
-	# Дорожки (§56)
+	# Дорожки (§56 — разделяем Combo и Cancel для чистой читаемости без наложения меток!)
 	m.tracks.append(PFTimelineModel.make_track("phases", "Attack Phases", "phase", "startup"))
 	m.tracks.append(PFTimelineModel.make_track("hitbox", "Hitbox Windows", "hitbox", "active"))
-	m.tracks.append(PFTimelineModel.make_track("combo_cancel", "Combo & Cancel", "cancel", "cancel"))
+	m.tracks.append(PFTimelineModel.make_track("combo", "Combo Windows", "combo", "combo"))
+	m.tracks.append(PFTimelineModel.make_track("cancel", "Cancel Windows", "cancel", "cancel"))
 	m.tracks.append(PFTimelineModel.make_track("defense", "Armor / Defense", "defense", "defense"))
 	m.tracks.append(PFTimelineModel.make_track("events", "Anim Events & Cues", "event", "event"))
 
@@ -70,14 +71,16 @@ func build_model() -> PFTimelineModel:
 		var we: float = float(w.get("end_time_sec"))
 		var track_id: String = "hitbox"
 		var role: String = "active"
-		if wtype_i == 0: # HITBOX
+		if wtype_i == 0 or wtype_i == 1: # DAMAGE / HITBOX
 			track_id = "hitbox"; role = "active"
-		elif wtype_i == 1 or wtype_i == 2: # COMBO / CANCEL
-			track_id = "combo_cancel"; role = "cancel"
-		elif wtype_i == 3 or wtype_i == 4 or wtype_i == 5: # PARRY / ARMOR / INVULN
+		elif wtype_i == 6: # COMBO
+			track_id = "combo"; role = "combo"
+		elif wtype_i == 7: # CANCEL
+			track_id = "cancel"; role = "cancel"
+		elif wtype_i == 3 or wtype_i == 4 or wtype_i == 5: # INVULNERABILITY / ARMOR / PARRY
 			track_id = "defense"; role = "defense"
 		else:
-			track_id = "combo_cancel"; role = "animation"
+			track_id = "events"; role = "animation"
 
 		var iid: String = "win:%d:%s" % [i, wid]
 		_window_map[iid] = w

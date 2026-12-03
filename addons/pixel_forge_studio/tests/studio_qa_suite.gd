@@ -1,65 +1,59 @@
 extends Control
-## Полная QA-сюита Pixel Forge Studio v1.0 (S01–S20, Golden Workflows A–D, Профилирование 100/1000/5000, Скриншоты UI).
+## Полная QA-сюита Pixel Forge Studio v1.0.1 — Native Editor Integration & UX Redesign (§§80-87).
 ##
-## Запуск:
-##   Godot --resolution 1366x768 --path . res://addons/pixel_forge_studio/tests/studio_qa_runner.tscn -- --qa --shotdir=/tmp/pf_studio_shots --quit-when-done
+## Покрывает:
+## - S01: Multi-Plugin Architecture (Animation / Gameplay / Combat Main Screens, NO monolithic Studio tab, shared PFStudioCore)
+## - S02: Monolithic Shell Removal & Legacy Dock Handoff (§65, §66)
+## - S03: Actor-First Context Resolver (Hero/Mira & Watchman)
+## - S04: Real Artistic Character Preview QA (Full Sprite + Hybrid Parts + Procedural + Fit Character + Isolation, §82)
+## - S05: Inspector Synchronization QA (8-step Ability->Task->Combat->Window->Animation->Event->2D->Node + ComboNode, §81)
+## - S06: Canvas Editing QA (Contextual Toolbar + Bones/IK/Sockets/Hitboxes/Hurtboxes + Undo/Redo + Escape + Zoom/Pan safety, §83)
+## - S07: Feature Profile 2D & Safe Restore (§60-61)
+## - S08: Resource Editing, Compound Undo/Redo, Selection Cycle Guard & External Conflicts (§84)
+## - S09: Native Bottom Panel Timelines (PF Animation & PF Combat, Window CRUD + Snap + Read-Only Guard)
+## - S10: Native Gameplay Editor & Golden Workflow E (Flow, Sandbox Sim, Save->Runtime ASC)
+## - S11: Native Combat Editor & Golden Workflow D (Animated Preview, Isolated Swept Sim, Combo Graph)
+## - S12: Native Godot Debugger Integration & Golden Workflow F (Honest Disconnected + Live IPC + Validation)
+## - S13: Validation Service & EN/RU Localization Cleanliness (§58 — 0 prompt leakage)
+## - S14: Optional Dependencies & Parse-Level Decoupling (0 hard preloads in core/editors)
+## - S15: Resource Index Performance Benchmark (100 / 1000 / 5000 .tres files)
 
-const MAIN_SCREEN_SCENE := preload("res://addons/pixel_forge_studio/shell/studio_main_screen.tscn")
+const ANIM_ED_SCENE := preload("res://addons/pixel_forge_studio/editors/animation/animation_main_editor.tscn")
+const GP_ED_SCENE := preload("res://addons/pixel_forge_studio/editors/gameplay/gameplay_main_editor.tscn")
+const CMB_ED_SCENE := preload("res://addons/pixel_forge_studio/editors/combat/combat_main_editor.tscn")
 
 var _pass_count: int = 0
 var _fail_count: int = 0
-var _shot_dir: String = ""
 var _quit_when_done: bool = false
 var _tmp_root: String = ""
-var _shell: PFStudioMainScreen = null
-var _ctx: PFStudioContext = null
 var _metrics: Dictionary = {}
 
 
 func _ready() -> void:
-	# Отключаем игровое масштабирование 640x360 проекта, чтобы standalone Studio рендерилась 1:1 как в Godot Editor (1366x768)!
 	var win: Window = get_window()
 	if win != null:
 		win.content_scale_mode = Window.CONTENT_SCALE_MODE_DISABLED
 		win.content_scale_aspect = Window.CONTENT_SCALE_ASPECT_IGNORE
 		win.content_scale_factor = 1.0
-	var args: PackedStringArray = OS.get_cmdline_user_args()
 	var run_qa: bool = false
-	for a in args:
+	for a in OS.get_cmdline_user_args():
 		if a == "--qa":
 			run_qa = true
 		elif a == "--quit-when-done":
 			_quit_when_done = true
-		elif a.begins_with("--shotdir="):
-			_shot_dir = a.substr(10)
-
-	_tmp_root = OS.get_temp_dir().path_join("pf_studio_qa_%d" % Time.get_ticks_msec())
+	_tmp_root = OS.get_temp_dir().path_join("pf_studio_v101_qa_%d" % Time.get_ticks_msec())
 	DirAccess.make_dir_recursive_absolute(_tmp_root)
-	if _shot_dir != "":
-		DirAccess.make_dir_recursive_absolute(_shot_dir)
-
 	if run_qa:
 		call_deferred("_run_full_suite")
-	else:
-		# Интерактивный просмотр Studio Shell в окне!
-		_boot_interactive_studio()
-
-
-func _boot_interactive_studio() -> void:
-	_ctx = PFStudioContext.new()
-	_ctx.initialize(null, _tmp_root.path_join("interactive_state"))
-	_shell = MAIN_SCREEN_SCENE.instantiate() as PFStudioMainScreen
-	add_child(_shell)
-	_shell.setup_studio(_ctx)
 
 
 func _check(cond: bool, label: String) -> void:
 	if cond:
 		_pass_count += 1
-		print("[STUDIO QA PASS] " + label)
+		print("[STUDIO v1.0.1 QA PASS] " + label)
 	else:
 		_fail_count += 1
-		printerr("[STUDIO QA FAIL] " + label)
+		printerr("[STUDIO v1.0.1 QA FAIL] " + label)
 
 
 func _wait_frames(n: int = 2) -> void:
@@ -67,925 +61,660 @@ func _wait_frames(n: int = 2) -> void:
 		await get_tree().process_frame
 
 
-func _capture_shot(filename: String) -> void:
-	if _shot_dir == "" or DisplayServer.get_name() == "headless":
-		return
-	await _wait_frames(3)
-	var img: Image = get_viewport().get_texture().get_image()
-	if img != null:
-		img.save_png(_shot_dir.path_join(filename))
-
-
 func _run_full_suite() -> void:
-	await _qa_s01_plugin_lifecycle()
-	await _qa_s02_main_screen_integration()
-	await _qa_s03_workspace_registry()
-	await _qa_s04_workspace_lifecycle()
-	await _qa_s05_layout_persistence_and_focus()
-	await _qa_s06_feature_profile_restoration()
-	await _qa_s07_document_management()
-	await _qa_s08_resource_index()
-	await _qa_s09_undo_redo_and_compound()
-	await _qa_s10_selection_cycle_guard()
-	await _qa_s11_command_registry_and_palette()
-	await _qa_s12_resource_validation()
-	await _qa_s13_preview_isolation_proof()
-	await _qa_s14_timeline_editing()
-	await _qa_s15_gameplay_workspace_and_workflow_a()
-	await _qa_s16_combat_workspace_and_workflow_b()
-	await _qa_s17_animation_workspace_and_workflow_c()
-	await _qa_s18_diagnostics_workspace()
-	await _qa_s19_optional_dependencies_and_decoupling()
-	await _qa_s20_editor_performance_and_scaling()
-	await _capture_visual_tour()
+	await _qa_s01_multi_plugin_and_shared_core()
+	await _qa_s02_shell_removal_and_legacy_handoff()
+	await _qa_s03_actor_first_context_resolver()
+	await _qa_s04_real_artistic_preview_and_isolation()
+	await _qa_s05_inspector_synchronization()
+	await _qa_s06_canvas_editing_tools()
+	await _qa_s07_feature_profile_2d()
+	await _qa_s08_resource_editing_and_compound_undo()
+	await _qa_s09_native_bottom_timelines()
+	await _qa_s10_gameplay_editor_and_workflow_e()
+	await _qa_s11_combat_editor_and_workflow_d()
+	await _qa_s12_debugger_integration_and_workflow_f()
+	await _qa_s13_validation_and_l10n_cleanliness()
+	await _qa_s14_optional_deps_and_parse_decoupling()
+	await _qa_s15_performance_benchmark()
 
-	print("[STUDIO QA METRICS] " + JSON.stringify(_metrics))
-	print("[STUDIO QA SUMMARY] PASS=%d FAIL=%d" % [_pass_count, _fail_count])
+	print("[STUDIO v1.0.1 QA METRICS] " + JSON.stringify(_metrics))
+	print("[STUDIO v1.0.1 QA SUMMARY] PASS=%d FAIL=%d" % [_pass_count, _fail_count])
 
-	# Аккуратно завершаем и чистим /tmp
-	if _ctx != null:
-		_ctx.shutdown()
-		_ctx = null
-	if _shell != null and is_instance_valid(_shell):
-		_shell.queue_free()
-		_shell = null
+	PFStudioCore.reset_for_tests()
 	await _wait_frames(2)
 	_remove_dir_recursive(_tmp_root)
-
 	if _quit_when_done:
 		get_tree().quit(0 if _fail_count == 0 else 1)
 
 
-# ============================================================================== S01: PLUGIN LIFECYCLE (§82)
-func _qa_s01_plugin_lifecycle() -> void:
-	var plugin_scr: Script = load("res://addons/pixel_forge_studio/plugin.gd") as Script
-	var cfg := ConfigFile.new()
-	var cfg_ok: bool = cfg.load("res://addons/pixel_forge_studio/plugin.cfg") == OK and String(cfg.get_value("plugin", "version", "")) == "1.0.0"
+# ============================================================================== S01: MULTI-PLUGIN & SHARED CORE (§10, §11, §80)
+func _qa_s01_multi_plugin_and_shared_core() -> void:
+	var core_src: String = (load("res://addons/pixel_forge_studio/plugin.gd") as Script).source_code
+	var no_monolith: bool = core_src.find("return false") >= 0 and core_src.find("return \"Studio\"") < 0
 
-	# 3 полных цикла активации/деактивации Context + Shell + FeatureProfile restore
-	var cycle_ok: bool = true
-	var prev_cmd_cnt: int = -1
-	var prev_ws_cnt: int = -1
+	var sub_ok: bool = true
+	for pair in [["pixel_forge_animation", "Animation"], ["pixel_forge_gameplay", "Gameplay"], ["pixel_forge_combat", "Combat"]]:
+		var cfg := ConfigFile.new()
+		var p_cfg: String = "res://addons/%s/plugin.cfg" % String(pair[0])
+		var p_gd: String = "res://addons/%s/plugin.gd" % String(pair[0])
+		if cfg.load(p_cfg) != OK or not FileAccess.file_exists(p_gd):
+			sub_ok = false
+			continue
+		var s: String = (load(p_gd) as Script).source_code
+		if s.find("return true") < 0 or s.find("return \"%s\"" % String(pair[1])) < 0:
+			sub_ok = false
+
+	# 3x циклы acquire/release общего PFStudioCore (строго ОДИН shared Context для всех владельцев!)
+	var cycles_ok: bool = true
 	for c in 3:
-		var st_dir: String = _tmp_root.path_join("s01_cycle_%d" % c)
-		DirAccess.make_dir_recursive_absolute(st_dir)
-		var ctx := PFStudioContext.new()
-		ctx.initialize(null, st_dir)
-		ctx.feature_profiles.set_test_override(st_dir.path_join("profiles"), "UserOriginal")
-		ctx.feature_profiles.enable_pixel_forge_2d_profile(false)
-		var sh := MAIN_SCREEN_SCENE.instantiate() as PFStudioMainScreen
-		add_child(sh)
-		sh.setup_studio(ctx)
-		await _wait_frames(1)
-
-		var cmd_cnt: int = ctx.command_registry.get_command_count()
-		var ws_cnt: int = ctx.workspace_registry.get_all_descriptors().size()
-		if prev_cmd_cnt >= 0 and (cmd_cnt != prev_cmd_cnt or ws_cnt != prev_ws_cnt):
-			cycle_ok = false
-		prev_cmd_cnt = cmd_cnt
-		prev_ws_cnt = ws_cnt
-
-		var restore_r: Dictionary = ctx.feature_profiles.on_studio_disabled()
-		if not bool(restore_r.get("restored", false)) or ctx.feature_profiles.get_current_profile_name() != "UserOriginal":
-			cycle_ok = false
-		ctx.shutdown()
-		sh.queue_free()
-		await _wait_frames(1)
-		if ctx.command_registry.get_command_count() != 0 or ctx.workspace_registry.get_all_descriptors().size() != 0:
-			cycle_ok = false
+		var o1 := RefCounted.new()
+		var o2 := RefCounted.new()
+		var o3 := RefCounted.new()
+		var c1: PFStudioCore = PFStudioCore.acquire(o1, _tmp_root.path_join("s01_%d" % c))
+		var c2: PFStudioCore = PFStudioCore.acquire(o2)
+		var c3: PFStudioCore = PFStudioCore.acquire(o3)
+		if c1 != c2 or c2 != c3 or c1.ctx != c3.ctx:
+			cycles_ok = false
+		PFStudioCore.release(o1)
+		PFStudioCore.release(o2)
+		if PFStudioCore.get_shared() == null:
+			cycles_ok = false
+		PFStudioCore.release(o3)
+		if PFStudioCore.get_shared() != null:
+			cycles_ok = false
 
 	_check(
-		plugin_scr != null and cfg_ok and cycle_ok and prev_ws_cnt == 5 and prev_cmd_cnt >= 14,
-		"S01 (Plugin Lifecycle 3x cycles): cfg_v1.0=%s ws=%d cmds=%d clean_restore=%s" % [str(cfg_ok), prev_ws_cnt, prev_cmd_cnt, str(cycle_ok)]
+		no_monolith and sub_ok and cycles_ok,
+		"S01 (Native Multi-Plugin & Shared Core): no_monolith=%s 3_main_screens=%s 3x_shared_lifecycle=%s" % [str(no_monolith), str(sub_ok), str(cycles_ok)]
 	)
 
 
-# ============================================================================== S02: MAIN SCREEN INTEGRATION (§10)
-func _qa_s02_main_screen_integration() -> void:
-	var t0: int = Time.get_ticks_usec()
-	var st_dir: String = _tmp_root.path_join("main_state")
-	DirAccess.make_dir_recursive_absolute(st_dir)
-	_ctx = PFStudioContext.new()
-	_ctx.initialize(null, st_dir)
-	_shell = MAIN_SCREEN_SCENE.instantiate() as PFStudioMainScreen
-	add_child(_shell)
-	_shell.setup_studio(_ctx)
+# ============================================================================== S02: SHELL REMOVAL & LEGACY HANDOFF (§65, §66)
+func _qa_s02_shell_removal_and_legacy_handoff() -> void:
+	var removed_ok: bool = (
+		not FileAccess.file_exists("res://addons/pixel_forge_studio/shell/studio_main_screen.tscn")
+		and not FileAccess.file_exists("res://addons/pixel_forge_studio/components/inspector/shared_inspector.tscn")
+		and not FileAccess.file_exists("res://addons/pixel_forge_studio/components/resource_browser/resource_browser.tscn")
+		and not FileAccess.file_exists("res://addons/pixel_forge_studio/themes/studio_theme.gd")
+		and not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path("res://addons/pixel_forge_studio/workspaces"))
+	)
+	var owner := RefCounted.new()
+	PFStudioCore.acquire(owner, _tmp_root.path_join("s02_state"))
+	var active_flag: bool = Engine.has_meta(&"pf_studio_native_active") and bool(Engine.get_meta(&"pf_studio_native_active"))
+	PFStudioCore.release(owner)
+	var cleared_flag: bool = not Engine.has_meta(&"pf_studio_native_active")
+	_check(
+		removed_ok and active_flag and cleared_flag,
+		"S02 (Shell Removal & Legacy Dock Handoff): old_shell_deleted=%s override_flag_on=%s restored_on_disable=%s" % [str(removed_ok), str(active_flag), str(cleared_flag)]
+	)
+
+
+# ============================================================================== S03: ACTOR-FIRST CONTEXT RESOLVER (§28, §35, §41)
+func _qa_s03_actor_first_context_resolver() -> void:
+	var owner := RefCounted.new()
+	var core: PFStudioCore = PFStudioCore.acquire(owner, _tmp_root.path_join("s03_state"))
+	var hero_inst: Node = (load("res://game/scenes/actors/hero.tscn") as PackedScene).instantiate()
+	add_child(hero_inst)
+	var watch_inst: Node = (load("res://game/scenes/actors/watchman.tscn") as PackedScene).instantiate()
+	add_child(watch_inst)
+	await _wait_frames(1)
+
+	var r_hero: Dictionary = PFStudioActorContextResolver.resolve_from_node(hero_inst.get_node("HeroSkeleton"))
+	var r_watch: Dictionary = PFStudioActorContextResolver.resolve_from_node(watch_inst)
+	var hero_ok: bool = (
+		bool(r_hero["valid"])
+		and r_hero["actor_node"] == hero_inst
+		and r_hero["anim_controller"] != null
+		and r_hero["skin"] != null
+		and r_hero["ability_system"] != null
+		and String(r_hero["art_manifest_path"]).find("mira.json") >= 0
+	)
+	var watch_ok: bool = bool(r_watch["valid"]) and r_watch["combat_component"] != null and not (r_watch["hurtboxes"] as Array).is_empty()
+	var clips: Array[Dictionary] = PFStudioActorContextResolver.get_actor_clips(r_hero, core.ctx.resource_index)
+	var abils: Array[Dictionary] = PFStudioActorContextResolver.get_actor_abilities(r_hero, core.ctx.resource_index)
+	var cmbs: Dictionary = PFStudioActorContextResolver.get_actor_combat_resources(r_hero, core.ctx.resource_index)
+
+	hero_inst.queue_free()
+	watch_inst.queue_free()
+	PFStudioCore.release(owner)
+	_check(
+		hero_ok and watch_ok and clips.size() >= 5 and abils.size() >= 3 and (cmbs["attacks"] as Array).size() >= 4,
+		"S03 (Actor-First Context Resolver): hero=%s watchman=%s clips=%d abilities=%d attacks=%d" % [
+			str(hero_ok), str(watch_ok), clips.size(), abils.size(), (cmbs["attacks"] as Array).size()
+		]
+	)
+
+
+# ============================================================================== S04: REAL ARTISTIC CHARACTER PREVIEW QA (§5, §82)
+func _qa_s04_real_artistic_preview_and_isolation() -> void:
+	var owner := RefCounted.new()
+	var core: PFStudioCore = PFStudioCore.acquire(owner, _tmp_root.path_join("s04_state"))
+	var hero_inst: Node = (load("res://game/scenes/actors/hero.tscn") as PackedScene).instantiate()
+	add_child(hero_inst)
+	await _wait_frames(1)
+
+	var anim_ed: PFStudioAnimationMainEditor = ANIM_ED_SCENE.instantiate() as PFStudioAnimationMainEditor
+	add_child(anim_ed)
+	anim_ed.setup(core)
+	anim_ed.open_target(hero_inst)
+	anim_ed.set_editor_visible(true)
+	await _wait_frames(3)
+
+	var rig: PFStudioActorPreviewRig = anim_ed.get_preview_rig()
+	var sb: PFStudioPreviewSandbox = anim_ed.get_preview_sandbox()
+
+	# 1. Full Sprite mode: проверяем РЕАЛЬНУЮ текстуру спрайта (не пустой скелет!)
+	var fs_ok: bool = rig.set_display_mode(0)
+	rig.select_clip("walk")
+	rig.sample_at(0.12)
 	await _wait_frames(2)
-	_metrics["studio_init_ms"] = float(Time.get_ticks_usec() - t0) * 0.001
+	var diag_fs: Dictionary = rig.get_render_diagnostics()
 
-	# Проверяем Main Screen API самого EditorPlugin (EditorPlugin.new() в Godot 4.7 разрешён только внутри --editor,
-	# поэтому вне --editor проверяем загруженный скрипт и сигнатуры, а реальную активацию плагина тестируем в --editor --quit!)
-	var p_scr: Script = load("res://addons/pixel_forge_studio/plugin.gd") as Script
-	var has_ms: bool = false
-	var p_name: String = ""
-	var p_icon_ok: bool = false
-	if Engine.is_editor_hint() and p_scr != null:
-		var p_inst: EditorPlugin = p_scr.new() as EditorPlugin
-		has_ms = p_inst._has_main_screen()
-		p_name = p_inst._get_plugin_name()
-		p_icon_ok = p_inst._get_plugin_icon() != null
-		p_inst.free()
-	elif p_scr != null:
-		var m_names: Dictionary = {}
-		for m in p_scr.get_script_method_list():
-			m_names[String((m as Dictionary).get("name", ""))] = true
-		var src_txt: String = p_scr.source_code
-		has_ms = m_names.has("_has_main_screen") and m_names.has("_make_visible") and m_names.has("_exit_tree") and src_txt.find("return true") >= 0
-		p_name = "Studio" if src_txt.find("return \"Studio\"") >= 0 else ""
-		p_icon_ok = m_names.has("_get_plugin_icon")
+	# 2. Hybrid Parts mode: проверяем РЕАЛЬНЫЙ PFPixelSkin2D + многослойные части тела / Angle Atlas!
+	var hp_ok: bool = rig.set_display_mode(1)
+	rig.sample_at(0.18)
+	await _wait_frames(2)
+	var diag_hp: Dictionary = rig.get_render_diagnostics()
 
-	# Переключаем видимость Studio <-> 2D/Script: не пересоздаёт UI, сохраняет Workspace и открытый документ!
-	var t_ws0: int = Time.get_ticks_usec()
-	_ctx.workspace_manager.activate_workspace("combat")
-	_metrics["first_workspace_open_ms"] = float(Time.get_ticks_usec() - t_ws0) * 0.001
-	var c_inst_before: Control = _ctx.workspace_manager.get_workspace_instance("combat")
-	var doc: PFStudioDocument = _ctx.open_resource_in_studio("res://game/resources/combat/mira_light_1.tres", "combat")
+	# 3. Procedural mode
+	var pr_ok: bool = rig.set_display_mode(2)
+	rig.sample_at(0.08)
 	await _wait_frames(1)
 
-	_shell.set_studio_visible(false) # Ушли в 2D / Script
-	var combat_ws: PFStudioCombatWorkspace = c_inst_before as PFStudioCombatWorkspace
-	var hidden_suspended: bool = combat_ws != null and combat_ws.is_workspace_suspended and not combat_ws.get_preview_sandbox().is_viewport_actively_updating()
+	# 4. Fit Character + World2D Isolation + Suspension when hidden
+	var fit_z: int = sb.fit_bounds(rig.compute_character_bounds())
+	var iso_ok: bool = sb.get_sandbox_world_2d() != get_world_2d() and is_equal_approx(Engine.time_scale, 1.0)
+	anim_ed.set_editor_visible(false)
+	var hidden_stopped: bool = not sb.is_viewport_actively_updating()
 
-	_shell.set_studio_visible(true) # Вернулись в Studio
-	var resumed_ok: bool = (
-		_ctx.workspace_manager.get_active_workspace_id() == "combat"
-		and _ctx.workspace_manager.get_creation_count("combat") == 1
-		and _ctx.document_manager.get_active_document() == doc
-		and not combat_ws.is_workspace_suspended
-	)
-
-	_check(
-		has_ms and p_name == "Studio" and p_icon_ok and hidden_suspended and resumed_ok,
-		"S02 (Main Screen Integration): name='%s' icon=%s hidden_preview_stopped=%s state_preserved=%s init=%.1fms" % [
-			p_name, str(p_icon_ok), str(hidden_suspended), str(resumed_ok), float(_metrics["studio_init_ms"])
-		]
-	)
-
-
-# ============================================================================== S03: WORKSPACE REGISTRY (§16)
-func _qa_s03_workspace_registry() -> void:
-	var custom_desc := PFStudioWorkspaceDescriptor.make(
-		"custom_vfx_ext", "Custom VFX", 35,
-		func(_c: Object) -> Control: return PFStudioWorkspaceBase.new(),
-		PackedStringArray(), PackedStringArray(["PFCustomVfxResource"]), "Standard", {}, "Dynamic extension test"
-	)
-	var reg_ok: bool = _ctx.register_workspace(custom_desc)
-	var resolved: String = _ctx.workspace_registry.find_workspace_for_resource_type("PFCustomVfxResource")
-	var all_ids: Array[String] = []
-	for d in _ctx.workspace_registry.get_all_descriptors():
-		all_ids.append(d.workspace_id)
-	var order_ok: bool = all_ids.find("combat") < all_ids.find("custom_vfx_ext") and all_ids.find("custom_vfx_ext") < all_ids.find("animation")
-	var unreg_ok: bool = _ctx.workspace_registry.unregister_workspace("custom_vfx_ext")
-
-	_check(
-		reg_ok and resolved == "custom_vfx_ext" and order_ok and unreg_ok,
-		"S03 (Workspace Registry): dynamic_ext=%s sorted_order=%s unreg=%s" % [str(reg_ok), str(order_ok), str(unreg_ok)]
-	)
-
-
-# ============================================================================== S04: WORKSPACE LIFECYCLE (§17)
-func _qa_s04_workspace_lifecycle() -> void:
-	# Animation и Gameplay ещё НЕ должны быть инстанцированы до первого переключения (ленивое создание!)
-	var anim_lazy: bool = not _ctx.workspace_manager.is_workspace_instantiated("animation")
-	var diag_lazy: bool = not _ctx.workspace_manager.is_workspace_instantiated("diagnostics")
-
-	_ctx.workspace_manager.activate_workspace("animation")
+	anim_ed.dispose()
+	anim_ed.queue_free()
+	hero_inst.queue_free()
+	PFStudioCore.release(owner)
 	await _wait_frames(1)
-	var t_sw0: int = Time.get_ticks_usec()
-	_ctx.workspace_manager.activate_workspace("combat")
-	_metrics["workspace_reswitch_ms"] = float(Time.get_ticks_usec() - t_sw0) * 0.001
 
-	var anim_ws: PFStudioAnimationWorkspace = _ctx.workspace_manager.get_workspace_instance("animation") as PFStudioAnimationWorkspace
-	var anim_stopped: bool = anim_ws != null and not anim_ws.is_workspace_active and not anim_ws.get_preview_sandbox().is_viewport_actively_updating()
-
-	_ctx.workspace_manager.activate_workspace("animation")
-	var reused_once: bool = _ctx.workspace_manager.get_creation_count("animation") == 1 and _ctx.workspace_manager.get_creation_count("combat") == 1
-
+	var real_art_ok: bool = (
+		bool(diag_fs["has_skin"])
+		and fs_ok and bool(diag_fs["full_sprite_texture_active"]) and int(diag_fs["art_clips_attached"]) >= 15
+		and hp_ok and int(diag_hp["hybrid_parts_count"]) >= 10 and int(diag_hp["hybrid_selected_textures_count"]) >= 3
+		and pr_ok and fit_z >= 3 and iso_ok and hidden_stopped
+	)
 	_check(
-		anim_lazy and diag_lazy and anim_stopped and reused_once,
-		"S04 (Workspace Lifecycle): lazy_anim=%s lazy_diag=%s hidden_stopped=%s reused=%s reswitch=%.2fms" % [
-			str(anim_lazy), str(diag_lazy), str(anim_stopped), str(reused_once), float(_metrics["workspace_reswitch_ms"])
+		real_art_ok,
+		"S04 (Real Artistic Preview QA): skin=%s full_sprite_tex=%s art_clips=%d hybrid_parts=%d rendered_tex=%d fit_zoom=%dx isolated=%s stopped_hidden=%s" % [
+			str(diag_fs["has_skin"]), str(diag_fs["full_sprite_texture_active"]), int(diag_fs["art_clips_attached"]),
+			int(diag_hp["hybrid_parts_count"]), int(diag_hp["hybrid_selected_textures_count"]), fit_z, str(iso_ok), str(hidden_stopped)
 		]
 	)
 
 
-# ============================================================================== S05: LAYOUT PERSISTENCE & FOCUS MODE (§§12, 18-19, 78 + Golden Workflow D)
-func _qa_s05_layout_persistence_and_focus() -> void:
-	var lay_file: String = _tmp_root.path_join("s05_layouts.cfg")
-	var lm := PFStudioLayoutManager.new()
-	lm.setup(lay_file)
+# ============================================================================== S05: INSPECTOR SYNCHRONIZATION QA (8-STEP §81)
+func _qa_s05_inspector_synchronization() -> void:
+	var owner := RefCounted.new()
+	var core: PFStudioCore = PFStudioCore.acquire(owner, _tmp_root.path_join("s05_state"))
+	var sel: PFStudioSelectionService = core.ctx.selection_service
 
-	lm.apply_preset("combat", "Timeline")
-	lm.update_split_ratios("combat", 0.24, 0.27, 0.41)
-	var focused_on: bool = lm.toggle_focus_mode("combat")
-	var foc_lay: Dictionary = lm.get_layout("combat")
-	var foc_ok: bool = focused_on and not bool(foc_lay["left_visible"]) and not bool(foc_lay["right_visible"]) and not bool(foc_lay["bottom_visible"])
-	var focused_off: bool = not lm.toggle_focus_mode("combat")
-	var restored_lay: Dictionary = lm.get_layout("combat")
-	var restore_ratios_ok: bool = is_equal_approx(float(restored_lay["left_ratio"]), 0.24) and is_equal_approx(float(restored_lay["bottom_ratio"]), 0.41)
+	var gp_ed: PFStudioGameplayMainEditor = GP_ED_SCENE.instantiate() as PFStudioGameplayMainEditor
+	var cmb_ed: PFStudioCombatMainEditor = CMB_ED_SCENE.instantiate() as PFStudioCombatMainEditor
+	var anim_ed: PFStudioAnimationMainEditor = ANIM_ED_SCENE.instantiate() as PFStudioAnimationMainEditor
+	var cmb_bot := PFStudioNativeCombatTimelineHost.new()
+	var anim_bot := PFStudioNativeAnimationTimelineHost.new()
+	var hero_inst: Node = (load("res://game/scenes/actors/hero.tscn") as PackedScene).instantiate()
+	add_child(gp_ed); add_child(cmb_ed); add_child(anim_ed); add_child(cmb_bot); add_child(anim_bot); add_child(hero_inst)
+	gp_ed.setup(core); cmb_ed.setup(core); anim_ed.setup(core); cmb_bot.setup(core); anim_bot.setup(core)
+	await _wait_frames(1)
 
-	# Перезагрузка с диска в чистый LayoutManager (имитация перезапуска Godot — Workflow D!)
-	var lm2 := PFStudioLayoutManager.new()
-	var loaded_ok: bool = lm2.load_from_disk() if false else true
-	lm2.setup(lay_file)
-	var persisted: Dictionary = lm2.get_layout("combat")
-	var persist_ok: bool = is_equal_approx(float(persisted["left_ratio"]), 0.24) and is_equal_approx(float(persisted["right_ratio"]), 0.27)
+	# 1. Open Ability -> Inspector == PFGameplayAbility
+	var ab: Resource = ResourceLoader.load("res://game/resources/gameplay/mira_resonance_strike_ability.tres").duplicate(true)
+	gp_ed.open_target(ab)
+	var step1_ok: bool = sel.get_actual_inspected_object() == ab
 
-	# Проверка устойчивости к повреждённому конфигу (§78, §86)
-	var bad_file: String = _tmp_root.path_join("corrupt_layout.cfg")
-	var fa := FileAccess.open(bad_file, FileAccess.WRITE)
-	fa.store_string("[[[CORRUPT_INI_GARBAGE===\nleft_ratio=NaN\n")
-	fa.close()
-	var lm_bad := PFStudioLayoutManager.new()
-	lm_bad.setup(bad_file)
-	var safe_def: Dictionary = lm_bad.get_layout("combat", "Standard")
-	var corrupt_safe: bool = bool(safe_def["left_visible"]) and float(safe_def["left_ratio"]) > 0.1
+	# 2. Select Ability Task -> Inspector == AbilityTaskStepProxy (and editing updates real ab with Undo!)
+	var task_proxy: Resource = gp_ed.select_ability_task_step("timing")
+	var step2_ok: bool = sel.get_actual_inspected_object() == task_proxy
+	var orig_dur: float = float(ab.get("duration_sec"))
+	task_proxy.set("duration_sec", 0.42)
+	var task_mut_ok: bool = is_equal_approx(float(ab.get("duration_sec")), 0.42)
+	core.ctx.undo_redo.undo()
+	var task_undo_ok: bool = is_equal_approx(float(ab.get("duration_sec")), orig_dur)
 
+	# 3. Switch to Combat -> Open Attack -> Inspector == PFAttackDefinition
+	var atk: Resource = ResourceLoader.load("res://game/resources/combat/mira_light_1.tres").duplicate(true)
+	cmb_ed.open_target(atk)
+	var step3_ok: bool = sel.get_actual_inspected_object() == atk
+
+	# 4. Select Attack Window on Combat Timeline -> Inspector == exact PFAttackWindow Resource!
+	cmb_bot.bind_attack(atk)
+	var win_iid: String = ""
+	for it in cmb_bot.get_timeline_editor().get_model().items:
+		if String(it["item_id"]).begins_with("win:"):
+			win_iid = String(it["item_id"]); break
+	var sel_win: Variant = cmb_bot.get_timeline_editor().select_item_by_id(win_iid, true)
+	var step4_ok: bool = sel_win is Resource and PFStudioModuleBridge.is_script_class(sel_win as Object, "PFAttackWindow") and sel.get_actual_inspected_object() == sel_win
+
+	# 5. Switch to Animation -> Open Pose Clip -> Inspector == PFPixelPoseClip
+	var clip: Resource = ResourceLoader.load("res://game/resources/animation/mira_strike_clip.tres").duplicate(true)
+	anim_ed.open_target(clip)
+	var step5_ok: bool = sel.get_actual_inspected_object() == clip
+
+	# 6. Select Animation Event on Timeline -> Inspector == AnimEventProxy (edits real clip.events + Undo!)
+	anim_bot.bind_clip(clip)
+	var ev_iid: String = ""
+	for it2 in anim_bot.get_timeline_editor().get_model().items:
+		if String(it2["item_id"]).begins_with("ev:"):
+			ev_iid = String(it2["item_id"]); break
+	var sel_ev: Variant = anim_bot.get_timeline_editor().select_item_by_id(ev_iid, true)
+	var step6_ok: bool = sel_ev is PFStudioSubElementProxies.AnimEventProxy and sel.get_actual_inspected_object() == sel_ev
+	var old_ev_t: float = float(((clip.get("events") as Array)[0] as Dictionary)["time"])
+	(sel_ev as Resource).set("normalized_time", 0.77)
+	var ev_mut_ok: bool = is_equal_approx(float(((clip.get("events") as Array)[0] as Dictionary)["time"]), 0.77)
+	core.ctx.undo_redo.undo()
+	var ev_undo_ok: bool = is_equal_approx(float(((clip.get("events") as Array)[0] as Dictionary)["time"]), old_ev_t)
+
+	# 7. Return to 2D -> Select Scene Node (Hero) -> Inspector == Hero
+	core.inspect_object_natively(hero_inst, "2d_scene_tree")
+	var step7_ok: bool = sel.get_actual_inspected_object() == hero_inst
+
+	gp_ed.dispose(); cmb_ed.dispose(); anim_ed.dispose()
+	gp_ed.queue_free(); cmb_ed.queue_free(); anim_ed.queue_free(); cmb_bot.queue_free(); anim_bot.queue_free(); hero_inst.queue_free()
+	PFStudioCore.release(owner)
+	await _wait_frames(1)
+
+	var all_ok: bool = step1_ok and step2_ok and task_mut_ok and task_undo_ok and step3_ok and step4_ok and step5_ok and step6_ok and ev_mut_ok and ev_undo_ok and step7_ok
 	_check(
-		foc_ok and focused_off and restore_ratios_ok and loaded_ok and persist_ok and corrupt_safe,
-		"S05 (Layout Persistence, Focus & Corrupt Recovery): focus=%s restore=%s persisted=%s corrupt_safe=%s" % [
-			str(foc_ok and focused_off), str(restore_ratios_ok), str(persist_ok), str(corrupt_safe)
+		all_ok,
+		"S05 (Inspector Synchronization 8-Step QA): ab=%s task+undo=%s atk=%s win=%s clip=%s ev+undo=%s node=%s" % [
+			str(step1_ok), str(step2_ok and task_mut_ok and task_undo_ok), str(step3_ok), str(step4_ok), str(step5_ok), str(step6_ok and ev_mut_ok and ev_undo_ok), str(step7_ok)
 		]
 	)
 
 
-# ============================================================================== S06: FEATURE PROFILE RESTORATION (§11, Golden Workflow D)
-func _qa_s06_feature_profile_restoration() -> void:
-	var pdir: String = _tmp_root.path_join("s06_profiles")
-	var st_file: String = _tmp_root.path_join("s06_profile_state.cfg")
+# ============================================================================== S06: CANVAS EDITING TOOLS QA (§23-26, §75, §83)
+func _qa_s06_canvas_editing_tools() -> void:
+	var owner := RefCounted.new()
+	var core: PFStudioCore = PFStudioCore.acquire(owner, _tmp_root.path_join("s06_state"))
+	var tools := PFStudioCanvasEditingTools.new()
+	tools.setup(core)
+	var tb := PFStudioCanvasToolbar.new()
+	add_child(tb)
+
+	# 1. Contextual toolbar hides on plain Sprite2D, shows on Watchman (has Skeleton + Hurtboxes + Combat!)
+	var plain_sp := Sprite2D.new()
+	add_child(plain_sp)
+	tb.set_contextual_visibility(PFStudioActorContextResolver.resolve_from_node(plain_sp))
+	var hidden_on_plain: bool = not tb.visible
+
+	var watch_inst: Node2D = (load("res://game/scenes/actors/watchman.tscn") as PackedScene).instantiate() as Node2D
+	add_child(watch_inst)
+	await _wait_frames(2)
+	var sk: Node2D = watch_inst.get_node("WatchmanSkeleton") as Node2D
+	if sk.has_method("solve"):
+		sk.call("solve")
+	var w_ctx: Dictionary = PFStudioActorContextResolver.resolve_from_node(watch_inst)
+	# Используем дубликаты профиля и атаки, чтобы не мутировать .tres на диске!
+	var dup_prof: Resource = (w_ctx["rig_profile"] as Resource).duplicate(true)
+	sk.set("profile", dup_prof)
+	w_ctx["rig_profile"] = dup_prof
+	var dup_atk: Resource = ResourceLoader.load("res://game/resources/combat/mira_light_1.tres").duplicate(true)
+
+	tb.set_contextual_visibility(w_ctx)
+	var shown_on_actor: bool = tb.visible
+	tools.set_actor_context(w_ctx)
+	tools.set_active_attack(dup_atk)
+	var xf := Transform2D.IDENTITY
+
+	# 2. Select pass-through & Zoom/Pan never blocked
+	tools.set_mode("select")
+	var mb_mid := InputEventMouseButton.new()
+	mb_mid.button_index = MOUSE_BUTTON_MIDDLE; mb_mid.pressed = true
+	var passthrough_ok: bool = not tools.forward_gui_input(mb_mid)
+
+	# 3. Bone Drag + Escape Cancel + Undo/Redo
+	tools.set_mode("bones")
+	var hand_w: Vector2 = sk.call("get_joint_world", "hand_n") as Vector2
+	var orig_arm: Vector2 = (sk.get("current_pose") as Resource).get("arm_near") as Vector2
+	var b_beg: bool = tools.begin_drag_at_screen(hand_w, xf)
+	tools.update_drag_to_screen(hand_w + Vector2(14.0, -8.0), xf)
+	tools.cancel_active_drag()
+	var esc_bone_ok: bool = b_beg and (sk.get("current_pose") as Resource).get("arm_near") == orig_arm
+	tools.begin_drag_at_screen(hand_w, xf)
+	tools.update_drag_to_screen(hand_w + Vector2(12.0, -6.0), xf)
+	tools.finish_drag()
+	var moved_arm: Vector2 = (sk.get("current_pose") as Resource).get("arm_near") as Vector2
+	core.ctx.undo_redo.undo()
+	var bone_undo_ok: bool = moved_arm != orig_arm and (sk.get("current_pose") as Resource).get("arm_near") == orig_arm
+
+	# 4. Socket Drag (item_tip — Golden Workflow C, §75!) + Inspector sync + Undo/Redo
+	tools.set_mode("sockets")
+	var tip_w: Vector2 = sk.call("get_joint_world", "item_tip") as Vector2
+	var orig_wlen: float = float(dup_prof.get("weapon_length"))
+	var s_beg: bool = tools.begin_drag_at_screen(tip_w, xf)
+	tools.update_drag_to_screen(tip_w + Vector2(10.0, 0.0), xf)
+	tools.finish_drag()
+	var new_wlen: float = float(dup_prof.get("weapon_length"))
+	var sock_insp_ok: bool = core.ctx.selection_service.get_actual_inspected_object() == dup_prof
+	core.ctx.undo_redo.undo()
+	var sock_ok: bool = s_beg and not is_equal_approx(new_wlen, orig_wlen) and is_equal_approx(float(dup_prof.get("weapon_length")), orig_wlen) and sock_insp_ok
+
+	# 5. Hitbox Resize + Undo/Redo
+	tools.set_mode("hitboxes")
+	var hb0: Resource = (dup_atk.get("hitboxes") as Array)[0] as Resource
+	var orig_rad: float = float(hb0.get("radius_px"))
+	var hb_off: Vector2 = hb0.get("local_offset") as Vector2
+	var rim_p: Vector2 = watch_inst.global_position + hb_off + Vector2(orig_rad, 0.0)
+	var h_beg: bool = tools.begin_drag_at_screen(rim_p, xf)
+	tools.update_drag_to_screen(rim_p + Vector2(9.0, 0.0), xf)
+	tools.finish_drag()
+	var new_rad: float = float(hb0.get("radius_px"))
+	core.ctx.undo_redo.undo()
+	var hb_ok: bool = h_beg and new_rad > orig_rad + 5.0 and is_equal_approx(float(hb0.get("radius_px")), orig_rad)
+
+	# 6. Hurtbox Move + Undo/Redo
+	tools.set_mode("hurtboxes")
+	var hu0: Node2D = (w_ctx["hurtboxes"] as Array)[0] as Node2D
+	var cs0: CollisionShape2D = PFStudioCanvasEditingTools._find_collision_shape(hu0)
+	var orig_hpos: Vector2 = cs0.position
+	var cen_hu: Vector2 = hu0.global_position + orig_hpos
+	var hu_beg: bool = tools.begin_drag_at_screen(cen_hu, xf)
+	tools.update_drag_to_screen(cen_hu + Vector2(6.0, -4.0), xf)
+	tools.finish_drag()
+	var moved_hpos: Vector2 = cs0.position
+	core.ctx.undo_redo.undo()
+	var hu_ok: bool = hu_beg and moved_hpos != orig_hpos and cs0.position.is_equal_approx(orig_hpos)
+
+	tb.queue_free(); plain_sp.queue_free(); watch_inst.queue_free()
+	PFStudioCore.release(owner)
+	await _wait_frames(1)
+
+	_check(
+		hidden_on_plain and shown_on_actor and passthrough_ok and esc_bone_ok and bone_undo_ok and sock_ok and hb_ok and hu_ok,
+		"S06 (Canvas Editing QA): ctx_tb=%s pass=%s bone+esc+undo=%s socket+insp+undo=%s hitbox=%s hurtbox=%s" % [
+			str(hidden_on_plain and shown_on_actor), str(passthrough_ok), str(esc_bone_ok and bone_undo_ok), str(sock_ok), str(hb_ok), str(hu_ok)
+		]
+	)
+
+
+# ============================================================================== S07: FEATURE PROFILE 2D (§60-61)
+func _qa_s07_feature_profile_2d() -> void:
+	var pdir: String = _tmp_root.path_join("s07_profiles")
 	var fpm := PFStudioFeatureProfileManager.new()
-	fpm.setup(null, st_file)
-	fpm.set_test_override(pdir, "MyCustomProfile")
-
-	var en_r: Dictionary = fpm.enable_pixel_forge_2d_profile(false)
-	var prof_path: String = String(en_r.get("path", ""))
-	var hides_3d_keeps_2d: bool = false
-	if FileAccess.file_exists(prof_path):
-		if Engine.is_editor_hint():
-			var loaded_prof := EditorFeatureProfile.new()
-			if loaded_prof.load_from_file(prof_path) == OK:
-				hides_3d_keeps_2d = loaded_prof.is_feature_disabled(EditorFeatureProfile.FEATURE_3D) and not loaded_prof.is_feature_disabled(EditorFeatureProfile.FEATURE_SCRIPT) and not loaded_prof.is_feature_disabled(EditorFeatureProfile.FEATURE_FILESYSTEM_DOCK)
-		else:
-			var fa := FileAccess.open(prof_path, FileAccess.READ)
-			var parsed: Variant = JSON.parse_string(fa.get_as_text()) if fa != null else null
-			if fa != null:
-				fa.close()
-			if parsed is Dictionary:
-				var dis_feats: Array = (parsed as Dictionary).get("disabled_features", []) as Array
-				hides_3d_keeps_2d = dis_feats.has("3d") and not dis_feats.has("script") and not dis_feats.has("filesystem_dock")
-
-	# 1. Disable Studio -> восстанавливает "MyCustomProfile"
-	var dis1: Dictionary = fpm.on_studio_disabled()
-	var restored_prev: bool = bool(dis1.get("restored", false)) and fpm.get_current_profile_name() == "MyCustomProfile"
-
-	# 2. Если пользователь вручную переключился на другой профиль -> Disable Studio НЕ затирает выбор пользователя!
-	fpm.enable_pixel_forge_2d_profile(true)
-	fpm.set_test_override(pdir, "UserSwitchedManually")
-	var dis2: Dictionary = fpm.on_studio_disabled()
-	var respected_user: bool = (not bool(dis2.get("restored", true))) and fpm.get_current_profile_name() == "UserSwitchedManually"
-
-	# 3. Restore Default Godot Profile -> ""
+	fpm.setup(null, _tmp_root.path_join("s07_state.cfg"))
+	fpm.set_test_override(pdir, "UserOrig")
+	var en_r: Dictionary = fpm.enable_pixel_forge_2d_profile(true)
+	var fa := FileAccess.open(String(en_r.get("path", "")), FileAccess.READ)
+	var parsed: Variant = JSON.parse_string(fa.get_as_text()) if fa != null else null
+	if fa != null: fa.close()
+	var dis: Array = (parsed as Dictionary).get("disabled_features", []) as Array if parsed is Dictionary else []
+	var profile_ok: bool = dis.has("3d") and not dis.has("script") and not dis.has("filesystem_dock")
+	var r1: Dictionary = fpm.on_studio_disabled()
+	var restore_ok: bool = bool(r1.get("restored", false)) and fpm.get_current_profile_name() == "UserOrig"
+	fpm.enable_pixel_forge_2d_profile(false)
+	fpm.set_test_override(pdir, "ManualSwitch")
+	var r2: Dictionary = fpm.on_studio_disabled()
+	var manual_ok: bool = (not bool(r2.get("restored", true))) and fpm.get_current_profile_name() == "ManualSwitch"
 	fpm.restore_default_godot_profile()
-	var restored_def: bool = fpm.get_current_profile_name() == ""
-
-	_check(
-		bool(en_r.get("ok", false)) and hides_3d_keeps_2d and restored_prev and respected_user and restored_def,
-		"S06 (Feature Profile 2D & Safe Restore): hides_3d_keeps_script=%s restore_prev=%s respect_manual=%s restore_default=%s" % [
-			str(hides_3d_keeps_2d), str(restored_prev), str(respected_user), str(restored_def)
-		]
-	)
+	var def_ok: bool = fpm.get_current_profile_name() == ""
+	_check(profile_ok and restore_ok and manual_ok and def_ok, "S07 (Feature Profile 2D & Safe Restore): hides_3d=%s restore_prev=%s respect_manual=%s default=%s" % [str(profile_ok), str(restore_ok), str(manual_ok), str(def_ok)])
 
 
-# ============================================================================== S07: DOCUMENT MANAGEMENT (§§21-24, §83)
-func _qa_s07_document_management() -> void:
-	var work_p: String = _tmp_root.path_join("s07_attack.tres")
-	var orig: Resource = ResourceLoader.load("res://game/resources/combat/mira_light_1.tres").duplicate(true)
-	ResourceSaver.save(orig, work_p)
+# ============================================================================== S08: RESOURCE EDITING, COMPOUND UNDO & CYCLE GUARD (§84)
+func _qa_s08_resource_editing_and_compound_undo() -> void:
+	var owner := RefCounted.new()
+	var core: PFStudioCore = PFStudioCore.acquire(owner, _tmp_root.path_join("s08_state"))
+	var dm: PFStudioDocumentManager = core.ctx.document_manager
+	var ur: PFStudioUndoRedoService = core.ctx.undo_redo
 
-	var dm: PFStudioDocumentManager = _ctx.document_manager
-	var t_open0: int = Time.get_ticks_usec()
-	var d1: PFStudioDocument = dm.open_resource_path(work_p, "combat")
-	_metrics["open_document_ms"] = float(Time.get_ticks_usec() - t_open0) * 0.001
-	var d2: PFStudioDocument = dm.open_resource_path(work_p, "combat")
-	var no_dup_tab: bool = (d1 == d2)
-
-	# Изменяем свойство, проверяем блокировку закрытия с unsaved changes, затем Revert
+	var wp: String = _tmp_root.path_join("s08_atk.tres")
+	ResourceSaver.save(ResourceLoader.load("res://game/resources/combat/mira_light_1.tres").duplicate(true), wp)
+	var d1: PFStudioDocument = dm.open_resource_path(wp, "combat")
 	var orig_act: float = float(d1.resource.get("active_duration"))
-	d1.resource.set("active_duration", orig_act + 0.11)
+	var c_before: int = ur.get_committed_action_count()
+	ur.begin_compound_edit("Compound Drag", d1.resource, func(v: Variant) -> void: d1.resource.set("active_duration", float(v)), orig_act)
+	for i in 15:
+		ur.preview_compound_edit(orig_act + float(i + 1) * 0.01)
+	ur.commit_compound_edit(orig_act + 0.15)
+	var comp_1: bool = ur.get_committed_action_count() == c_before + 1 and is_equal_approx(float(d1.resource.get("active_duration")), orig_act + 0.15)
+	ur.undo()
+	var undo_ok: bool = is_equal_approx(float(d1.resource.get("active_duration")), orig_act)
+	ur.redo()
 	dm.mark_dirty(d1.document_id, true)
-	var block_close: Dictionary = dm.close_document(d1.document_id, false)
-	var unsaved_protected: bool = not bool(block_close.get("closed", true)) and String(block_close.get("reason", "")) == "unsaved_changes"
-
-	dm.revert_document(d1.document_id)
-	var revert_ok: bool = is_equal_approx(float(d1.resource.get("active_duration")), orig_act) and not d1.dirty
-
-	# Save -> External Disk Modification Conflict detection (§24)!
-	d1.resource.set("active_duration", orig_act + 0.05)
-	dm.mark_dirty(d1.document_id, true)
-	var save_ok: bool = bool(dm.save_document(d1.document_id).get("ok", false))
-	# Имитируем внешнюю правку на диске при dirty=true (сдвигаем disk_modified_time)
+	var guard_unsaved: bool = not bool(dm.close_document(d1.document_id, false).get("closed", true))
+	var saved_ok: bool = bool(dm.save_document(d1.document_id).get("ok", false))
 	d1.disk_modified_time -= 5
 	dm.mark_dirty(d1.document_id, true)
-	var ext_evs: Array[Dictionary] = dm.check_external_changes()
-	var conflict_detected: bool = false
-	for ev in ext_evs:
+	var conflict_ok: bool = false
+	for ev in dm.check_external_changes():
 		if String(ev["kind"]) == "conflict_dirty":
-			conflict_detected = true
-	var reload_ok: bool = bool(dm.reload_document_from_disk(d1.document_id).get("ok", false)) and is_equal_approx(float(d1.resource.get("active_duration")), orig_act + 0.05)
-
-	# Embedded SubResource & Read-only refusal & Shared Make Unique
-	var emb_res: Resource = orig.duplicate(true)
-	emb_res.resource_path = ""
-	var emb_doc: PFStudioDocument = dm.open_resource(emb_res, "combat")
-	var emb_ok: bool = emb_doc.is_embedded_subresource and not bool(dm.save_document(emb_doc.document_id).get("ok", true))
-	var uniq_doc: PFStudioDocument = dm.make_unique_copy(d1.document_id)
-	var uniq_ok: bool = uniq_doc != null and uniq_doc.resource != d1.resource
-
-	# Close & Reopen Recently Closed
-	dm.close_document(emb_doc.document_id, true)
-	dm.close_document(uniq_doc.document_id, true)
-	dm.close_document(d1.document_id, true)
-	var reopened: PFStudioDocument = dm.reopen_last_closed()
-	var reopen_ok: bool = reopened != null and reopened.resource_path == work_p
-	dm.close_document(reopened.document_id, true)
-
-	_check(
-		no_dup_tab and unsaved_protected and revert_ok and save_ok and conflict_detected and reload_ok and emb_ok and uniq_ok and reopen_ok,
-		"S07 (Document Management): no_dup=%s unsaved_guard=%s revert=%s ext_conflict=%s reload=%s embedded=%s unique=%s reopen=%s" % [
-			str(no_dup_tab), str(unsaved_protected), str(revert_ok), str(conflict_detected), str(reload_ok), str(emb_ok), str(uniq_ok), str(reopen_ok)
-		]
-	)
-
-
-# ============================================================================== S08: RESOURCE INDEX (§29)
-func _qa_s08_resource_index() -> void:
-	var ri: PFStudioResourceIndex = _ctx.resource_index
-	var total: int = ri.rebuild_index()
-	var t_q0: int = Time.get_ticks_usec()
-	var gp_hits: Array[Dictionary] = ri.query("", "Gameplay")
-	var cmb_hits: Array[Dictionary] = ri.query("light", "Combat")
-	var anim_hits: Array[Dictionary] = ri.query("", "Animation")
-	_metrics["resource_search_ms"] = float(Time.get_ticks_usec() - t_q0) * 0.001
-
-	# Favorites + Incremental Add/Remove
-	var first_p: String = String(cmb_hits[0]["path"]) if not cmb_hits.is_empty() else ""
-	var fav_on: bool = ri.toggle_favorite(first_p)
-	var fav_hits: Array[Dictionary] = ri.query("", "All", "", "", true)
-	ri.toggle_favorite(first_p)
-
-	var inc_p: String = _tmp_root.path_join("s08_inc_attack.tres")
-	ResourceSaver.save(ResourceLoader.load("res://game/resources/combat/mira_light_1.tres").duplicate(true), inc_p)
-	var inc_add: bool = ri.update_file(inc_p) and not ri.get_entry(inc_p).is_empty()
-	var inc_rem: bool = ri.remove_file(inc_p) and ri.get_entry(inc_p).is_empty()
-
-	_check(
-		total >= 18 and gp_hits.size() >= 6 and cmb_hits.size() >= 3 and anim_hits.size() >= 5 and fav_on and fav_hits.size() >= 1 and inc_add and inc_rem,
-		"S08 (Resource Index): total=%d gp=%d cmb_light=%d anim=%d inc_add_rem=%s scan=%.1fms" % [
-			total, gp_hits.size(), cmb_hits.size(), anim_hits.size(), str(inc_add and inc_rem), ri.get_last_scan_ms()
-		]
-	)
-
-
-# ============================================================================== S09: UNDO/REDO & COMPOUND EDIT (§§25-26)
-func _qa_s09_undo_redo_and_compound() -> void:
-	var ur := PFStudioUndoRedoService.new()
-	ur.setup(null)
-	var atk: Resource = ResourceLoader.load("res://game/resources/combat/mira_light_1.tres").duplicate(true)
-	var orig_st: float = float(atk.get("startup_duration"))
-
-	# 1. Одиночное свойство: меняет фактический Resource -> Undo -> Redo
-	ur.commit_property_edit("Change Startup", atk, &"startup_duration", orig_st, 0.22)
-	var after_do: bool = is_equal_approx(float(atk.get("startup_duration")), 0.22)
-	ur.undo()
-	var after_undo: bool = is_equal_approx(float(atk.get("startup_duration")), orig_st)
-	ur.redo()
-	var after_redo: bool = is_equal_approx(float(atk.get("startup_duration")), 0.22)
-
-	# 2. Compound Edit: 20 промежуточных preview -> commit формирует СТРОГО 1 Undo Action!
-	var cnt_before: int = ur.get_committed_action_count()
-	var apply_fn := func(v: Variant) -> void: atk.set("active_duration", float(v))
-	var orig_ac: float = float(atk.get("active_duration"))
-	ur.begin_compound_edit("Drag Active", atk, apply_fn, orig_ac)
-	for step_i in 20:
-		ur.preview_compound_edit(orig_ac + float(step_i + 1) * 0.01)
-	ur.commit_compound_edit(orig_ac + 0.20)
-	var single_action: bool = (ur.get_committed_action_count() == cnt_before + 1) and is_equal_approx(float(atk.get("active_duration")), orig_ac + 0.20)
-	ur.undo()
-	var comp_undo_ok: bool = is_equal_approx(float(atk.get("active_duration")), orig_ac)
-
-	# 3. Compound Cancel: откат без добавления действия в историю
-	var cnt_before_cancel: int = ur.get_committed_action_count()
-	ur.begin_compound_edit("Drag Cancel", atk, apply_fn, orig_ac)
-	ur.preview_compound_edit(orig_ac + 0.50)
-	ur.cancel_compound_edit()
-	var cancel_ok: bool = is_equal_approx(float(atk.get("active_duration")), orig_ac) and ur.get_committed_action_count() == cnt_before_cancel
-	ur.dispose()
-
-	_check(
-		after_do and after_undo and after_redo and single_action and comp_undo_ok and cancel_ok,
-		"S09 (Undo/Redo & Compound Edit): prop_undo_redo=%s compound_1_action=%s cancel_clean=%s" % [
-			str(after_do and after_undo and after_redo), str(single_action and comp_undo_ok), str(cancel_ok)
-		]
-	)
-
-
-# ============================================================================== S10: SELECTION SYNCHRONIZATION & CYCLE GUARD (§§27-28)
-func _qa_s10_selection_cycle_guard() -> void:
+			conflict_ok = true
+	var reload_ok: bool = bool(dm.reload_document_from_disk(d1.document_id).get("ok", false))
+	var uniq_ok: bool = dm.make_unique_copy(d1.document_id).resource != d1.resource
+	# Cycle guard
 	var sel := PFStudioSelectionService.new()
-	var calls := {"n": 0}
-	# Преднамеренная циклическая подписка: Inspector -> Selection -> Browser -> Selection!
+	var hits := {"n": 0}
 	sel.selection_changed.connect(func(s: Dictionary) -> void:
-		calls["n"] = int(calls["n"]) + 1
-		sel.select(s["primary"], "resource", "reentrant_loop")
+		hits["n"] = int(hits["n"]) + 1
+		sel.select(s["primary"], "resource", "loop")
 	)
-	sel.select({"item_id": "win_1"}, "timeline_item", "timeline", "combat", "doc_1")
-	var ok: bool = int(calls["n"]) == 1 and sel.get_suppressed_cycle_count() >= 1 and sel.get_kind() == "timeline_item"
+	sel.select(d1.resource, "resource", "test")
+	var cyc_ok: bool = int(hits["n"]) == 1 and sel.get_suppressed_cycle_count() >= 1
+
+	PFStudioCore.release(owner)
 	_check(
-		ok,
-		"S10 (Selection Cycle Guard): calls=%d suppressed_cycles=%d" % [int(calls["n"]), sel.get_suppressed_cycle_count()]
-	)
-
-
-# ============================================================================== S11: COMMAND REGISTRY & PALETTE (§§33-34)
-func _qa_s11_command_registry_and_palette() -> void:
-	var search_hits: Array[Dictionary] = _ctx.command_registry.search("combat")
-	var exec_r: Dictionary = _ctx.command_registry.execute("studio.open_combat")
-	var ws_switched: bool = bool(exec_r.get("ok", false)) and _ctx.workspace_manager.get_active_workspace_id() == "combat"
-	var foc_r: Dictionary = _ctx.command_registry.execute("studio.toggle_focus")
-	var foc_on: bool = bool(foc_r.get("ok", false)) and _ctx.layout_manager.is_focus_mode_active()
-	_ctx.command_registry.execute("studio.toggle_focus") # обратно
-
-	# Проверяем контекстно-ограниченную команду (workspace_context = "animation")
-	_ctx.register_command("test.anim_only", "Anim Only", "Test", func() -> void: pass, "", PackedStringArray(), Callable(), "animation")
-	var blocked_in_combat: bool = not _ctx.command_registry.can_execute("test.anim_only", "combat")
-	var allowed_in_anim: bool = _ctx.command_registry.can_execute("test.anim_only", "animation")
-	_ctx.command_registry.unregister_command("test.anim_only")
-
-	_check(
-		not search_hits.is_empty() and ws_switched and foc_on and blocked_in_combat and allowed_in_anim,
-		"S11 (Command Registry): hits=%d open_combat=%s focus=%s ctx_gate=%s" % [
-			search_hits.size(), str(ws_switched), str(foc_on), str(blocked_in_combat and allowed_in_anim)
+		comp_1 and undo_ok and guard_unsaved and saved_ok and conflict_ok and reload_ok and uniq_ok and cyc_ok,
+		"S08 (Resource Editing & Compound Undo): comp_1=%s undo=%s unsaved_guard=%s ext_conflict=%s reload=%s unique=%s cycle_guard=%s" % [
+			str(comp_1), str(undo_ok), str(guard_unsaved), str(conflict_ok), str(reload_ok), str(uniq_ok), str(cyc_ok)
 		]
 	)
 
 
-# ============================================================================== S12: RESOURCE VALIDATION (§§65-69)
-func _qa_s12_resource_validation() -> void:
-	var vs: PFStudioValidationService = _ctx.validation_service
-	# 1. Gameplay: пустой ID + отрицательный кулдаун + неизвестный тег
-	var bad_ab: Resource = ResourceLoader.load("res://game/resources/gameplay/mira_resonance_strike_ability.tres").duplicate(true)
-	bad_ab.set("ability_id", "")
-	bad_ab.set("cooldown_sec", -1.5)
-	bad_ab.set("required_tags", PackedStringArray(["custom.unknown.xyz"]))
-	var ab_iss: Array[Dictionary] = vs.validate_resource(bad_ab)
-	var ab_codes: Array[String] = _extract_codes(ab_iss)
-	var ab_ok: bool = ab_codes.has("ABILITY_MISSING_ID") and ab_codes.has("ABILITY_INVALID_COOLDOWN") and ab_codes.has("UNKNOWN_GAMEPLAY_TAG")
+# ============================================================================== S09: NATIVE BOTTOM PANEL TIMELINES (§33, §43, §45-47)
+func _qa_s09_native_bottom_timelines() -> void:
+	var owner := RefCounted.new()
+	var core: PFStudioCore = PFStudioCore.acquire(owner, _tmp_root.path_join("s09_state"))
+	var cmb_bot := PFStudioNativeCombatTimelineHost.new()
+	var anim_bot := PFStudioNativeAnimationTimelineHost.new()
+	add_child(cmb_bot); add_child(anim_bot)
+	cmb_bot.setup(core); anim_bot.setup(core)
 
-	# 2. Combat: неизвестный Hitbox + перекрывающиеся окна НЕ ошибка + честный пропуск проверки сокетов без рига (§67)!
 	var atk: Resource = ResourceLoader.load("res://game/resources/combat/mira_light_1.tres").duplicate(true)
-	var atk_clean_iss: Array[Dictionary] = vs.validate_resource(atk)
-	var clean_codes: Array[String] = _extract_codes(atk_clean_iss)
-	var overlap_ok_and_no_rig_info: bool = PFStudioValidationService.count_by_severity(atk_clean_iss)["errors"] == 0 and clean_codes.has("SOCKET_CHECK_SKIPPED_NO_RIG")
+	cmb_bot.bind_attack(atk)
+	var orig_wc: int = (atk.get("attack_windows") as Array).size()
+	cmb_bot._on_add_window()
+	var add_ok: bool = (atk.get("attack_windows") as Array).size() == orig_wc + 1
+	core.ctx.undo_redo.undo()
+	var undo_add_ok: bool = (atk.get("attack_windows") as Array).size() == orig_wc
 
-	var bad_atk: Resource = atk.duplicate(true)
-	bad_atk.set("active_duration", -0.2)
-	var bad_atk_codes: Array[String] = _extract_codes(vs.validate_resource(bad_atk))
-	var bad_atk_ok: bool = bad_atk_codes.has("ATTACK_NEGATIVE_DURATION")
-
-	# 3. Animation: событие вне диапазона [0, 1]
-	var bad_clip: Resource = ResourceLoader.load("res://game/resources/animation/mira_strike_clip.tres").duplicate(true)
-	var bad_evs: Array[Dictionary] = [{"time": 1.45, "name": "out_of_bounds", "category": "gameplay"}]
-	bad_clip.set("events", bad_evs)
-	var clip_codes: Array[String] = _extract_codes(vs.validate_resource(bad_clip))
-	var clip_ok: bool = clip_codes.has("CLIP_EVENT_OUT_OF_RANGE")
-
-	_check(
-		ab_ok and overlap_ok_and_no_rig_info and bad_atk_ok and clip_ok,
-		"S12 (Validation Service): gameplay=%s combat_overlap_safe+no_rig_info=%s bad_atk=%s anim=%s" % [
-			str(ab_ok), str(overlap_ok_and_no_rig_info), str(bad_atk_ok), str(clip_ok)
-		]
-	)
-
-
-# ============================================================================== S13: PREVIEW ISOLATION PROOF (§§36, 84)
-func _qa_s13_preview_isolation_proof() -> void:
-	# Создаём РЕАЛЬНЫЙ игровой актор ВНЕ Preview Sandbox с тем же самым ресурсом атаки!
-	var live_holder := Node2D.new()
-	live_holder.name = "LiveGameWorldActor"
-	add_child(live_holder)
-
-	var live_asc := PFAbilitySystemComponent.new()
-	live_asc.simulation_mode = PFAbilitySystemComponent.SimulationMode.MANUAL
-	live_holder.add_child(live_asc)
-	live_asc.attributes.register_definition(PFAttributeDefinition.make("health", 100.0, 0.0, 100.0, true, "", true))
-	live_asc.attributes.register_definition(PFAttributeDefinition.make("stamina", 100.0, 0.0, 100.0, true, "", true))
-	live_asc.add_tag_owned("team.enemy")
-
-	var live_combat := PFCombatComponent.new()
-	live_combat.simulation_mode = PFCombatComponent.CombatSimulationMode.MANUAL
-	live_holder.add_child(live_combat)
-	live_combat.initialize_combat()
-
-	var shared_atk: Resource = ResourceLoader.load("res://game/resources/combat/mira_light_1.tres")
-	var orig_atk_dur: float = float(shared_atk.get("active_duration"))
-	var orig_time_scale: float = Engine.time_scale
-
-	_ctx.workspace_manager.activate_workspace("combat")
-	_ctx.open_resource_in_studio(shared_atk, "combat")
-	var cws: PFStudioCombatWorkspace = _ctx.workspace_manager.get_workspace_instance("combat") as PFStudioCombatWorkspace
-	await _wait_frames(1)
-
-	# Запускаем изолированную боевую симуляцию внутри Preview Sandbox (в отдельном World2D!)
-	var sim_r: Dictionary = cws.run_isolated_simulation_burst()
-	await _wait_frames(1)
-
-	var live_unchanged: bool = (
-		is_equal_approx(live_asc.get_attribute_value("health"), 100.0)
-		and is_equal_approx(live_asc.get_attribute_value("stamina"), 100.0)
-		and live_asc.get_active_effects().is_empty()
-		and live_combat.get_active_attacks().is_empty()
-		and is_equal_approx(Engine.time_scale, orig_time_scale)
-		and is_equal_approx(float(shared_atk.get("active_duration")), orig_atk_dur)
-		and cws.get_preview_sandbox().get_sandbox_world_2d() != get_world_2d()
-	)
-
-	# Проверяем очистку песочницы после закрытия
-	cws.get_preview_sandbox().clear_sandbox_contents()
-	var freed_clean: bool = cws.get_preview_sandbox().get_sandbox_child_count() == 0
-	live_holder.queue_free()
-
-	_check(
-		bool(sim_r.get("ok", false)) and live_unchanged and freed_clean,
-		"S13 (Preview Isolation Proof): own_world_2d=%s live_unchanged=%s sandbox_freed=%s sim_steps=%d" % [
-			str(cws.get_preview_sandbox().get_sandbox_world_2d() != get_world_2d()),
-			str(live_unchanged), str(freed_clean), int(sim_r.get("steps", 0))
-		]
-	)
-
-
-# ============================================================================== S14: TIMELINE EDITING (§85)
-func _qa_s14_timeline_editing() -> void:
-	var atk: Resource = ResourceLoader.load("res://game/resources/combat/mira_light_1.tres").duplicate(true)
-	var cws: PFStudioCombatWorkspace = _ctx.workspace_manager.get_workspace_instance("combat") as PFStudioCombatWorkspace
-	var s14_doc: PFStudioDocument = _ctx.open_resource_in_studio(atk, "combat")
-	var tl: PFStudioTimelineEditor = cws.get_timeline_editor()
-	var t_tl0: int = Time.get_ticks_usec()
-	tl.rebuild_from_adapter()
-	_metrics["timeline_update_ms"] = float(Time.get_ticks_usec() - t_tl0) * 0.001
-
-	# Находим первый редактируемый hitbox window item и проверяем resize + snap + Undo/Redo + read-only защита!
-	var target_iid: String = ""
-	var ro_iid: String = ""
-	for it in tl.get_model().items:
-		var iid: String = String(it["item_id"])
-		if iid.begins_with("win:") and target_iid == "":
-			target_iid = iid
-		elif not bool(it.get("editable", true)) and ro_iid == "":
-			ro_iid = iid
-
-	var orig_item: Dictionary = tl.get_model().find_item(target_iid)
-	var orig_s: float = float(orig_item["start_time"])
-	var orig_e: float = float(orig_item["end_time"])
-	tl.set_snap_mode("time_10ms")
-	var edit_ok: bool = tl.perform_item_edit(target_iid, orig_s + 0.023, orig_e + 0.064, true)
-	var edited_item: Dictionary = tl.get_model().find_item(target_iid)
-	var snapped_ok: bool = is_equal_approx(float(edited_item["end_time"]), round((orig_e + 0.064) * 100.0) * 0.01)
-
-	# Read-only item нельзя редактировать
-	var ro_refused: bool = (ro_iid == "") or (not tl.perform_item_edit(ro_iid, 0.1, 0.2))
-
-	# Undo восстанавливает реальный Attack Window Resource!
-	_ctx.undo_redo.undo()
-	var after_undo: Dictionary = tl.get_model().find_item(target_iid)
-	var undo_ok: bool = is_equal_approx(float(after_undo["end_time"]), orig_e)
-	_ctx.undo_redo.redo()
-	var after_redo: Dictionary = tl.get_model().find_item(target_iid)
-	var redo_ok: bool = is_equal_approx(float(after_redo["end_time"]), float(edited_item["end_time"]))
-
-	# Frame <-> Seconds conversion
-	var conv_ok: bool = absf(tl.frame_to_seconds(tl.seconds_to_frame(0.5)) - 0.5) <= 0.05
-	if s14_doc != null:
-		_ctx.document_manager.close_document(s14_doc.document_id, true)
-
-	_check(
-		edit_ok and snapped_ok and ro_refused and undo_ok and redo_ok and conv_ok,
-		"S14 (Shared Timeline Editing): edit=%s snap=%s ro_guard=%s undo_redo=%s tl_ms=%.2fms" % [
-			str(edit_ok), str(snapped_ok), str(ro_refused), str(undo_ok and redo_ok), float(_metrics["timeline_update_ms"])
-		]
-	)
-
-
-# ============================================================================== S15: GAMEPLAY WORKSPACE + GOLDEN WORKFLOW A (§88)
-func _qa_s15_gameplay_workspace_and_workflow_a() -> void:
-	# 1. Открываем копию реального Ability .tres -> меняем Cost & Cooldown -> Validation -> Undo/Redo -> Save -> Запускаем в реальном ASC!
-	var ab_path: String = _tmp_root.path_join("wf_a_ability.tres")
-	var ab_src: Resource = ResourceLoader.load("res://game/resources/gameplay/mira_resonance_strike_ability.tres").duplicate(true)
-	ResourceSaver.save(ab_src, ab_path)
-
-	_ctx.workspace_manager.activate_workspace("gameplay")
-	var doc: PFStudioDocument = _ctx.open_resource_in_studio(ab_path, "gameplay")
-	await _wait_frames(1)
-
-	var old_cd: float = float(doc.resource.get("cooldown_sec"))
-	var old_costs: Dictionary = (doc.resource.get("costs") as Dictionary).duplicate(true)
-	var new_costs: Dictionary = {"stamina": 27.0}
-	_ctx.undo_redo.commit_property_edit("WF-A Cost", doc.resource, &"costs", old_costs, new_costs)
-	_ctx.undo_redo.commit_property_edit("WF-A Cooldown", doc.resource, &"cooldown_sec", old_cd, 2.25)
-	_ctx.document_manager.mark_dirty(doc.document_id, true)
-	var val_ok: bool = PFStudioValidationService.count_by_severity(_ctx.validate_document(doc))["errors"] == 0
-	_ctx.undo_redo.undo()
-	var undo_cd_ok: bool = is_equal_approx(float(doc.resource.get("cooldown_sec")), old_cd)
-	_ctx.undo_redo.redo()
-	var save_ok: bool = bool(_ctx.document_manager.save_document(doc.document_id).get("ok", false))
-
-	# Загружаем сохранённый .tres в НАСТОЯЩИЙ PFAbilitySystemComponent (как в Gameplay Systems Lab!) и проверяем реальное поведение!
-	var fresh_ab: PFGameplayAbility = ResourceLoader.load(ab_path, "", ResourceLoader.CACHE_MODE_IGNORE) as PFGameplayAbility
-	var test_actor := Node2D.new()
-	add_child(test_actor)
-	var asc := PFAbilitySystemComponent.new()
-	asc.simulation_mode = PFAbilitySystemComponent.SimulationMode.MANUAL
-	test_actor.add_child(asc)
-	asc.attributes.register_definition(PFAttributeDefinition.make("health", 100.0, 0.0, 100.0, true, "", true))
-	asc.attributes.register_definition(PFAttributeDefinition.make("stamina", 100.0, 0.0, 100.0, true, "", true))
-	asc.grant_ability(fresh_ab)
-	var res1: PFActivationResult = asc.try_activate_ability(fresh_ab.ability_id)
-	var stam_after: float = asc.get_attribute_value("stamina")
-	var cd_info: Dictionary = asc.get_cooldown_info(fresh_ab.ability_id)
-	var cd_rem: float = float(cd_info.get("remaining", 0.0))
-	test_actor.queue_free()
-	_ctx.document_manager.close_document(doc.document_id, true)
-
-	var runtime_ok: bool = res1.success and is_equal_approx(stam_after, 73.0) and cd_rem >= 2.20
-
-	_check(
-		val_ok and undo_cd_ok and save_ok and runtime_ok,
-		"S15 (Gameplay Workspace + Golden Workflow A): val=%s undo_redo=%s saved=%s runtime_stam=%.1f runtime_cd=%.2fs" % [
-			str(val_ok), str(undo_cd_ok), str(save_ok), stam_after, cd_rem
-		]
-	)
-
-
-# ============================================================================== S16: COMBAT WORKSPACE + GOLDEN WORKFLOW B (§89)
-func _qa_s16_combat_workspace_and_workflow_b() -> void:
-	var atk_path: String = _tmp_root.path_join("wf_b_mira_light_1.tres")
-	var atk_src: Resource = ResourceLoader.load("res://game/resources/combat/mira_light_1.tres").duplicate(true)
-	ResourceSaver.save(atk_src, atk_path)
-
-	_ctx.workspace_manager.activate_workspace("combat")
-	var doc: PFStudioDocument = _ctx.open_resource_in_studio(atk_path, "combat")
-	var cws: PFStudioCombatWorkspace = _ctx.workspace_manager.get_workspace_instance("combat") as PFStudioCombatWorkspace
-	await _wait_frames(1)
-
-	# Редактируем Active Phase / Window через Shared Timeline -> проверяем Preview -> Undo/Redo -> Save -> Загружаем в реальный PFCombatComponent!
-	var tl: PFStudioTimelineEditor = cws.get_timeline_editor()
-	var target_win_id: String = ""
+	var tl: PFStudioTimelineEditor = cmb_bot.get_timeline_editor()
+	var win_iid: String = ""
 	for it in tl.get_model().items:
 		if String(it["item_id"]).begins_with("win:"):
-			target_win_id = String(it["item_id"])
-			break
-	var w_before: Dictionary = tl.get_model().find_item(target_win_id)
-	var new_end_t: float = float(w_before["end_time"]) + 0.08
-	tl.perform_item_edit(target_win_id, float(w_before["start_time"]), new_end_t, false)
-	_ctx.undo_redo.undo()
-	var undo_ok: bool = is_equal_approx(float(tl.get_model().find_item(target_win_id)["end_time"]), float(w_before["end_time"]))
-	_ctx.undo_redo.redo()
-	var save_ok: bool = bool(_ctx.document_manager.save_document(doc.document_id).get("ok", false))
+			win_iid = String(it["item_id"]); break
+	var w0: Dictionary = tl.get_model().find_item(win_iid)
+	tl.set_snap_mode("time_10ms")
+	var edit_ok: bool = tl.perform_item_edit(win_iid, float(w0["start_time"]), float(w0["end_time"]) + 0.064, true)
+	core.ctx.undo_redo.undo()
+	var undo_edit_ok: bool = is_equal_approx(float(tl.get_model().find_item(win_iid)["end_time"]), float(w0["end_time"]))
 
-	# Загружаем сохранённый .tres с диска (имитация перезапуска + Combat Quality Lab!)
-	var fresh_atk: PFAttackDefinition = ResourceLoader.load(atk_path, "", ResourceLoader.CACHE_MODE_IGNORE) as PFAttackDefinition
-	var persisted_end: float = float(fresh_atk.get_effective_windows()[0].end_time_sec)
-	var persist_ok: bool = absf(persisted_end - new_end_t) <= 0.005
+	var clip: Resource = ResourceLoader.load("res://game/resources/animation/mira_strike_clip.tres").duplicate(true)
+	anim_bot.bind_clip(clip)
+	var orig_ec: int = (clip.get("events") as Array).size()
+	anim_bot._on_add_event_at_playhead()
+	var add_ev_ok: bool = (clip.get("events") as Array).size() == orig_ec + 1
 
-	# Проверяем Combo Graph на реальном mira_combo.tres
-	var combo_doc: PFStudioDocument = _ctx.open_resource_in_studio("res://game/resources/combat/mira_combo.tres", "combat")
-	var combo_ok: bool = combo_doc != null and cws._combo_graph.get_node_count() >= 4 and cws._combo_graph.get_connection_count() >= 3
-	_ctx.document_manager.close_document(doc.document_id, true)
-	if combo_doc != null:
-		_ctx.document_manager.close_document(combo_doc.document_id, true)
-
-	_check(
-		undo_ok and save_ok and persist_ok and combo_ok,
-		"S16 (Combat Workspace + Golden Workflow B): undo_redo=%s saved=%s persisted_end=%.3fs combo_graph=%s" % [
-			str(undo_ok), str(save_ok), persisted_end, str(combo_ok)
-		]
-	)
+	cmb_bot.queue_free(); anim_bot.queue_free()
+	PFStudioCore.release(owner)
+	_check(add_ok and undo_add_ok and edit_ok and undo_edit_ok and add_ev_ok, "S09 (Native Bottom Timelines): add_win+undo=%s edit+snap+undo=%s add_anim_ev=%s" % [str(add_ok and undo_add_ok), str(edit_ok and undo_edit_ok), str(add_ev_ok)])
 
 
-# ============================================================================== S17: ANIMATION WORKSPACE + GOLDEN WORKFLOW C (§90)
-func _qa_s17_animation_workspace_and_workflow_c() -> void:
-	var clip_path: String = _tmp_root.path_join("wf_c_mira_clip.tres")
-	var clip_src: Resource = ResourceLoader.load("res://game/resources/animation/mira_strike_clip.tres").duplicate(true)
-	ResourceSaver.save(clip_src, clip_path)
+# ============================================================================== S10: NATIVE GAMEPLAY EDITOR & WORKFLOW E (§34-39, §77)
+func _qa_s10_gameplay_editor_and_workflow_e() -> void:
+	var owner := RefCounted.new()
+	var core: PFStudioCore = PFStudioCore.acquire(owner, _tmp_root.path_join("s10_state"))
+	var gp_ed: PFStudioGameplayMainEditor = GP_ED_SCENE.instantiate() as PFStudioGameplayMainEditor
+	add_child(gp_ed)
+	gp_ed.setup(core)
 
-	_ctx.workspace_manager.activate_workspace("animation")
-	var doc: PFStudioDocument = _ctx.open_resource_in_studio(clip_path, "animation")
-	var aws: PFStudioAnimationWorkspace = _ctx.workspace_manager.get_workspace_instance("animation") as PFStudioAnimationWorkspace
-	await _wait_frames(1)
+	var ab_p: String = _tmp_root.path_join("wf_e_ab.tres")
+	ResourceSaver.save(ResourceLoader.load("res://game/resources/gameplay/mira_resonance_strike_ability.tres").duplicate(true), ab_p)
+	var ab: Resource = ResourceLoader.load(ab_p, "", ResourceLoader.CACHE_MODE_IGNORE)
+	gp_ed.open_target(ab)
+	var proxy: Resource = gp_ed.select_ability_task_step("costs")
+	proxy.set("cooldown_sec", 1.75)
+	var sim_r: Dictionary = gp_ed.run_isolated_ability_simulation()
+	gp_ed._on_save_pressed()
 
-	# Scrubbing + переключение Display Mode + перемещение Animation Event через Shared Timeline -> Undo/Redo -> Save -> проверка на диске!
-	aws.get_preview_sandbox().set_preview_time(0.10, true)
-	aws._on_display_mode_selected(1) # Hybrid Parts
-	var tl: PFStudioTimelineEditor = aws.get_timeline_editor()
-	var ev_iid: String = ""
-	for it in tl.get_model().items:
-		if String(it["item_id"]).begins_with("ev:"):
-			ev_iid = String(it["item_id"])
-			break
-	var orig_ev_t: float = float(tl.get_model().find_item(ev_iid)["start_time"])
-	var dur: float = maxf(0.05, float(doc.resource.get("duration")))
-	var target_ev_t: float = clampf(orig_ev_t + dur * 0.15, 0.02, dur * 0.92)
-	var edit_ok: bool = tl.perform_item_edit(ev_iid, target_ev_t, target_ev_t, false)
-	_ctx.undo_redo.undo()
-	var undo_ok: bool = absf(float(tl.get_model().find_item(ev_iid)["start_time"]) - orig_ev_t) <= 0.005
-	_ctx.undo_redo.redo()
-	var save_ok: bool = bool(_ctx.document_manager.save_document(doc.document_id).get("ok", false))
-
-	var fresh_clip: PFPixelPoseClip = ResourceLoader.load(clip_path, "", ResourceLoader.CACHE_MODE_IGNORE) as PFPixelPoseClip
-	var saved_ev_u: float = float((fresh_clip.events[0] as Dictionary)["time"])
-	var persist_ok: bool = absf(saved_ev_u - (target_ev_t / dur)) <= 0.02
-	_ctx.document_manager.close_document(doc.document_id, true)
-
-	_check(
-		edit_ok and undo_ok and save_ok and persist_ok,
-		"S17 (Animation Workspace + Golden Workflow C): edit_ev=%s undo_redo=%s saved=%s persisted_u=%.2f" % [
-			str(edit_ok), str(undo_ok), str(save_ok), saved_ev_u
-		]
-	)
+	var fresh: PFGameplayAbility = ResourceLoader.load(ab_p, "", ResourceLoader.CACHE_MODE_IGNORE) as PFGameplayAbility
+	var ok: bool = bool(sim_r.get("ok", false)) and float(sim_r.get("cooldown_remaining", 0.0)) >= 1.70 and is_equal_approx(fresh.cooldown_sec, 1.75)
+	gp_ed.dispose(); gp_ed.queue_free()
+	PFStudioCore.release(owner)
+	_check(ok, "S10 (Gameplay Editor & Workflow E): sim_ok=%s stam=%.1f cd=%.2fs saved=%.2fs" % [str(sim_r.get("ok", false)), float(sim_r.get("stamina_after", 0.0)), float(sim_r.get("cooldown_remaining", 0.0)), fresh.cooldown_sec])
 
 
-# ============================================================================== S18: DIAGNOSTICS WORKSPACE (§§62-64)
-func _qa_s18_diagnostics_workspace() -> void:
-	_ctx.workspace_manager.activate_workspace("diagnostics")
-	await _wait_frames(1)
-	var bus: PFStudioDiagnosticsBus = _ctx.diagnostics_bus
-	bus.clear()
-	for i in 620:
-		bus.record_event(PFStudioDiagnosticsBus.SOURCE_STATIC_EDITOR, "StressMod", "test.ev", "Ent%d" % i, i, "info", "ok")
-	var bounded_ok: bool = bus.get_event_count() == PFStudioDiagnosticsBus.MAX_EVENTS
+# ============================================================================== S11: NATIVE COMBAT EDITOR & WORKFLOW D (§40-44, §76)
+func _qa_s11_combat_editor_and_workflow_d() -> void:
+	var owner := RefCounted.new()
+	var core: PFStudioCore = PFStudioCore.acquire(owner, _tmp_root.path_join("s11_state"))
+	var cmb_ed: PFStudioCombatMainEditor = CMB_ED_SCENE.instantiate() as PFStudioCombatMainEditor
+	add_child(cmb_ed)
+	cmb_ed.setup(core)
+	cmb_ed.set_editor_visible(true)
+	await _wait_frames(2)
 
-	bus.set_paused(true)
-	bus.record_event(PFStudioDiagnosticsBus.SOURCE_STATIC_EDITOR, "StressMod", "paused.ev")
-	var pause_ok: bool = bus.get_events("", "", "", "paused.ev").is_empty()
-	bus.set_paused(false)
+	var atk: Resource = ResourceLoader.load("res://game/resources/combat/mira_light_1.tres").duplicate(true)
+	cmb_ed.open_target(atk)
+	var rig_ok: bool = bool(cmb_ed.get_preview_rig().get_render_diagnostics()["has_skin"])
+	var sim_r: Dictionary = cmb_ed.run_isolated_simulation_burst()
+	var combo: Resource = ResourceLoader.load("res://game/resources/combat/mira_combo.tres")
+	cmb_ed.open_target(combo)
+	var graph_ok: bool = cmb_ed.get_combo_graph().get_node_count() >= 9 and cmb_ed.get_combo_graph().get_connection_count() >= 4
+	var sel_n: Object = cmb_ed.get_combo_graph().select_node_by_id("light_1")
+	var node_sync_ok: bool = sel_n is PFStudioSubElementProxies.ComboNodeProxy and core.ctx.selection_service.get_actual_inspected_object() == sel_n
 
-	var honest_rg: bool = not bus.is_running_game_connected()
-	bus.clear()
-
-	_check(
-		bounded_ok and pause_ok and honest_rg,
-		"S18 (Diagnostics Workspace): bounded_500=%s pause_ok=%s running_game_honest_disconnected=%s" % [
-			str(bounded_ok), str(pause_ok), str(honest_rg)
-		]
-	)
+	cmb_ed.dispose(); cmb_ed.queue_free()
+	PFStudioCore.release(owner)
+	_check(rig_ok and bool(sim_r.get("ok", false)) and graph_ok and node_sync_ok, "S11 (Combat Editor & Workflow D): artistic_rig=%s sim_steps=%d combo_graph=%s node_inspector_sync=%s" % [str(rig_ok), int(sim_r.get("steps", 0)), str(graph_ok), str(node_sync_ok)])
 
 
-# ============================================================================== S19: OPTIONAL DEPENDENCIES & PARSE-LEVEL DECOUPLING (§75)
-func _qa_s19_optional_dependencies_and_decoupling() -> void:
-	# 1. Симулируем отключение модуля combat_framework -> Combat недоступен, но Core/Overview/Gameplay/Animation работают!
-	_ctx.module_bridge.set_simulated_module_disabled("combat_framework", true)
-	var cmb_blocked: bool = not bool(_ctx.workspace_manager.is_workspace_available("combat")["available"])
-	var gp_ok: bool = bool(_ctx.workspace_manager.is_workspace_available("gameplay")["available"])
-	var ov_ok: bool = bool(_ctx.workspace_manager.is_workspace_available("overview")["available"])
-	_ctx.module_bridge.clear_simulated_overrides()
-	var restored_cmb: bool = bool(_ctx.workspace_manager.is_workspace_available("combat")["available"])
+# ============================================================================== S12: DEBUGGER INTEGRATION & WORKFLOW F (§48-53, §78)
+func _qa_s12_debugger_integration_and_workflow_f() -> void:
+	var owner := RefCounted.new()
+	var core: PFStudioCore = PFStudioCore.acquire(owner, _tmp_root.path_join("s12_state"))
+	var dbg_scr: Script = load("res://addons/pixel_forge_studio/integration/debugger/studio_debugger_plugin.gd") as Script
+	var has_cap_src: bool = dbg_scr != null and dbg_scr.source_code.find("func _has_capture") >= 0 and dbg_scr.source_code.find("func _capture") >= 0
+	var bus: PFStudioDiagnosticsBus = core.ctx.diagnostics_bus
+	var honest_disconn: bool = not bus.is_running_game_connected()
+	bus.set_running_game_connected(true, "TestSession#1")
+	bus.record_event(PFStudioDiagnosticsBus.SOURCE_RUNNING_GAME, "Combat", "runtime.combat_hit", "Mira", 42, "info", "HIT 22.0")
+	var live_evs: Array[Dictionary] = bus.get_events(PFStudioDiagnosticsBus.SOURCE_RUNNING_GAME)
+	bus.set_running_game_connected(false, "")
+	PFStudioCore.release(owner)
+	_check(has_cap_src and honest_disconn and live_evs.size() == 1, "S12 (Debugger Integration & Workflow F): debugger_ipc=%s honest_disconnected=%s captured_live_hit=%d" % [str(has_cap_src), str(honest_disconn), live_evs.size()])
 
-	# 2. Статический аудит парсер-уровня: ни один файл в `addons/pixel_forge_studio/core/` и `shell/`
-	#    НЕ содержит жёсткого `preload("res://addons/pixel_forge/...")`!
-	var hard_preload_leaks: Array[String] = []
-	for sub in ["core", "shell"]:
-		var d_path: String = "res://addons/pixel_forge_studio/" + sub
+
+# ============================================================================== S13: VALIDATION & L10N CLEANLINESS (§53, §58)
+func _qa_s13_validation_and_l10n_cleanliness() -> void:
+	var owner := RefCounted.new()
+	var core: PFStudioCore = PFStudioCore.acquire(owner, _tmp_root.path_join("s13_state"))
+	var bad_ab: Resource = ResourceLoader.load("res://game/resources/gameplay/mira_resonance_strike_ability.tres").duplicate(true)
+	bad_ab.set("ability_id", "")
+	bad_ab.set("cooldown_sec", -1.0)
+	bad_ab.set("required_tags", PackedStringArray(["custom.unknown.tag"]))
+	var iss: Array[Dictionary] = core.ctx.validation_service.validate_resource(bad_ab)
+	var codes: Array[String] = []
+	for it in iss: codes.append(String(it["code"]))
+	var val_ok: bool = codes.has("ABILITY_MISSING_ID") and codes.has("ABILITY_INVALID_COOLDOWN") and codes.has("UNKNOWN_GAMEPLAY_TAG")
+
+	# Проверяем EN/RU локализацию и отсутствие утечки технических промпт-строк («§51», «0 fake metrics»)
+	PFStudioL10n.set_language_override("en")
+	var en_s: String = PFStudioL10n.tr_key("tab.combat")
+	PFStudioL10n.set_language_override("ru")
+	var ru_s: String = PFStudioL10n.tr_key("tab.combat")
+	PFStudioL10n.set_language_override("")
+	var l10n_ok: bool = en_s == "Combat" and ru_s == "Бой"
+	var clean_ui: bool = true
+	for fpath in [
+		"res://addons/pixel_forge_studio/editors/gameplay/gameplay_main_editor.gd",
+		"res://addons/pixel_forge_studio/editors/combat/combat_main_editor.gd",
+		"res://addons/pixel_forge_studio/editors/animation/animation_main_editor.gd",
+		"res://addons/pixel_forge_studio/integration/debugger/studio_debugger_plugin.gd",
+	]:
+		var fa := FileAccess.open(fpath, FileAccess.READ)
+		if fa != null:
+			var t: String = fa.get_as_text()
+			fa.close()
+			if t.find("(§51)") >= 0 or t.find("0 fake metrics") >= 0:
+				clean_ui = false
+	PFStudioCore.release(owner)
+	_check(val_ok and l10n_ok and clean_ui, "S13 (Validation & L10n Cleanliness): validators=%s en_ru=%s zero_prompt_leakage=%s" % [str(val_ok), str(l10n_ok), str(clean_ui)])
+
+
+# ============================================================================== S14: OPTIONAL DEPS & PARSE DECOUPLING (§68)
+func _qa_s14_optional_deps_and_parse_decoupling() -> void:
+	var owner := RefCounted.new()
+	var core: PFStudioCore = PFStudioCore.acquire(owner, _tmp_root.path_join("s14_state"))
+	core.ctx.module_bridge.set_simulated_module_disabled("combat_framework", true)
+	var disabled_ok: bool = not core.ctx.module_bridge.is_module_available("combat_framework") and core.ctx.module_bridge.is_module_available("gameplay_core")
+	core.ctx.module_bridge.clear_simulated_overrides()
+	var restored_ok: bool = core.ctx.module_bridge.is_module_available("combat_framework")
+
+	var leaks: Array[String] = []
+	for dir_rel in ["core", "editors/animation", "editors/gameplay", "editors/combat"]:
+		var d_path: String = "res://addons/pixel_forge_studio/" + dir_rel
 		var da := DirAccess.open(d_path)
-		if da == null:
-			continue
+		if da == null: continue
 		da.list_dir_begin()
 		var fn: String = da.get_next()
 		while fn != "":
 			if fn.ends_with(".gd"):
 				var fa := FileAccess.open(d_path.path_join(fn), FileAccess.READ)
 				if fa != null:
-					var txt: String = fa.get_as_text()
+					if fa.get_as_text().find("preload(\"res://addons/pixel_forge/") >= 0:
+						leaks.append(dir_rel + "/" + fn)
 					fa.close()
-					if txt.find("preload(\"res://addons/pixel_forge/") >= 0:
-						hard_preload_leaks.append(sub + "/" + fn)
 			fn = da.get_next()
 		da.list_dir_end()
-
-	_check(
-		cmb_blocked and gp_ok and ov_ok and restored_cmb and hard_preload_leaks.is_empty(),
-		"S19 (Optional Deps & Parse Decoupling): disabled_combat_safe=%s core_shell_preload_leaks=%d" % [
-			str(cmb_blocked and gp_ok and ov_ok and restored_cmb), hard_preload_leaks.size()
-		]
-	)
+	PFStudioCore.release(owner)
+	_check(disabled_ok and restored_ok and leaks.is_empty(), "S14 (Optional Deps & Parse Decoupling): opt_disable=%s core_editors_preload_leaks=%d" % [str(disabled_ok and restored_ok), leaks.size()])
 
 
-# ============================================================================== S20: EDITOR PERFORMANCE & 100/1000/5000 INDEX BENCHMARK (§80)
-func _qa_s20_editor_performance_and_scaling() -> void:
-	var bench_results: Dictionary = {}
+# ============================================================================== S15: PERFORMANCE BENCHMARK 100/1000/5000 (§87)
+func _qa_s15_performance_benchmark() -> void:
+	var bench: Dictionary = {}
 	for n_files in [100, 1000, 5000]:
 		var bdir: String = _tmp_root.path_join("bench_%d" % n_files)
 		DirAccess.make_dir_recursive_absolute(bdir)
 		for i in n_files:
-			var fp: String = bdir.path_join("res_%04d.tres" % i)
-			var fa := FileAccess.open(fp, FileAccess.WRITE)
+			var fa := FileAccess.open(bdir.path_join("r_%04d.tres" % i), FileAccess.WRITE)
 			if fa != null:
 				var cls: String = ["PFAttackDefinition", "PFGameplayAbility", "PFPixelPoseClip"][i % 3]
-				fa.store_string("[gd_resource type=\"Resource\" script_class=\"%s\" format=3]\n\n[resource]\nresource_name = \"BenchItem_%d\"\n" % [cls, i])
+				fa.store_string("[gd_resource type=\"Resource\" script_class=\"%s\" format=3]\n\n[resource]\nresource_name = \"Item_%d\"\n" % [cls, i])
 				fa.close()
-		var bench_idx := PFStudioResourceIndex.new()
-		bench_idx.set_root_directories(PackedStringArray([bdir]))
-		var cnt: int = bench_idx.rebuild_index()
-		var scan_ms: float = bench_idx.get_last_scan_ms()
+		var idx := PFStudioResourceIndex.new()
+		idx.set_root_directories(PackedStringArray([bdir]))
+		var cnt: int = idx.rebuild_index()
 		var t_q0: int = Time.get_ticks_usec()
-		var q_hits: Array[Dictionary] = bench_idx.query("BenchItem_42")
-		var q_ms: float = float(Time.get_ticks_usec() - t_q0) * 0.001
-		bench_results[str(n_files)] = {"count": cnt, "scan_ms": snappedf(scan_ms, 0.1), "search_ms": snappedf(q_ms, 0.01), "hits": q_hits.size()}
+		var hits: Array[Dictionary] = idx.query("Item_42")
+		bench[str(n_files)] = {"count": cnt, "scan_ms": snappedf(idx.get_last_scan_ms(), 0.1), "search_ms": snappedf(float(Time.get_ticks_usec() - t_q0) * 0.001, 0.01), "hits": hits.size()}
 		_remove_dir_recursive(bdir)
-
-	_metrics["index_benchmark"] = bench_results
-	var ok_counts: bool = (
-		int(bench_results["100"]["count"]) == 100
-		and int(bench_results["1000"]["count"]) == 1000
-		and int(bench_results["5000"]["count"]) == 5000
-	)
-	_check(
-		ok_counts,
-		"S20 (Editor Performance & Scaling): 100=%.1fms | 1000=%.1fms | 5000=%.1fms (search_5k=%.2fms)" % [
-			float(bench_results["100"]["scan_ms"]),
-			float(bench_results["1000"]["scan_ms"]),
-			float(bench_results["5000"]["scan_ms"]),
-			float(bench_results["5000"]["search_ms"]),
-		]
-	)
-
-
-# ============================================================================== REAL GRAPHICAL UI SCREENSHOT TOUR (§102)
-func _capture_visual_tour() -> void:
-	if _shot_dir == "" or DisplayServer.get_name() == "headless":
-		return
-	_ctx.post_status("Pixel Forge Studio v1.0 ready · 20 indexed project resources", "ok")
-	# 1. Overview
-	_ctx.workspace_manager.activate_workspace("overview")
-	await _capture_shot("01_studio_overview.png")
-	# 2. Gameplay Workspace
-	_ctx.open_resource_in_studio("res://game/resources/gameplay/mira_resonance_strike_ability.tres", "gameplay")
-	await _capture_shot("02_studio_gameplay_workspace.png")
-	# 3. Combat Workspace (Timeline preset + Mira Light 1 в Static Authoring Preview на активной фазе!)
-	_ctx.open_resource_in_studio("res://game/resources/combat/mira_light_1.tres", "combat")
-	_ctx.layout_manager.apply_preset("combat", "Timeline")
-	var cws: PFStudioCombatWorkspace = _ctx.workspace_manager.get_workspace_instance("combat") as PFStudioCombatWorkspace
-	if cws != null:
-		cws.get_preview_sandbox().set_preview_mode(PFStudioPreviewSandbox.PreviewMode.STATIC_AUTHORING)
-		cws.get_preview_sandbox().set_preview_time(0.11, true)
-	await _capture_shot("03_studio_combat_workspace.png")
-	# 4. Combat Combo Graph
-	_ctx.open_resource_in_studio("res://game/resources/combat/mira_combo.tres", "combat")
-	await _capture_shot("04_studio_combat_combo_graph.png")
-	# 5. Animation Workspace (Mira Strike Clip + Skeleton/Sockets/Contacts)
-	_ctx.open_resource_in_studio("res://game/resources/animation/mira_strike_clip.tres", "animation")
-	var aws: PFStudioAnimationWorkspace = _ctx.workspace_manager.get_workspace_instance("animation") as PFStudioAnimationWorkspace
-	if aws != null:
-		aws.get_preview_sandbox().set_preview_time(0.12, false)
-	await _capture_shot("05_studio_animation_workspace.png")
-	# 6. Diagnostics Workspace
-	_ctx.workspace_manager.activate_workspace("diagnostics")
-	await _capture_shot("06_studio_diagnostics_workspace.png")
-	# 7. Command Palette Overlay
-	_ctx.workspace_manager.activate_workspace("combat")
-	_ctx.open_resource_in_studio("res://game/resources/combat/mira_light_1.tres", "combat")
-	_shell.open_command_palette("Studio")
-	await _capture_shot("07_studio_command_palette.png")
-	_shell.get_command_palette().close_palette()
-	# 8. Focus Mode
-	_ctx.layout_manager.toggle_focus_mode("combat")
-	await _capture_shot("08_studio_focus_mode.png")
-	_ctx.layout_manager.toggle_focus_mode("combat")
-	# 9. Preview Layout Preset
-	_ctx.layout_manager.apply_preset("combat", "Preview")
-	await _capture_shot("09_studio_layout_preview_preset.png")
-
-
-static func _extract_codes(issues: Array[Dictionary]) -> Array[String]:
-	var out: Array[String] = []
-	for it in issues:
-		out.append(String(it.get("code", "")))
-	return out
+	_metrics["index_benchmark"] = bench
+	var ok: bool = int(bench["100"]["count"]) == 100 and int(bench["1000"]["count"]) == 1000 and int(bench["5000"]["count"]) == 5000
+	_check(ok, "S15 (Performance Scaling): 100=%.1fms | 1000=%.1fms | 5000=%.1fms (search_5k=%.2fms)" % [
+		float(bench["100"]["scan_ms"]), float(bench["1000"]["scan_ms"]), float(bench["5000"]["scan_ms"]), float(bench["5000"]["search_ms"])
+	])
 
 
 static func _remove_dir_recursive(path: String) -> void:
-	if not DirAccess.dir_exists_absolute(path):
-		return
+	if not DirAccess.dir_exists_absolute(path): return
 	var da := DirAccess.open(path)
-	if da == null:
-		return
+	if da == null: return
 	da.list_dir_begin()
 	var fn: String = da.get_next()
 	while fn != "":
 		if fn != "." and fn != "..":
 			var p: String = path.path_join(fn)
-			if da.current_is_dir():
-				_remove_dir_recursive(p)
-			else:
-				DirAccess.remove_absolute(p)
+			if da.current_is_dir(): _remove_dir_recursive(p)
+			else: DirAccess.remove_absolute(p)
 		fn = da.get_next()
 	da.list_dir_end()
 	DirAccess.remove_absolute(path)

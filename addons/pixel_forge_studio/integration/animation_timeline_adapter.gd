@@ -175,3 +175,17 @@ func apply_edit_snapshot(_item_id: String, snapshot: Variant) -> void:
 
 func get_edit_action_name(item_id: String) -> String:
 	return "Animation Timeline: Edit " + item_id
+
+
+## Возвращает реальный инспектируемый объект (AnimEventProxy / PFSpriteFrameMeta / PFPixelPoseClip) для штатного Godot Inspector (§16).
+func resolve_selection(item: Dictionary) -> Variant:
+	var iid: String = String(item.get("item_id", ""))
+	if iid.begins_with("ev:") and source_resource != null:
+		var idx: int = int(iid.split(":")[1])
+		var proxy := PFStudioSubElementProxies.AnimEventProxy.new()
+		proxy.bind(source_resource, idx, studio_context.undo_redo if studio_context != null else null)
+		return proxy
+	var sr: Variant = item.get("source_ref", null)
+	if sr is Object:
+		return sr
+	return source_resource if source_resource != null else item

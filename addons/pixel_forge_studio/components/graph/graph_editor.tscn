@@ -17,6 +17,12 @@ theme_override_constants/separation = 6
 layout_mode = 2
 size_flags_horizontal = 3
 text = "Graph Editor"
+clip_text = true
+text_overrun_behavior = 3
+
+[node name="FitGraphBtn" type="Button" parent="HeaderBar"]
+layout_mode = 2
+text = "Fit Graph"
 
 [node name="AutoLayoutBtn" type="Button" parent="HeaderBar"]
 layout_mode = 2

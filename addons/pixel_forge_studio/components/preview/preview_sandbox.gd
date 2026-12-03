@@ -1,14 +1,14 @@
 @tool
 class_name PFStudioPreviewSandbox
 extends VBoxContainer
-## Переиспользуемая изолированная песочница Preview Pixel Forge Studio (§§35-40, S13).
+## Изолированная песочница Preview в нативном стиле Godot Editor (§§29-31, 35-40, 82).
 ##
 ## Гарантии изоляции:
 ## - Собственный SubViewport с `own_world_2d = true` (100% физическая изоляция мира!);
-## - Nearest-neighbor фильтрация + целочисленный масштаб (не трогает настройки исходных ресурсов!);
-## - НИКОГДА не меняет глобальный Engine.time_scale, живые узлы редактируемой сцены или исходные Resource;
-## - Чётко различает `STATIC_AUTHORING` (без игровых операций) и `ISOLATED_SIMULATION` (контролируемый runtime);
-## - Автоматически останавливает рендер и шаг симуляции, когда Workspace скрыт/деактивирован (§40)!
+## - Nearest-neighbor фильтрация + целочисленный масштаб + Fit Character framing;
+## - НИКОГДА не меняет глобальный Engine.time_scale, живые узлы сцены или исходные Resource;
+## - Полностью наследует тему Godot Editor (без чужеродной палитры!);
+## - Автоматически останавливает рендер и симуляцию при скрытии редактора.
 
 signal preview_time_changed(t: float, mode: int)
 signal preview_mode_changed(mode: int)
@@ -56,93 +56,118 @@ var _panning: bool = false
 var _pan_last_mouse: Vector2 = Vector2.ZERO
 var _syncing_slider: bool = false
 var _backdrop_node: Node2D = null
+var _overlay_node: Node2D = null
 var _custom_draw_cb: Callable = Callable()
-var _zoom_levels: Array[int] = [1, 2, 3, 4, 6]
+var _zoom_levels: Array[int] = [1, 2, 3, 4, 5, 6, 8]
 var _speeds: Array[float] = [0.25, 0.5, 1.0, 1.5]
-var _bg_colors: Array[Color] = [Color("#12151e"), Color("#1f2634"), Color("#2c3240"), Color("#0b0d12")]
+var _bg_colors: Array[Color] = [Color("#181c24"), Color("#242a36"), Color("#323846"), Color("#101318")]
+var _last_fit_bounds: Rect2 = Rect2(-22.0, -46.0, 44.0, 50.0)
 
 
 func _ready() -> void:
-	_setup_controls()
-	_ensure_backdrop()
-	_sync_mode_badge()
-	_update_viewport_activity()
+	if _sub_viewport != null:
+		_sub_viewport.world_2d = World2D.new()
+		_sub_viewport.disable_3d = true
+		_sub_viewport.canvas_item_default_texture_filter = Viewport.DEFAULT_CANVAS_ITEM_TEXTURE_FILTER_NEAREST
+	if _vp_container != null:
+		_vp_container.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+		_vp_container.gui_input.connect(_on_viewport_gui_input)
+
+	_setup_backdrop_and_overlay_nodes()
+	_populate_controls()
+	_update_mode_badge()
+	_update_time_label()
+	fit_bounds(_last_fit_bounds)
 
 
-func _setup_controls() -> void:
+func _setup_backdrop_and_overlay_nodes() -> void:
+	if _sub_viewport == null:
+		return
+	if _backdrop_node == null:
+		_backdrop_node = Node2D.new()
+		_backdrop_node.name = "SandboxBackdrop"
+		_backdrop_node.z_index = -50
+		_backdrop_node.draw.connect(_draw_backdrop)
+		_sub_viewport.add_child(_backdrop_node)
+		_sub_viewport.move_child(_backdrop_node, 0)
+	if _overlay_node == null:
+		_overlay_node = Node2D.new()
+		_overlay_node.name = "SandboxOverlays"
+		_overlay_node.z_index = 50
+		_overlay_node.draw.connect(_draw_overlays)
+		_sub_viewport.add_child(_overlay_node)
+
+
+func _populate_controls() -> void:
 	if _mode_opt != null:
 		_mode_opt.clear()
-		_mode_opt.add_item("Static Authoring Preview")
-		_mode_opt.add_item("Isolated Simulation Preview")
-		_mode_opt.item_selected.connect(func(i: int) -> void: set_preview_mode(i as PreviewMode))
+		_mode_opt.add_item(PFStudioL10n.tr_key("prev.static", "Static Preview"), PreviewMode.STATIC_AUTHORING)
+		_mode_opt.add_item(PFStudioL10n.tr_key("prev.sim", "Isolated Simulation"), PreviewMode.ISOLATED_SIMULATION)
+		_mode_opt.selected = preview_mode
+		_mode_opt.item_selected.connect(func(idx: int) -> void: set_preview_mode(idx as PreviewMode))
+	if _play_btn != null:
+		_play_btn.icon = PFStudioEditorStyle.get_pf_icon("play", _play_btn)
+		_play_btn.text = ""
+		_play_btn.tooltip_text = "Play"
+		_play_btn.pressed.connect(play)
+	if _pause_btn != null:
+		_pause_btn.icon = PFStudioEditorStyle.get_pf_icon("pause", _pause_btn)
+		_pause_btn.text = ""
+		_pause_btn.tooltip_text = "Pause"
+		_pause_btn.pressed.connect(pause)
+	if _stop_btn != null:
+		_stop_btn.icon = PFStudioEditorStyle.get_pf_icon("stop", _stop_btn)
+		_stop_btn.text = ""
+		_stop_btn.tooltip_text = "Stop & Reset"
+		_stop_btn.pressed.connect(stop_and_reset)
+	if _step_btn != null:
+		_step_btn.icon = PFStudioEditorStyle.get_pf_icon("step", _step_btn)
+		_step_btn.text = "1f"
+		_step_btn.pressed.connect(step_single_frame)
 	if _speed_opt != null:
 		_speed_opt.clear()
 		for sp in _speeds:
 			_speed_opt.add_item(str(sp) + "x")
 		_speed_opt.selected = 2
-		_speed_opt.item_selected.connect(func(i: int) -> void:
-			playback_speed = _speeds[clampi(i, 0, _speeds.size() - 1)]
-		)
+		_speed_opt.item_selected.connect(func(idx: int) -> void: playback_speed = _speeds[clampi(idx, 0, _speeds.size() - 1)])
 	if _zoom_opt != null:
 		_zoom_opt.clear()
 		for z in _zoom_levels:
 			_zoom_opt.add_item("%dx" % z)
-		_zoom_opt.selected = 1
-		_zoom_opt.item_selected.connect(func(i: int) -> void:
-			set_integer_zoom(_zoom_levels[clampi(i, 0, _zoom_levels.size() - 1)])
-		)
+		_zoom_opt.selected = 3 # 4x default
+		_zoom_opt.item_selected.connect(func(idx: int) -> void: set_integer_zoom(_zoom_levels[clampi(idx, 0, _zoom_levels.size() - 1)]))
+	if _loop_chk != null:
+		_loop_chk.text = PFStudioL10n.tr_key("prev.loop", "Loop")
+	if _grid_chk != null:
+		_grid_chk.text = PFStudioL10n.tr_key("prev.grid", "Grid")
+		_grid_chk.toggled.connect(func(on: bool) -> void: pixel_grid_enabled = on; request_redraw())
+	if _overlay_chk != null:
+		_overlay_chk.text = PFStudioL10n.tr_key("prev.overlays", "Overlays")
+		_overlay_chk.toggled.connect(func(on: bool) -> void: overlays_enabled = on; overlay_toggled.emit(on); request_redraw())
 	if _bg_opt != null:
 		_bg_opt.clear()
-		for nm in ["BG: Dark", "BG: Slate", "BG: Mid", "BG: Pitch"]:
-			_bg_opt.add_item(nm)
-		_bg_opt.item_selected.connect(func(i: int) -> void:
-			bg_index = clampi(i, 0, _bg_colors.size() - 1)
-			request_redraw()
-		)
-	if _play_btn != null:
-		_play_btn.pressed.connect(play)
-	if _pause_btn != null:
-		_pause_btn.pressed.connect(pause)
-	if _stop_btn != null:
-		_stop_btn.pressed.connect(stop_and_reset)
-	if _step_btn != null:
-		_step_btn.pressed.connect(func() -> void: step_forward(1.0 / 60.0))
-	if _grid_chk != null:
-		_grid_chk.toggled.connect(func(on: bool) -> void:
-			pixel_grid_enabled = on
-			request_redraw()
-		)
-	if _overlay_chk != null:
-		_overlay_chk.toggled.connect(func(on: bool) -> void:
-			overlays_enabled = on
-			overlay_toggled.emit(on)
-			request_redraw()
-		)
+		for k in ["prev.bg_dark", "prev.bg_slate", "prev.bg_mid", "prev.bg_deep"]:
+			_bg_opt.add_item(PFStudioL10n.tr_key(k))
+		_bg_opt.selected = 0
+		_bg_opt.item_selected.connect(func(idx: int) -> void: bg_index = clampi(idx, 0, _bg_colors.size() - 1); request_redraw())
 	if _fit_btn != null:
-		_fit_btn.pressed.connect(reset_camera)
+		_fit_btn.icon = PFStudioEditorStyle.get_pf_icon("fit", _fit_btn)
+		_fit_btn.text = PFStudioL10n.tr_key("act.fit_character", "Fit")
+		_fit_btn.pressed.connect(func() -> void: fit_bounds(_last_fit_bounds))
 	if _scrub_slider != null:
 		_scrub_slider.value_changed.connect(func(v: float) -> void:
 			if _syncing_slider:
 				return
 			set_preview_time(v, true)
 		)
-	if _vp_container != null:
-		_vp_container.gui_input.connect(_on_viewport_gui_input)
-
-
-func _ensure_backdrop() -> void:
-	if _preview_root == null or (_backdrop_node != null and is_instance_valid(_backdrop_node)):
-		return
-	var bd := _PFPreviewBackdrop2D.new()
-	bd.name = "SandboxBackdrop"
-	bd.z_index = -100
-	bd.owner_sandbox = self
-	_preview_root.add_child(bd)
-	_backdrop_node = bd
 
 
 func get_preview_root() -> Node2D:
 	return _preview_root
+
+
+func get_sub_viewport() -> SubViewport:
+	return _sub_viewport
 
 
 func get_sandbox_world_2d() -> World2D:
@@ -154,10 +179,11 @@ func set_custom_overlay_drawer(cb: Callable) -> void:
 	request_redraw()
 
 
-func set_duration(sec: float) -> void:
-	duration_sec = maxf(0.05, sec)
+func set_duration(dur_sec: float) -> void:
+	duration_sec = maxf(0.05, dur_sec)
 	if _scrub_slider != null:
 		_syncing_slider = true
+		_scrub_slider.min_value = 0.0
 		_scrub_slider.max_value = duration_sec
 		_scrub_slider.value = clampf(preview_time, 0.0, duration_sec)
 		_syncing_slider = false
@@ -168,170 +194,147 @@ func set_preview_mode(mode: PreviewMode) -> void:
 	if preview_mode == mode:
 		return
 	preview_mode = mode
-	if _mode_opt != null and _mode_opt.selected != int(mode):
+	is_playing = false
+	if _mode_opt != null:
 		_mode_opt.selected = int(mode)
-	if mode == PreviewMode.ISOLATED_SIMULATION:
+	_update_mode_badge()
+	if preview_mode == PreviewMode.ISOLATED_SIMULATION:
 		simulation_time = 0.0
 		simulation_reset_requested.emit()
-	_sync_mode_badge()
-	preview_mode_changed.emit(int(mode))
+	preview_mode_changed.emit(int(preview_mode))
 	request_redraw()
 
 
+func set_preview_time(t: float, emit_sig: bool = false) -> void:
+	preview_time = clampf(t, 0.0, duration_sec)
+	if _scrub_slider != null:
+		_syncing_slider = true
+		_scrub_slider.value = preview_time
+		_syncing_slider = false
+	_update_time_label()
+	if emit_sig:
+		preview_time_changed.emit(preview_time, int(preview_mode))
+	request_redraw()
+
+
+func set_integer_zoom(z: int) -> void:
+	var iz: int = clampi(z, 1, 8)
+	if _camera != null:
+		_camera.zoom = Vector2(float(iz), float(iz))
+	if _zoom_opt != null:
+		var idx: int = _zoom_levels.find(iz)
+		if idx >= 0:
+			_zoom_opt.selected = idx
+	request_redraw()
+
+
+## Центрирует камеру на визуальных границах персонажа и подбирает чёткий целочисленный масштаб (§31).
+func fit_bounds(world_rect: Rect2) -> int:
+	_last_fit_bounds = world_rect
+	if _camera == null:
+		return 4
+	_camera.position = world_rect.get_center()
+	var vp_sz: Vector2 = _vp_container.size if (_vp_container != null and _vp_container.size.y > 40.0) else Vector2(640.0, 360.0)
+	var target_h: float = vp_sz.y * 0.64
+	var target_w: float = vp_sz.x * 0.64
+	var raw_z: float = minf(target_h / maxf(16.0, world_rect.size.y), target_w / maxf(16.0, world_rect.size.x))
+	var chosen: int = 2
+	for z in _zoom_levels:
+		if float(z) <= raw_z + 0.35:
+			chosen = z
+	chosen = clampi(chosen, 2, 8)
+	set_integer_zoom(chosen)
+	return chosen
+
+
+func fit_camera() -> void:
+	fit_bounds(_last_fit_bounds)
+
+
 func play() -> void:
+	if is_suspended:
+		return
 	is_playing = true
-	_update_viewport_activity()
 
 
 func pause() -> void:
 	is_playing = false
-	_update_viewport_activity()
 
 
 func stop_and_reset() -> void:
 	is_playing = false
-	preview_time = 0.0
-	simulation_time = 0.0
-	_sync_slider()
-	simulation_reset_requested.emit()
-	preview_time_changed.emit(0.0, int(preview_mode))
-	request_redraw()
-	_update_viewport_activity()
-
-
-func step_forward(dt: float = 1.0 / 60.0) -> void:
-	var eff_dt: float = maxf(0.001, dt * playback_speed)
 	if preview_mode == PreviewMode.ISOLATED_SIMULATION:
-		simulation_time += eff_dt
-		preview_time = fmod(simulation_time, duration_sec) if (_loop_chk != null and _loop_chk.button_pressed) else minf(simulation_time, duration_sec)
-		simulation_step_requested.emit(eff_dt, simulation_time)
-	else:
-		var next_t: float = preview_time + eff_dt
-		if next_t > duration_sec:
-			next_t = fmod(next_t, duration_sec) if (_loop_chk != null and _loop_chk.button_pressed) else duration_sec
-		preview_time = next_t
-	_sync_slider()
-	preview_time_changed.emit(preview_time, int(preview_mode))
-	request_redraw()
-
-
-func set_preview_time(t: float, from_scrub: bool = false) -> void:
-	var clamped: float = clampf(t, 0.0, duration_sec)
-	# В режиме реальной симуляции перемотка назад выполняется только через Reset (§39)!
-	if from_scrub and preview_mode == PreviewMode.ISOLATED_SIMULATION and clamped < preview_time:
 		simulation_time = 0.0
 		simulation_reset_requested.emit()
-	preview_time = clamped
-	_sync_slider()
-	preview_time_changed.emit(preview_time, int(preview_mode))
-	request_redraw()
+	set_preview_time(0.0, true)
 
 
-func set_integer_zoom(zoom_factor: int) -> void:
-	var z: float = float(clampi(zoom_factor, 1, 8))
-	if _camera != null:
-		_camera.zoom = Vector2(z, z)
-	request_redraw()
+func step_single_frame(dt: float = 1.0 / 60.0) -> void:
+	is_playing = false
+	if preview_mode == PreviewMode.ISOLATED_SIMULATION:
+		simulation_time += dt
+		simulation_step_requested.emit(dt, simulation_time)
+		set_preview_time(fmod(simulation_time, duration_sec), true)
+	else:
+		var next_t: float = preview_time + dt
+		if next_t > duration_sec:
+			next_t = 0.0 if (_loop_chk != null and _loop_chk.button_pressed) else duration_sec
+		set_preview_time(next_t, true)
 
 
-func reset_camera() -> void:
-	if _camera != null:
-		_camera.position = Vector2.ZERO
-		_camera.zoom = Vector2(2.0, 2.0)
-	if _zoom_opt != null:
-		_zoom_opt.selected = 1
-	request_redraw()
-
-
-## Останавливает рендер и обновление скрытого Viewport (§40)!
 func set_preview_suspended(suspended: bool) -> void:
 	is_suspended = suspended
 	if suspended:
 		is_playing = false
-	_update_viewport_activity()
+		if _sub_viewport != null:
+			_sub_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
+	else:
+		if _sub_viewport != null:
+			_sub_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
+		request_redraw()
 
 
 func is_viewport_actively_updating() -> bool:
-	if _sub_viewport == null:
-		return false
-	return (not is_suspended) and _sub_viewport.render_target_update_mode != SubViewport.UPDATE_DISABLED
+	return (not is_suspended) and _sub_viewport != null and _sub_viewport.render_target_update_mode != SubViewport.UPDATE_DISABLED
 
 
-## Освобождает все временные узлы песочницы (кроме служебного Backdrop) при закрытии документа (§40, S13).
 func clear_sandbox_contents() -> void:
-	is_playing = false
-	preview_time = 0.0
-	simulation_time = 0.0
-	if _preview_root != null:
-		for ch in _preview_root.get_children():
-			if ch == _backdrop_node:
-				continue
-			_preview_root.remove_child(ch)
-			ch.queue_free()
-	_sync_slider()
+	if _preview_root == null:
+		return
+	for ch in _preview_root.get_children():
+		_preview_root.remove_child(ch)
+		ch.queue_free()
 	request_redraw()
 
 
 func get_sandbox_child_count() -> int:
-	if _preview_root == null:
-		return 0
-	var cnt: int = 0
-	for ch in _preview_root.get_children():
-		if ch != _backdrop_node:
-			cnt += 1
-	return cnt
+	return _preview_root.get_child_count() if _preview_root != null else 0
 
 
 func request_redraw() -> void:
 	if _backdrop_node != null and is_instance_valid(_backdrop_node):
 		_backdrop_node.queue_redraw()
-	if _sub_viewport != null and not is_suspended and is_visible_in_tree():
-		if not is_playing:
-			_sub_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
+	if _overlay_node != null and is_instance_valid(_overlay_node):
+		_overlay_node.queue_redraw()
 
 
 func _process(delta: float) -> void:
-	if is_suspended or not is_visible_in_tree() or not is_playing:
+	if is_suspended or not is_playing:
 		return
-	step_forward(minf(delta, 0.05))
-
-
-func _update_viewport_activity() -> void:
-	if _sub_viewport == null:
-		return
-	if is_suspended or not is_visible_in_tree():
-		_sub_viewport.render_target_update_mode = SubViewport.UPDATE_DISABLED
-		set_process(false)
-	elif is_playing:
-		_sub_viewport.render_target_update_mode = SubViewport.UPDATE_ALWAYS
-		set_process(true)
+	var step_dt: float = minf(delta, 0.05) * playback_speed
+	if preview_mode == PreviewMode.ISOLATED_SIMULATION:
+		simulation_time += step_dt
+		simulation_step_requested.emit(step_dt, simulation_time)
+		set_preview_time(fmod(simulation_time, duration_sec), true)
 	else:
-		_sub_viewport.render_target_update_mode = SubViewport.UPDATE_ONCE
-		set_process(false)
-
-
-func _sync_mode_badge() -> void:
-	if _mode_badge == null:
-		return
-	if preview_mode == PreviewMode.STATIC_AUTHORING:
-		_mode_badge.text = "[STATIC AUTHORING]"
-		_mode_badge.add_theme_color_override("font_color", PFStudioTheme.ROLE_INFO)
-	else:
-		_mode_badge.text = "[ISOLATED SIMULATION]"
-		_mode_badge.add_theme_color_override("font_color", PFStudioTheme.ROLE_CANCEL)
-
-
-func _sync_slider() -> void:
-	if _scrub_slider != null:
-		_syncing_slider = true
-		_scrub_slider.value = clampf(preview_time, 0.0, duration_sec)
-		_syncing_slider = false
-	_update_time_label()
-
-
-func _update_time_label() -> void:
-	if _time_lbl != null:
-		_time_lbl.text = "%.3fs / %.3fs" % [preview_time, duration_sec]
+		var nt: float = preview_time + step_dt
+		if nt >= duration_sec:
+			if _loop_chk != null and _loop_chk.button_pressed:
+				nt = fmod(nt, duration_sec)
+			else:
+				nt = duration_sec
+				is_playing = false
+		set_preview_time(nt, true)
 
 
 func _on_viewport_gui_input(ev: InputEvent) -> void:
@@ -340,31 +343,54 @@ func _on_viewport_gui_input(ev: InputEvent) -> void:
 		if mb.button_index == MOUSE_BUTTON_MIDDLE or mb.button_index == MOUSE_BUTTON_RIGHT:
 			_panning = mb.pressed
 			_pan_last_mouse = mb.position
+		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
+			var cur_z: int = int(round(_camera.zoom.x)) if _camera != null else 4
+			set_integer_zoom(cur_z + 1)
+		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
+			var cur_z2: int = int(round(_camera.zoom.x)) if _camera != null else 4
+			set_integer_zoom(cur_z2 - 1)
 	elif ev is InputEventMouseMotion and _panning and _camera != null:
 		var mm: InputEventMouseMotion = ev as InputEventMouseMotion
-		var delta_m: Vector2 = mm.position - _pan_last_mouse
+		var delta_px: Vector2 = mm.position - _pan_last_mouse
 		_pan_last_mouse = mm.position
-		_camera.position -= delta_m / maxf(1.0, _camera.zoom.x)
+		_camera.position -= delta_px / maxf(1.0, _camera.zoom.x)
 		request_redraw()
 
 
-class _PFPreviewBackdrop2D extends Node2D:
-	var owner_sandbox: PFStudioPreviewSandbox = null
+func _update_mode_badge() -> void:
+	if _mode_badge == null:
+		return
+	if preview_mode == PreviewMode.STATIC_AUTHORING:
+		_mode_badge.text = PFStudioL10n.tr_key("prev.badge_static", "Static")
+		_mode_badge.add_theme_color_override("font_color", PFStudioEditorStyle.ROLE_BONE)
+	else:
+		_mode_badge.text = PFStudioL10n.tr_key("prev.badge_sim", "Simulation")
+		_mode_badge.add_theme_color_override("font_color", PFStudioEditorStyle.ROLE_OK)
 
-	func _draw() -> void:
-		if owner_sandbox == null:
-			return
-		var bg: Color = owner_sandbox._bg_colors[clampi(owner_sandbox.bg_index, 0, owner_sandbox._bg_colors.size() - 1)]
-		draw_rect(Rect2(-1200.0, -800.0, 2400.0, 1600.0), bg, true)
-		if owner_sandbox.pixel_grid_enabled:
-			var step_px: float = 16.0
-			var gcol := Color(1.0, 1.0, 1.0, 0.055)
-			for x in range(-256, 257, int(step_px)):
-				draw_line(Vector2(float(x), -160.0), Vector2(float(x), 160.0), gcol, 1.0)
-			for y in range(-160, 161, int(step_px)):
-				draw_line(Vector2(-256.0, float(y)), Vector2(256.0, float(y)), gcol, 1.0)
-			# Линия пола и ось центра
-			draw_line(Vector2(-256.0, 0.0), Vector2(256.0, 0.0), Color("#465978"), 1.0)
-			draw_line(Vector2(0.0, -140.0), Vector2(0.0, 40.0), Color(0.35, 0.55, 0.85, 0.35), 1.0)
-		if owner_sandbox.overlays_enabled and owner_sandbox._custom_draw_cb.is_valid():
-			owner_sandbox._custom_draw_cb.call(self)
+
+func _update_time_label() -> void:
+	if _time_lbl != null:
+		_time_lbl.text = "%.3fs / %.3fs" % [preview_time, duration_sec]
+
+
+func _draw_backdrop() -> void:
+	if _backdrop_node == null:
+		return
+	var bg_col: Color = _bg_colors[clampi(bg_index, 0, _bg_colors.size() - 1)]
+	_backdrop_node.draw_rect(Rect2(-640, -480, 1280, 960), bg_col, true)
+	if pixel_grid_enabled:
+		var g_col := Color(bg_col.r + 0.06, bg_col.g + 0.07, bg_col.b + 0.09, 0.75)
+		for gx in range(-256, 257, 16):
+			_backdrop_node.draw_line(Vector2(gx, -192), Vector2(gx, 192), g_col, 1.0)
+		for gy in range(-192, 193, 16):
+			_backdrop_node.draw_line(Vector2(-256, gy), Vector2(256, gy), g_col, 1.0)
+	# Линия пола y=0
+	_backdrop_node.draw_line(Vector2(-256, 0), Vector2(256, 0), Color(0.42, 0.56, 0.76, 0.55), 1.0)
+	_backdrop_node.draw_line(Vector2(0, -120), Vector2(0, 20), Color(0.42, 0.56, 0.76, 0.28), 1.0)
+
+
+func _draw_overlays() -> void:
+	if _overlay_node == null or not overlays_enabled:
+		return
+	if _custom_draw_cb.is_valid():
+		_custom_draw_cb.call(_overlay_node)

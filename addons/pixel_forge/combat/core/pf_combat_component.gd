@@ -1849,6 +1849,15 @@ func _on_resolved_hit_as_attacker(res: PFHitResult, req: PFHitRequest) -> void:
 		res.target_name, res.get_outcome_name(), res.actual_total_damage, res.actual_health_damage, res.actual_shield_damage
 	], {"hit_id": res.hit_id, "outcome": res.get_outcome_name(), "contact_time": res.estimated_contact_time})
 	hit_resolved.emit(res)
+	if OS.is_debug_build() and not Engine.is_editor_hint() and EngineDebugger.is_active():
+		EngineDebugger.send_message("pixel_forge:combat_hit", [{
+			"attacker": res.source_name, "target": res.target_name, "attack_id": res.attack_id,
+			"outcome": res.get_outcome_name(), "rejection_code": res.rejection_code,
+			"final_damage": res.actual_health_damage, "shield_absorbed": res.actual_shield_damage,
+			"poise_damage": res.poise_damage, "world_tick": res.world_simulation_tick,
+			"world_contact_time": res.world_contact_time, "geometry_accuracy": res.geometry_accuracy,
+			"estimated_error_px": res.estimated_geom_error_px, "guaranteed_coverage": res.guaranteed_coverage,
+		}])
 
 	var dp: PFDamageProfile = req.damage_profile
 	var prof_id: String = _pick_presentation_profile_id(res, dp)
@@ -1883,6 +1892,15 @@ func _on_resolved_hit_as_defender(res: PFHitResult, req: PFHitRequest) -> void:
 	if res.is_defended() or res.guard_broken:
 		defense_triggered.emit(res)
 	hit_resolved.emit(res)
+	if OS.is_debug_build() and not Engine.is_editor_hint() and EngineDebugger.is_active():
+		EngineDebugger.send_message("pixel_forge:combat_hit", [{
+			"attacker": res.source_name, "target": res.target_name, "attack_id": res.attack_id,
+			"outcome": res.get_outcome_name(), "rejection_code": res.rejection_code,
+			"final_damage": res.actual_health_damage, "shield_absorbed": res.actual_shield_damage,
+			"poise_damage": res.poise_damage, "world_tick": res.world_simulation_tick,
+			"world_contact_time": res.world_contact_time, "geometry_accuracy": res.geometry_accuracy,
+			"estimated_error_px": res.estimated_geom_error_px, "guaranteed_coverage": res.guaranteed_coverage,
+		}])
 	var dp: PFDamageProfile = req.damage_profile
 	var asc := get_ability_system()
 	var cues_on: bool = PFGameplayCueManager.global_cues_enabled and (asc == null or asc.cue_manager == null or asc.cue_manager.cues_enabled)

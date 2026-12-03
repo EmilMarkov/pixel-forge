@@ -1,219 +1,101 @@
-# Pixel Forge Studio v1.0 — Architecture & Extensibility API Reference
+# Pixel Forge Studio v1.0.1 — Native Godot Editor Architecture & API Reference
 
-**Product:** `Pixel Forge Studio v1.0.0` (`addons/pixel_forge_studio/`, Editor-only standalone Godot 4.7 addon)  
+**Product:** `Pixel Forge Studio v1.0.1` (`addons/pixel_forge_studio/`, `addons/pixel_forge_animation/`, `addons/pixel_forge_gameplay/`, `addons/pixel_forge_combat/` — Editor-only native Godot 4.7+ extensions)  
 **Companion Runtime:** `Pixel Forge Framework v5.1.1` (`addons/pixel_forge/`, 35/35 runtime modules — optional, 100% independent of Studio)
 
 ---
 
-## 1. Product Separation & Architectural Principles
+## 1. Design Philosophy: Native Godot Editor Extensions
 
-Pixel Forge consists of **two independent products** with separate lifecycles and versions:
+Starting with **v1.0.1**, Pixel Forge Studio is **not** a standalone app embedded inside a single monolithic `"Studio"` tab. Instead, it extends Godot's own standard editor natively:
 
-1. **Pixel Forge Framework (`addons/pixel_forge/`, v5.1.1):** Runtime 2D game ecosystem (Lighting, Materials, Reflections, Atmosphere, Post Processing, Hybrid Pixel Animation, Contact IK, Procedural Creatures, Cloth, VFX, Trails, Game Juice, Weather, Foliage, Water, World Time, Spatial Audio, Pixel UI, GAS v5.0.1+, Combat Framework v5.1.1). Must run and pass 100% of its QA suites without Studio enabled or installed.
-2. **Pixel Forge Studio (`addons/pixel_forge_studio/`, v1.0.0):** Editor-only Main Screen (`"Studio"`) workspace shell providing unified navigation, resource library indexing, structured inspector, isolated preview sandbox, shared timeline, node graph editor, validation, and diagnostics.
-
-### Strict Parse-Level Decoupling Contract
-
-- **Zero static Framework dependencies in Studio Core/Shell:** Files under `addons/pixel_forge_studio/core/` and `addons/pixel_forge_studio/shell/` **never** use `preload("res://addons/pixel_forge/...")` or typed runtime `class_name` references from `addons/pixel_forge/`.
-- All runtime Framework discovery and class access go through `PFStudioModuleBridge` (`FileAccess.file_exists()`, dynamic `load()`, `PFStudioModuleBridge.is_script_class()`, and `PFStudioModuleBridge.get_effective_class_name()`).
-- If a Framework module (e.g., `combat_framework`) is disabled or absent, dependent workspaces cleanly report unavailability (`missing_modules`) while Studio Core, Overview, Diagnostics, and other available workspaces continue operating with zero parse or runtime errors.
-- **No third-party editor addons required:** Built 100% on native Godot 4.7 UI primitives (`Control`, `SplitContainer`, `TabContainer`, `TabBar`, `Tree`, `GraphEdit`, `GraphNode`, `SubViewport`, `HFlowContainer`, `EditorFeatureProfile`, `EditorUndoRedoManager`, `EditorSelection`, `EditorFileSystem`).
+- **No monolithic `"Studio"` Main Screen:** `addons/pixel_forge_studio/plugin.gd` sets `_has_main_screen() == false` and acts as the Core Editor Integration Coordinator.
+- **Native Godot UI reused directly:** Scene Tree, FileSystem, Inspector, 2D Editor Viewport, Bottom Panel, Debugger, Context Menus, Undo/Redo, and Editor Theme/Scale/Language (`EditorInterface.get_editor_theme()`, `get_editor_scale()`, `get_editor_language()`).
+- **Three independent Main Screen EditorPlugins sharing ONE `PFStudioCore`:**
+  - `addons/pixel_forge_animation/plugin.cfg` -> `"Animation"` Main Screen
+  - `addons/pixel_forge_gameplay/plugin.cfg` -> `"Gameplay"` Main Screen
+  - `addons/pixel_forge_combat/plugin.cfg` -> `"Combat"` Main Screen
+- **Strict Runtime Independence & Parse-Level Decoupling:**
+  - `addons/pixel_forge/` has **zero** dependency on Studio; disabling or deleting all 4 Studio plugins leaves the game and Framework 100% operational.
+  - Files under `addons/pixel_forge_studio/core/` and `addons/pixel_forge_studio/editors/` contain **0** `preload("res://addons/pixel_forge/...")` calls and access Framework classes strictly via `PFStudioModuleBridge`.
+- **Automatic Legacy Dock Handoff:** When `PFStudioCore` boots, it sets `Engine.set_meta(&"pf_studio_native_active", true)` and notifies `addons/pixel_forge/plugin.gd` (`set_studio_override(true)`), cleanly unmounting duplicate legacy Framework docks (`PF Animator`, `PF Gameplay`, `PF Combat`, `Pixel Forge`) and legacy canvas drag. Disabling Studio immediately restores legacy Framework docks automatically.
 
 ---
 
-## 2. Core Services (`PFStudioContext`)
+## 2. Shared Core Architecture (`PFStudioCore` & `PFStudioContext`)
 
-`PFStudioContext` (`addons/pixel_forge_studio/core/studio_context.gd`) owns and wires all Studio Core services with zero global singletons:
+All 4 plugins call `PFStudioCore.acquire(self)` in `_enter_tree()` and `PFStudioCore.release(self)` in `_exit_tree()`. Only **one** ref-counted `PFStudioContext` exists regardless of plugin enable order or enable/disable cycles.
 
-| Service | Script | Responsibility |
+| Component | Script | Responsibility |
 | :--- | :--- | :--- |
-| `module_bridge` | `core/module_bridge.gd` | Dynamic runtime discovery of `PFRegistry`, module availability checks, safe optional script loading |
-| `feature_profiles` | `core/feature_profile_manager.gd` | Optional `"Pixel Forge 2D"` `EditorFeatureProfile` creation, activation, and safe restoration of the user's previous profile on plugin disable |
-| `workspace_registry` | `core/workspace_registry.gd` | Sorted workspace descriptors (`PFStudioWorkspaceDescriptor`), resource-type-to-workspace routing |
-| `workspace_manager` | `core/workspace_manager.gd` | Lazy workspace instantiation (created once, reused), `on_activate`/`on_deactivate`/`on_suspend`/`on_resume`/`on_dispose` lifecycle |
-| `layout_manager` | `core/layout_manager.gd` | 5 built-in presets (`Standard`, `Focus`, `Timeline`, `Preview`, `Compact`), Focus Mode, per-workspace ratio persistence, corrupt-config fallback |
-| `undo_redo` | `core/undo_redo_service.gd` | Unified wrapper over Godot `EditorUndoRedoManager` (with standalone `UndoRedo` fallback) + Compound Edit transactions |
-| `document_manager` | `core/document_manager.gd` | Open tabs, dirty tracking, Save/SaveAs/SaveAll, Revert, Reload, external disk modification conflict detection, Embedded/ReadOnly/Shared guards |
-| `selection_service` | `core/selection_service.gd` | Single authoritative Studio selection with reentrancy cycle guard + bidirectional `EditorSelection` sync |
-| `resource_index` | `core/resource_index.gd` | Fast header-only `.tres` indexer (reads first 2 KB without `ResourceLoader.load`), Favorites, Recents, incremental updates, `EditorFileSystem` sync |
-| `command_registry` | `core/command_registry.gd` | Central searchable command registry (`Command Palette`, `Ctrl+Shift+P`) with workspace context gating |
-| `validation_service` | `core/validation_service.gd` | Pluggable per-resource-type validators producing structured `{severity, code, message, resource, property, sub_object, fix_hint}` issues |
-| `diagnostics_bus` | `core/diagnostics_bus.gd` | Bounded ring buffer (`MAX_EVENTS = 500`) tagged with explicit data source (`Static Editor`, `Isolated Preview`, `Running Game`, `Replay`) |
+| `PFStudioCore` | `core/studio_core.gd` | Single ref-counted shared core across all 4 plugins, Main Screen routing (`open_native_editor`), bottom timeline reveal (`reveal_bottom_timeline`), 2D canvas tool dispatch (`request_canvas_tool`), native Inspector bridge (`inspect_object_natively`), legacy dock override coordination |
+| `PFStudioContext` | `core/studio_context.gd` | Owns core services: `module_bridge`, `feature_profiles`, `undo_redo`, `document_manager`, `selection_service`, `resource_index`, `command_registry`, `validation_service`, `diagnostics_bus` |
+| `PFStudioActorContextResolver` | `core/actor_context_resolver.gd` | Actor-first lookup: from any SceneTree node (root character or child like `HeroSkeleton`/`HeroCombat`) resolves root actor, animation/GAS/combat components, `PFRigProfile`, sprite manifest, clips, abilities, attacks, and combos |
+| `PFStudioSelectionService` | `core/selection_service.gd` | Explicitly separates `active_edited_resource`, `selected_scene_node`, `selected_sub_element`, and `active_editor_context`; syncs directly with `EditorInterface.edit_resource()` / `edit_node()` / `inspect_object()` without hijacking `EditorSelection` and with reentrancy cycle guard |
+| `PFStudioEditorStyle` | `core/editor_style.gd` | 100% inherits Godot Editor Theme, `EditorScale`, and `EditorIcons`; defines semantic overlay colors only (`ROLE_HITBOX`, `ROLE_HURTBOX`, `ROLE_BONE`, `ROLE_IK`, `ROLE_SOCKET_LOGICAL/VISUAL`, phase roles) + 16×16 custom icons for unique PF tools |
+| `PFStudioL10n` | `core/studio_l10n.gd` | Consistent EN/RU localization synchronized with `EditorInterface.get_editor_language()` (technical class names, paths, and Gameplay Tags remain canonical) |
+| `PFStudioFeatureProfileManager` | `core/feature_profile_manager.gd` | Voluntary, reversible `PixelForge2D` (`EditorFeatureProfile`) hiding `FEATURE_3D` (and optionally `FEATURE_ASSET_LIB`), preserving user's previous profile and never overriding manual profile switches |
 
 ---
 
-## 3. Workspace Lifecycle & Extension Contract
+## 3. Native Godot 4.7.2 Editor Integrations
 
-Every Studio Workspace extends `PFStudioWorkspaceBase` (`addons/pixel_forge_studio/core/workspace_base.gd`):
+### 3.1 Godot Inspector Extension (`EditorInspectorPlugin` & `EditorProperty`)
+- **`PFStudioInspectorPlugin`** (`integration/inspector/studio_inspector_plugin.gd`):
+  - Injects contextual action buttons at the top of Godot Inspector for Actors, Abilities, Effects, Attacks, Combos, Pose Clips, Rig Profiles, and Combat/Skeleton components (`Open in Animation / Gameplay / Combat`, `Edit Bones / Sockets / Hitboxes in 2D`, `Open Timeline`, `Validate`).
+  - Displays compact inline validation warnings/errors when present.
+  - Injects **`PFStudioTagPickerProperty`** (`integration/inspector/tag_picker_property.gd`) for all `PackedStringArray` Gameplay Tag properties — rendering removable tag chips, unknown-tag warnings, and a searchable hierarchical multi-select Tag Picker dialog.
+- **Standalone Sub-Element Proxies** (`integration/inspector/proxies/`):
+  - When a sub-element is already a Godot `Resource` (e.g. `PFAttackWindow`, `PFHitboxDefinition`, `PFGameplayEffect`), it is passed to Godot Inspector **directly**.
+  - When a sub-element is stored inside an `Array[Dictionary]` or structured fields, a dedicated standalone `Resource` proxy edits the real source resource directly with `EditorUndoRedoManager`:
+    - `PFStudioAnimEventProxy` (`PFPixelPoseClip.events[i]`)
+    - `PFStudioComboNodeProxy` (`PFComboDefinition.entry_nodes[i]`)
+    - `PFStudioComboTransitionProxy` (`PFComboDefinition.transitions[i]`)
+    - `PFStudioAbilityTaskStepProxy` (`PFGameplayAbility` task/timing/cost/cue step)
 
-```gdscript
-func setup_workspace(ctx: Object, descriptor: PFStudioWorkspaceDescriptor) -> void
-func on_activate() -> void
-func on_deactivate() -> void
-func on_suspend() -> void     # Called when user switches Godot Main Screen to 2D / Script
-func on_resume() -> void      # Called when user returns to Studio Main Screen
-func on_dispose() -> void     # Must free any detached panels and Preview Sandbox nodes
-func open_document(doc: Object) -> bool
-func refresh_workspace() -> void
-func on_validation_updated(issues: Array[Dictionary]) -> void
-func get_bottom_panel_control() -> Control
-func save_state() -> Dictionary
-func restore_state(state: Dictionary) -> void
-```
+### 3.2 Native 2D Editor Viewport Tools (`CONTAINER_CANVAS_EDITOR_MENU`)
+- **`PFStudioCanvasToolbar`** (`integration/canvas/canvas_toolbar.gd`): Strictly contextual — visible ONLY when a Pixel Forge Actor or component is selected in Scene Tree, hidden on plain Godot nodes (`Sprite2D`, `Node2D`, etc.).
+- **`PFStudioCanvasEditingTools`** (`integration/canvas/canvas_editing_tools.gd`):
+  - Modes: `Select` (100% pass-through to Godot), `Bones`, `IK`, `Sockets`, `Hitboxes`, `Hurtboxes` + `1px Snap` + `Overlays` menu.
+  - Middle/right click and mouse wheel pass through untouched so standard 2D Zoom/Pan always works.
+  - Pressing `Escape` cancels an active drag cleanly; releasing mouse commits **1** compound Undo/Redo entry via `EditorUndoRedoManager`.
+  - `_handles(object)` in `addons/pixel_forge_studio/plugin.gd` retains active 2D overlay drawing when selecting a socket's `PFRigProfile` or a hitbox's `PFHitboxDefinition` in Godot Inspector.
 
-### Lifecycle Guarantees
+### 3.3 Real Artistic Character Preview (`PFStudioActorPreviewRig` & `PFStudioPreviewSandbox`)
+- **`PFStudioActorPreviewRig`** (`components/preview/actor_preview_rig.gd`):
+  - Instantiates the complete isolated character pipeline inside the sandbox `World2D`: `PFPixelSkeleton2D` + **real `PFPixelSkin2D`** + `PFLayeredAnimator2D` + `PFAnimationController2D`.
+  - Attaches real sprite-manifest frames via `PFSpriteSheetAdapter.attach_manifest_to_animator()` (e.g. 21 real Mira clips from `mira.json`, 14 Watchman clips from `watchman.json`) AND real 16-part Angle Atlas `PFSkinPartConfig` textures via `HybridRigAssets`.
+  - **Honest Mode Availability (`get_mode_availability()`):** Disables `Full Sprite` when no manifest frames are attached and disables `Hybrid Parts` when `PFPixelSkin2D.profile.part_configs` is empty — never simulates unavailable render modes.
+- **`PFStudioPreviewSandbox`** (`components/preview/preview_sandbox.gd`):
+  - Isolates physics & rendering via a dedicated `SubViewport` with `world_2d = World2D.new()`, `disable_3d = true`, and `TEXTURE_FILTER_NEAREST`.
+  - `fit_bounds()` centers camera and picks crisp integer zoom (`2x..8x`).
+  - Suspends `SubViewport` rendering (`UPDATE_DISABLED`) automatically when its Main Screen Editor is hidden.
 
-1. **Lazy Instantiation:** A Workspace's factory `Callable` is invoked only on its first activation (`get_creation_count(id) == 0` until opened).
-2. **State Preservation & Reuse:** Switching between Workspaces or switching Godot Main Screens (`Studio <-> 2D / Script`) never destroys or recreates existing Workspace instances (`get_creation_count(id) == 1`).
-3. **Zero Background Preview Cost:** Both `on_deactivate()` and `on_suspend()` call `preview_sandbox.set_preview_suspended(true)`, switching the `SubViewport` to `UPDATE_DISABLED` and halting simulation stepping.
+### 3.4 Native Godot Bottom Panels & Shared Timeline
+- **`PF Animation`** (`integration/bottom_panel/native_animation_timeline_host.gd`) and **`PF Combat`** (`integration/bottom_panel/native_combat_timeline_host.gd`) are registered via `add_control_to_bottom_panel(...)` in Godot's native Bottom Panel strip.
+- Both host the shared `PFStudioTimelineEditor` (`components/timeline/timeline_editor.gd`) with explicit provenance markers (`[A]` Authored, `[D]` Derived, `[E]` Estimated, `[R]` Recorded), Snap (`Frame`, `10ms`, `Markers`, `Off`), Compound Undo/Redo, and live Inspector sync.
+- `PFStudioCombatTimelineAdapter` splits `Attack Phases`, `Hitbox Windows`, `Combo Windows`, `Cancel Windows`, `Armor / Defense`, and `Anim Events & Cues` onto distinct non-overlapping tracks matching `PFAttackWindow.WindowType`.
 
----
-
-## 4. Document Lifecycle, Undo/Redo & Selection Contracts
-
-### Documents (`PFStudioDocument` & `PFStudioDocumentManager`)
-
-- Opening the same `.tres` path twice focuses the existing tab rather than creating duplicates.
-- Closing a dirty document with `force = false` returns `{"closed": false, "reason": "unsaved_changes"}`.
-- **Shared Resources:** Documents whose underlying `Resource` is referenced by multiple owners display a non-blocking banner with **Make Unique Copy** (`make_unique_copy(doc_id)`).
-- **Embedded SubResources:** Marked `is_embedded_subresource = true`; direct `save_document()` is refused with a clear prompt to save the owning scene or use `Save As`.
-- **External Disk Conflicts:** `check_external_changes()` compares `FileAccess.get_modified_time()` against `doc.disk_modified_time` and emits `document_external_conflict` (`"conflict_dirty"` when dirty, `"external_modified"` when clean).
-
-### Compound Undo/Redo (`PFStudioUndoRedoService`)
-
-Interactive drag/resize operations (such as moving or resizing a Timeline interval) use the four-phase Compound Edit contract:
-
-```gdscript
-ctx.undo_redo.begin_compound_edit("Resize Hitbox Window", target_resource, apply_cb, initial_snapshot)
-# Repeated during mouse motion — updates live resource/preview without creating history entries:
-ctx.undo_redo.preview_compound_edit(intermediate_snapshot)
-# On mouse release — commits EXACTLY ONE logical Undo/Redo action:
-ctx.undo_redo.commit_compound_edit(final_snapshot, on_commit_cb)
-# Or on Escape — reverts to initial_snapshot with ZERO history entries:
-ctx.undo_redo.cancel_compound_edit()
-```
-
-### Selection Cycle Guard (`PFStudioSelectionService`)
-
-Re-entrant calls to `select()` triggered inside `selection_changed` listeners are suppressed and counted (`get_suppressed_cycle_count()`), preventing Inspector <-> Browser <-> Timeline infinite loops.
+### 3.5 Native Context Menus, Tools Menu & Godot Debugger
+- **`PFStudioContextMenuPlugin`** (`integration/context_menu/studio_context_menu_plugin.gd`): Registers native right-click menu items in `CONTEXT_SLOT_FILESYSTEM` and `CONTEXT_SLOT_SCENE_TREE`.
+- **`Project -> Tools -> Pixel Forge`** (`addons/pixel_forge_studio/plugin.gd` + `integration/tools_menu/modules_settings_dialog.gd`): Hosts the native `AcceptDialog` for Framework Modules (`35/35`), voluntary `PixelForge2D` Feature Profile controls, and project validation.
+- **`PFStudioDebuggerPlugin`** (`integration/debugger/studio_debugger_plugin.gd`): Extends `EditorDebuggerPlugin`, adding a `"Pixel Forge"` tab inside Godot's native `Debugger` (`Gameplay | Combat | Animation | Validation`) capturing `"pixel_forge:*"` runtime IPC messages when a debug game session is active, and displaying an honest Disconnected state otherwise.
 
 ---
 
-## 5. Preview Sandbox, Shared Timeline & Graph Contracts
+## 4. Verified Godot 4.7.2 Public APIs & Honest Limitations
 
-### Preview Sandbox (`PFStudioPreviewSandbox`)
+### Verified Supported Public APIs (Godot 4.7.2-stable)
+- Multiple independent `EditorPlugin` Main Screens (`_has_main_screen() == true`, `_get_plugin_name()`, `_get_plugin_icon()`, `_make_visible()`) sharing one GDScript ref-counted core.
+- `EditorInspectorPlugin` + custom `EditorProperty` + `EditorInterface.edit_resource()` / `edit_node()` / `inspect_object()` + `EditorInspector.get_edited_object()`.
+- `CONTAINER_CANVAS_EDITOR_MENU` + `_forward_canvas_draw_over_viewport()` + `_forward_canvas_gui_input()` + `update_overlays()`.
+- `EditorContextMenuPlugin` (`CONTEXT_SLOT_FILESYSTEM`, `CONTEXT_SLOT_SCENE_TREE`).
+- `add_control_to_bottom_panel()` / `make_bottom_panel_item_visible()` / `hide_bottom_panel()`.
+- `EditorDebuggerPlugin` + `EditorDebuggerSession.add_session_tab()` + `EngineDebugger.send_message("pixel_forge:*", ...)`.
+- `EditorFeatureProfile` + `EditorInterface.set_current_feature_profile()` (**requires ASCII-only profile filename** such as `"PixelForge2D"` — non-ASCII symbols like em-dash `—` fail `EditorFeatureProfileManager::_update_selected_profile` in Godot 4.7.2).
 
-- Owns a dedicated `SubViewport` with `own_world_2d = true`, `disable_3d = true`, `canvas_item_default_texture_filter = TEXTURE_FILTER_NEAREST`.
-- Explicitly separates two modes:
-  - `PreviewMode.STATIC_AUTHORING`: Evaluates pure static contracts (e.g., `PFCombatTimelineContract.evaluate_preview_at()` or `PFPixelPoseClip.sample()`) without executing runtime gameplay ticks.
-  - `PreviewMode.ISOLATED_SIMULATION`: Runs duplicated resources inside the sandbox `World2D` only; never mutates `Engine.time_scale`, live edited scene nodes, or original `.tres` files on disk.
-
-### Shared Timeline (`PFTimelineModel`, `PFTimelineAdapter`, `PFStudioTimelineEditor`)
-
-Domain adapters implement `PFTimelineAdapter`:
-
-```gdscript
-func build_model() -> PFTimelineModel
-func capture_item_snapshot(item_id: String) -> Dictionary
-func apply_item_snapshot(item_id: String, snap: Dictionary) -> bool
-func apply_item_edit(item_id: String, new_start: float, new_end: float) -> bool
-```
-
-Every timeline item declares explicit **Data Provenance** (`PFTimelineModel.Provenance`):
-
-- `[A]` **Authored** — directly edited in the resource (editable unless locked).
-- `[D]` **Derived** — computed deterministically from authored data (read-only).
-- `[E]` **Estimated** — static estimate such as approximate cue/hit time (read-only).
-- `[R]` **Recorded** — captured from a simulation run (read-only).
-- `[U]` **Unavailable** — explicitly missing dependency/context (read-only).
-
----
-
-## 6. Real Working Extension Examples
-
-### Example 1: Registering a Custom Workspace (`VFX Studio Workspace`)
-
-```gdscript
-@tool
-class_name MyVfxWorkspaceExtension
-extends RefCounted
-
-static func register(ctx: PFStudioContext) -> void:
-	var desc := PFStudioWorkspaceDescriptor.make(
-		"vfx_studio",
-		"VFX",
-		35, # Sorted between Combat (30) and Animation (40)
-		func(_c: Object) -> Control:
-			var ws := PFStudioWorkspaceBase.new()
-			var lbl := Label.new()
-			lbl.text = "Custom VFX Workspace"
-			ws.add_child(lbl)
-			return ws,
-		PackedStringArray(["vfx_studio"]), # Optional Framework module dependency
-		PackedStringArray(["PFVfxTimelineResource"]),
-		"Preview",
-		{"uses_left_browser": true, "uses_right_inspector": true, "has_preview": true},
-		"Custom VFX timeline & particle presets"
-	)
-	ctx.register_workspace(desc)
-	ctx.register_command(
-		"vfx.open_workspace",
-		"VFX: Open VFX Workspace",
-		"Workspace",
-		func() -> void: ctx.workspace_manager.activate_workspace("vfx_studio"),
-		"",
-		PackedStringArray(["particles", "fx"])
-	)
-```
-
-### Example 2: Registering a Custom Resource Type, Validator & Timeline Adapter
-
-```gdscript
-@tool
-class_name MyCustomResourceSupport
-extends RefCounted
-
-static func register(ctx: PFStudioContext) -> void:
-	# 1. Index custom .tres resources automatically in Resource Library
-	ctx.register_resource_type(
-		"MyBossPhaseResource",
-		"Combat",
-		"Boss Phase",
-		"combat",
-		"Script"
-	)
-
-	# 2. Register domain validator (appears in Inspector -> Validation & Diagnostics Workspace)
-	ctx.register_validator("MyBossPhaseResource", func(res: Resource, _vctx: Dictionary) -> Array[Dictionary]:
-		var issues: Array[Dictionary] = []
-		if float(res.get("enrage_threshold")) <= 0.0:
-			issues.append(PFStudioValidationService.make_issue(
-				"warning",
-				"BOSS_ZERO_ENRAGE",
-				"enrage_threshold is <= 0; enrage will never trigger.",
-				res,
-				"enrage_threshold",
-				null,
-				"Set enrage_threshold between 0.15 and 0.50."
-			))
-		return issues
-	)
-
-	# 3. Register a custom Timeline Adapter factory
-	ctx.register_timeline_adapter("MyBossPhaseResource", func(res: Resource, studio_ctx: PFStudioContext) -> Object:
-		var adapter := PFTimelineAdapter.new()
-		adapter.bind(res, studio_ctx)
-		return adapter
-	)
-```
-
----
-
-## 7. Diagnostics Data Source Contract
-
-`PFStudioDiagnosticsBus` distinguishes four explicit sources and never synthesizes fake runtime data:
-
-- `SOURCE_STATIC_EDITOR`: Document lifecycle, validation summaries, resource index scans.
-- `SOURCE_ISOLATED_PREVIEW`: Events emitted during Combat/Animation Preview Sandbox simulation runs.
-- `SOURCE_RUNNING_GAME`: External running-game bridge (`is_running_game_connected()` honestly reports `false` until connected via `EditorDebuggerPlugin`).
-- `SOURCE_RECORDED_REPLAY`: Loaded diagnostic captures.
+### Honest Godot 4.7.2 Limitations
+1. **Global Feature Profile Scope:** Godot `EditorFeatureProfile` settings are stored per-user (`EditorPaths.get_config_dir()/feature_profiles/`), not per-project. Studio therefore never activates `PixelForge2D` automatically and cleanly restores the user's previous profile on disable (unless the user manually switched profiles).
+2. **Main Screen Tab Ordering:** Godot appends custom `EditorPlugin` Main Screen buttons after built-in tabs (`2D | 3D | Script | Game | AssetLib | Animation | Combat | Gameplay`) in plugin load order; reordering built-in tabs is not exposed via public API.
+3. **Built-in `ru.po` Translation of `"Animation"`:** When Godot runs in Russian locale, Godot automatically localizes the exact Main Screen label `"Animation"` to `"Анимация"`, while custom English plugin names `"Combat"` and `"Gameplay"` remain as registered by `_get_plugin_name()`.
+4. **Live Debugger Session Attachment:** Runtime IPC (`pixel_forge:*`) streams only while a debug game session is running via Godot's Debugger (`F5`/`F6`); outside an active session the `"Pixel Forge"` Debugger tab explicitly stays Disconnected with zero fabricated metrics.

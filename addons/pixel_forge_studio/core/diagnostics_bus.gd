@@ -22,6 +22,7 @@ var _events: Array[Dictionary] = []
 var _paused: bool = false
 var _next_seq: int = 1
 var _running_game_connected: bool = false
+var _running_game_label: String = ""
 
 
 func set_paused(p: bool) -> void:
@@ -32,8 +33,17 @@ func is_paused() -> bool:
 	return _paused
 
 
+func set_running_game_connected(connected: bool, session_label: String = "") -> void:
+	_running_game_connected = connected
+	_running_game_label = session_label if connected else ""
+
+
 func is_running_game_connected() -> bool:
 	return _running_game_connected
+
+
+func get_running_game_label() -> String:
+	return _running_game_label
 
 
 func record_event(
