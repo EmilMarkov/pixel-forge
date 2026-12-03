@@ -154,11 +154,7 @@ func check_hero_strike(hit_world: Vector2, facing_dir: float, reach_px: float) -
 		if d != null and not d.is_broken:
 			if hit_world.distance_to(d.global_position) <= reach_px + d.hit_radius_px:
 				d.take_damage(1, Vector2(facing_dir, -0.45))
-	if watchman != null and watchman.is_alive():
-		var wcenter: Vector2 = watchman.global_position + Vector2(0.0, -24.0)
-		if hit_world.distance_to(wcenter) <= reach_px + 14.0:
-			watchman.take_hit(hit_world.x - facing_dir * 20.0, 1)
-			return "watchman"
+	# Дозорный получает боевой урон СТРОГО через PFCombatComponent + PFHurtbox2D + PFHitResolver (без двойного урона! §70, §72).
 	return ""
 
 

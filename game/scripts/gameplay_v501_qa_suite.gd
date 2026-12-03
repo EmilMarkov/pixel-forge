@@ -24,6 +24,7 @@ static func run_all(lab: Node) -> void:
 	_qa_g21_combat_readiness_and_showcase(lab)
 	_qa_g22_stress_10000_ops(lab)
 	_qa_g23_subsystem_profiler(lab)
+	_qa_g24_v51_gas_integration_fixes(lab)
 
 
 static func _make_asc(lab: Node, nm: String, max_hp: float = 100.0, def_val: float = 0.0) -> Dictionary:
@@ -1425,3 +1426,144 @@ static func _qa_g23_subsystem_profiler(lab: Node) -> void:
 	]
 	print("[GAMEPLAY SUBSYSTEM PERF] ", msg)
 	lab.call("_qa_check", us_commit < 500.0 and us_eff_apply < 500.0, "G23 (v5.0.1 §48 Subsystem Profiler): " + msg)
+
+
+# ============================================================================== G24: V5.1 §4 GAS INTEGRATION FIXES
+static func _qa_g24_v51_gas_integration_fixes(lab: Node) -> void:
+	var checks: Dictionary = {}
+
+	# 4.1 Atomic Mandatory Cooldowns (pre-existing CD preserved, failed CD rolls back stamina & partial CD with 0 spent signals!)
+	var r1 := _make_asc(lab, "G24_AtomicCD")
+	var a1: PFAbilitySystemComponent = r1["asc"]
+	a1.max_reentrancy_depth = 4
+	# Pre-existing unrelated cooldown must survive rollback untouched!
+	var ab_pre := PFGameplayAbility.new()
+	ab_pre.ability_id = "ab_pre_cd"; ab_pre.cooldown_sec = 5.0; ab_pre.cooldown_tags = PackedStringArray(["cooldown.pre"])
+	ab_pre.commit_policy = PFGameplayAbility.CommitPolicy.ON_ACTIVATION
+	a1.grant_ability(ab_pre)
+	a1.try_activate_ability("ab_pre_cd")
+	var ab1 := PFGameplayAbility.new()
+	ab1.ability_id = "ab_fail_cd"; ab1.costs = {"stamina": 25.0}
+	ab1.cooldown_sec = 2.0; ab1.cooldown_tags = PackedStringArray(["cooldown.ind_fail"])
+	ab1.cooldown_group_sec = 3.0; ab1.cooldown_group_tags = PackedStringArray(["cooldown.grp_fail"])
+	ab1.commit_policy = PFGameplayAbility.CommitPolicy.EXPLICIT_TASK; ab1.duration_sec = 2.0
+	a1.grant_ability(ab1)
+	var act1 := a1.try_activate_ability("ab_fail_cd")
+	var inst1 := a1.get_active_ability_instance(act1.activation_id)
+	var spent_sigs := [0]
+	a1.attributes.resource_spent.connect(func(_a: String, _amt: float, _rem: float, _s: String) -> void: spent_sigs[0] += 1)
+	# Force second cooldown failure by blocking cooldown.grp_fail via reactive budget right before commit
+	PFAbilitySystemComponent._global_chain_depth = 4
+	var c_res := a1.commit_ability_instance_ex(inst1)
+	PFAbilitySystemComponent._global_chain_depth = 0
+	checks["4_1_atomic_mandatory_cd_rollback"] = (
+		not c_res.success
+		and c_res.failure_reason == PFActivationResult.FailureReason.REENTRANCY_BUDGET_EXCEEDED
+		and absf(a1.get_attribute_value("stamina") - 100.0) < 0.01
+		and not bool(a1.get_cooldown_info("cooldown.ind_fail")["active"])
+		and not bool(a1.get_cooldown_info("cooldown.grp_fail")["active"])
+		and bool(a1.get_cooldown_info("cooldown.pre")["active"])
+		and spent_sigs[0] == 0
+	)
+	(r1["node"] as Node).free()
+
+	# 4.2 Native Godot Signal Semantics (CONNECT_ONE_SHOT, CONNECT_DEFERRED, disconnect, frozen payload isolation)
+	var r2 := _make_asc(lab, "G24_SigSem")
+	var a2: PFAbilitySystemComponent = r2["asc"]
+	var sl := {"oneshot": 0, "deferred_sync": 0, "victim": 0, "tampered": false}
+	var cb_os := func(_ev: PFGameplayEvent) -> void: sl["oneshot"] += 1
+	var cb_df := func(_ev: PFGameplayEvent) -> void: sl["deferred_sync"] += 1
+	var cb_v := func(_ev: PFGameplayEvent) -> void: sl["victim"] += 1
+	var cb_mut := func(ev: PFGameplayEvent) -> void:
+		ev.payload["tampered"] = true
+		ev.magnitude = 999.0
+		if a2.gameplay_event_received.is_connected(cb_v):
+			a2.gameplay_event_received.disconnect(cb_v)
+	var cb_chk := func(ev: PFGameplayEvent) -> void:
+		if ev.payload.has("tampered") or absf(ev.magnitude - 42.0) > 0.01:
+			sl["tampered"] = true
+	a2.gameplay_event_received.connect(cb_os, Object.CONNECT_ONE_SHOT)
+	a2.gameplay_event_received.connect(cb_df, Object.CONNECT_DEFERRED)
+	a2.gameplay_event_received.connect(cb_mut)
+	a2.gameplay_event_received.connect(cb_v)
+	a2.gameplay_event_received.connect(cb_chk)
+	a2.send_gameplay_event("event.g24.sig", 42.0, {"ok": 1})
+	var def_ran_sync: int = sl["deferred_sync"]
+	a2.send_gameplay_event("event.g24.sig", 42.0, {"ok": 1})
+	checks["4_2_godot_signal_semantics_and_frozen_payload"] = (
+		int(sl["oneshot"]) == 1
+		and def_ran_sync == 0
+		and int(sl["victim"]) == 1
+		and not bool(sl["tampered"])
+	)
+	(r2["node"] as Node).free()
+
+	# 4.3 Unambiguous Actual Damage Semantics (HP=30, Shield=10, BaseDmg=80, Crit=0 -> sh=10, hp=30, overkill=40, mag=40)
+	var r3 := _make_asc(lab, "G24_ActualDmg", 100.0, 0.0)
+	var a3: PFAbilitySystemComponent = r3["asc"]
+	a3.set_attribute_base_value("health", 30.0)
+	a3.set_attribute_base_value("shield", 10.0)
+	a3.set_attribute_base_value("crit_chance", 0.0)
+	var ev3 := {}
+	a3.gameplay_event_received.connect(func(ev: PFGameplayEvent) -> void:
+		if ev.event_tag == "event.damage.received":
+			ev3["mag"] = ev.magnitude
+			ev3["p"] = ev.payload
+	)
+	var dmg3 := PFStandardAbilityLibrary.make_damage_effect("ge_g24_dmg", 80.0, "damage.physical", 0.0, 0.0, true)
+	dmg3.execution.allow_crit = false
+	a3.apply_effect_spec_to_self_ex(a3.make_effect_spec(dmg3))
+	var p3: Dictionary = ev3.get("p", {})
+	checks["4_3_actual_damage_and_overkill_contract"] = (
+		absf(float(ev3.get("mag", -1.0)) - 40.0) < 0.01
+		and absf(float(p3.get("requested_damage", -1.0)) - 80.0) < 0.01
+		and absf(float(p3.get("calculated_damage", -1.0)) - 80.0) < 0.01
+		and absf(float(p3.get("actual_shield_damage", -1.0)) - 10.0) < 0.01
+		and absf(float(p3.get("actual_health_damage", -1.0)) - 30.0) < 0.01
+		and absf(float(p3.get("overkill", -1.0)) - 40.0) < 0.01
+	)
+	(r3["node"] as Node).free()
+
+	# 4.4 Stacking Lease Ownership (max=5, A:+4, B:+1, C:+0 -> A releases -> MUST be 1 stack, NOT 2!)
+	var r4 := _make_asc(lab, "G24_LeaseStack")
+	var a4: PFAbilitySystemComponent = r4["asc"]
+	var se4 := PFGameplayEffect.new()
+	se4.effect_id = "ge_g24_lease"; se4.duration_policy = PFGameplayEffect.DurationPolicy.DURATION
+	se4.duration_sec = 10.0; se4.stacking_policy = PFGameplayEffect.StackingPolicy.ADD_STACK; se4.max_stacks = 5
+	var sA := a4.make_effect_spec(se4); sA.initial_stacks = 4; sA.bound_to_ability_lifetime = true; sA.owner_ability_activation_id = 1
+	var sB := a4.make_effect_spec(se4); sB.initial_stacks = 1; sB.bound_to_ability_lifetime = true; sB.owner_ability_activation_id = 2
+	var sC := a4.make_effect_spec(se4); sC.initial_stacks = 1; sC.bound_to_ability_lifetime = true; sC.owner_ability_activation_id = 3
+	var resA := a4.apply_effect_spec_to_self_ex(sA)
+	var resB := a4.apply_effect_spec_to_self_ex(sB)
+	var resC := a4.apply_effect_spec_to_self_ex(sC)
+	var h4: int = int(resA["active_effect_handle"])
+	a4.release_effect_lease(h4, int(resA["lease_id"]))
+	var ae4 := a4.get_active_effect(h4)
+	var s_after_A: int = ae4.stack_count if ae4 != null else -1
+	a4.release_effect_lease(h4, int(resB["lease_id"]))
+	var s_after_B: int = ae4.stack_count if a4.get_active_effect(h4) != null else -1
+	a4.release_effect_lease(h4, int(resC["lease_id"]))
+	var gone_after_C: bool = a4.get_active_effect(h4) == null
+	checks["4_4_zero_contrib_lease_no_phantom_stacks"] = (s_after_A == 1 and s_after_B == 1 and gone_after_C)
+	(r4["node"] as Node).free()
+
+	# 4.5 Periodic Time Debt + REMOVE_SINGLE_STACK_AND_REFRESH + big dt (3 stacks x 2.0s = 6.0s, period=0.1s -> 60 periods, expires by 6.1s!)
+	var r5 := _make_asc(lab, "G24_TimeDebt", 1000.0)
+	var a5: PFAbilitySystemComponent = r5["asc"]
+	var pe5 := PFGameplayEffect.new()
+	pe5.effect_id = "ge_g24_debt"; pe5.duration_policy = PFGameplayEffect.DurationPolicy.DURATION
+	pe5.duration_sec = 2.0; pe5.period_sec = 0.1; pe5.stacking_policy = PFGameplayEffect.StackingPolicy.ADD_STACK
+	pe5.max_stacks = 3; pe5.expiration_policy = PFGameplayEffect.StackExpirationPolicy.REMOVE_SINGLE_STACK_AND_REFRESH
+	pe5.period_overflow_policy = PFGameplayEffect.PeriodOverflowPolicy.CARRY_TIME_DEBT
+	var sp5 := a5.make_effect_spec(pe5); sp5.initial_stacks = 3
+	var res5 := a5.apply_effect_spec_to_self_ex(sp5)
+	var h5: int = int(res5["active_effect_handle"])
+	var periods5 := [0]
+	a5.effect_periodic_executed.connect(func(_h: int, _id: String, _idx: int) -> void: periods5[0] += 1)
+	a5.step_gameplay_tick(4.5)
+	for _k in 10:
+		a5.step_gameplay_tick(0.16)
+	checks["4_5_time_debt_carryover_duration_and_periods"] = (a5.get_active_effect(h5) == null and periods5[0] == 60)
+	(r5["node"] as Node).free()
+
+	_report_group(lab, "G24 (v5.1 §4 GAS Integration Fixes QA)", checks)

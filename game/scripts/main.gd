@@ -343,6 +343,8 @@ func _unhandled_input(event: InputEvent) -> void:
 			hero.trigger_fire_dash()
 		elif kc == KEY_5 and hero != null and hero.ability_system != null:
 			hero.ability_system.try_activate_ability("electric_jolt")
+		elif kc == KEY_6:
+			get_tree().change_scene_to_file("res://game/scenes/combat_quality_lab.tscn")
 		elif kc == KEY_TAB:
 			_toggle_room_quick()
 
@@ -498,10 +500,10 @@ func _run_qa_sequence() -> void:
 	hero.input_override_active = true
 	await _wait_frames(18)
 
-	# 1. Инициализация всех 34/34 модулей Pixel Forge v5.0 + аутентичные спрайты, TileMapLayer и GAS!
+	# 1. Инициализация всех 35/35 модулей Pixel Forge v5.1 + аутентичные спрайты, TileMapLayer, GAS и Combat Framework!
 	var reg := PFRegistry.new()
 	reg.build_catalog()
-	_qa_check(reg.get_implemented_modules().size() == 34 and reg.modules.size() == 34, "PFRegistry active modules == 34/34 (Full 5-stage + Gameplay Foundation v5.0)")
+	_qa_check(reg.get_implemented_modules().size() == 35 and reg.modules.size() == 35, "PFRegistry active modules == 35/35 (Full 5-stage + GAS + Combat Framework v5.1)")
 	_qa_check(pixel_viewport != null and pixel_viewport.virtual_resolution == Vector2i(480, 270), "PFPixelViewport 480x270 active")
 	_qa_check(camera is PFCinematicCamera2D, "Cinematic Camera 2D active as main camera")
 	_qa_check(_finale_banner != null and _dev_transition != null, "Pixel UI Engine active")
@@ -613,8 +615,8 @@ func _run_qa_sequence() -> void:
 	await _wait_frames(20)
 	_qa_check(br.watchman.hp < br.watchman.max_hp, "Watchman combat hit detection & Game Juice working")
 
-	# Добивание Дозорного -> PFDissolveController + PFVfxTimeline jade-ash banish!
-	br.watchman.take_hit(hero.global_position.x, 5)
+	# Добивание Дозорного через PFHitResolver -> PFDissolveController + PFVfxTimeline jade-ash banish!
+	br.watchman.take_hit(hero.global_position.x, 99)
 	await _wait_frames(20)
 	var wait_guard: int = 0
 	while Engine.time_scale < 0.95 and wait_guard < 90:

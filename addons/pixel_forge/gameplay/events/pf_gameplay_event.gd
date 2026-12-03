@@ -3,21 +3,80 @@ class_name PFGameplayEvent
 extends RefCounted
 ## Структурированное игровое событие для связи способностей, задач, эффектов, анимации и игровой логики (Pixel Forge v5.0).
 
-var event_id: int = 0
-var event_tag: String = ""
+var _frozen: bool = false
+var _event_id: int = 0
+var event_id: int:
+	get: return _event_id
+	set(v):
+		if not _frozen: _event_id = v
+var _event_tag: String = ""
+var event_tag: String:
+	get: return _event_tag
+	set(v):
+		if not _frozen: _event_tag = v
 var source: Node = null
 var target: Node = null
-var simulation_tick: int = 0
-var event_time: float = 0.0
-var ability_instance_id: int = 0
-var effect_handle: int = 0
-var animation_instance_id: int = 0
-var position: Vector2 = Vector2.ZERO
-var direction: Vector2 = Vector2.RIGHT
-var magnitude: float = 0.0
+var _simulation_tick: int = 0
+var simulation_tick: int:
+	get: return _simulation_tick
+	set(v):
+		if not _frozen: _simulation_tick = v
+var _event_time: float = 0.0
+var event_time: float:
+	get: return _event_time
+	set(v):
+		if not _frozen: _event_time = v
+var _ability_instance_id: int = 0
+var ability_instance_id: int:
+	get: return _ability_instance_id
+	set(v):
+		if not _frozen: _ability_instance_id = v
+var _effect_handle: int = 0
+var effect_handle: int:
+	get: return _effect_handle
+	set(v):
+		if not _frozen: _effect_handle = v
+var _animation_instance_id: int = 0
+var animation_instance_id: int:
+	get: return _animation_instance_id
+	set(v):
+		if not _frozen: _animation_instance_id = v
+var _position: Vector2 = Vector2.ZERO
+var position: Vector2:
+	get: return _position
+	set(v):
+		if not _frozen: _position = v
+var _direction: Vector2 = Vector2.RIGHT
+var direction: Vector2:
+	get: return _direction
+	set(v):
+		if not _frozen: _direction = v
+var _magnitude: float = 0.0
+var magnitude: float:
+	get: return _magnitude
+	set(v):
+		if not _frozen: _magnitude = v
 var target_data: RefCounted = null
-var payload: Dictionary = {}
+var _payload: Dictionary = {}
+## При замороженном событии (`freeze()`) возвращает изолированную копию, чтобы мутации одного подписчика
+## на стандартном сигнале Godot (`emit()`) не портили данные другим подписчикам (v5.1 §4.2).
+var payload: Dictionary:
+	get: return _payload.duplicate(true) if _frozen else _payload
+	set(v):
+		if not _frozen: _payload = v
 var context: PFGameplayContext = null
+
+
+func freeze() -> void:
+	_frozen = true
+
+
+func is_frozen() -> bool:
+	return _frozen
+
+
+func get_payload_readonly() -> Dictionary:
+	return _payload.duplicate(true)
 
 
 func matches_tag(query_tag: String, exact: bool = false) -> bool:

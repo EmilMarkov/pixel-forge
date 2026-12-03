@@ -93,11 +93,36 @@ func _bind_scene_nodes() -> void:
 			if spider_cue_manager != null:
 				PFStandardAbilityLibrary.register_all_standard_cues(spider_cue_manager)
 				spider_cue_manager.bind_presentation_nodes({"vfx_parent": self, "skin": spider})
-			var sp_defs: Array[PFAttributeDefinition] = PFStandardAbilityLibrary.make_standard_actor_attributes(60.0, 40.0, 0.0, 1.0, 8.0, 1.0)
+			var sp_defs: Array[PFAttributeDefinition] = PFStandardCombatLibrary.make_combat_actor_attributes(60.0, 40.0, 0.0, 1.0, 8.0, 1.0, 22.0)
 			spider_asc.attributes.initialize_from_definitions(sp_defs)
 			spider_asc.tags.add_tag_owned("team.enemy", "spider_init", "initial", "spider_init")
 			spider_asc.tags.add_tag_owned("target.creature", "spider_init", "initial", "spider_init")
 			spider_asc.tags.add_tag_owned("state.alive", "spider_init", "initial", "spider_init")
+			var sp_combat := spider.get_node_or_null("SpiderCombat") as PFCombatComponent
+			if sp_combat == null:
+				sp_combat = PFCombatComponent.new()
+				sp_combat.name = "SpiderCombat"
+				spider.add_child(sp_combat)
+			sp_combat.set_ability_system(spider_asc)
+			sp_combat.initialize_combat()
+			var shb := spider.get_node_or_null("SpiderHurtbox") as PFHurtbox2D
+			if shb == null:
+				shb = PFHurtbox2D.new()
+				shb.name = "SpiderHurtbox"
+				shb.hurtbox_id = "chitin_body"
+				shb.body_region = "body.torso"
+				shb.collision_layer = 16
+				shb.collision_mask = 0
+				shb.surface_material = "metal"
+				var scs := CollisionShape2D.new()
+				var srs := RectangleShape2D.new()
+				srs.size = Vector2(24.0, 16.0)
+				scs.shape = srs
+				scs.position = Vector2(0.0, -2.0)
+				shb.add_child(scs)
+				spider.add_child(shb)
+			sp_combat.register_hurtbox(shb)
+			PFStandardCombatLibrary.install_spider_combat_kit(sp_combat)
 
 	if tile_decorator != null and tile_layer != null:
 		if tile_decorator.tilemap_layer_path == NodePath(""):

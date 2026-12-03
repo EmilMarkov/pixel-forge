@@ -337,18 +337,17 @@ func _on_activate(inst: PFAbilityInstance, asc: PFAbilitySystemComponent, contex
 
 ---
 
-## 14. Текущие ограничения и разграничение с Pixel Forge v5.1
+## 14. Усиление GAS в Pixel Forge v5.1 (§4) и интеграция с Combat Framework 2D
 
-### Что уже стабильно поддерживается в v5.0.1
-- Атомарный `Commit`, защита от реентрантности, Model 1 Cancel-During-Commit, `Refund` по точным `spent_records`, разделение `RESOURCE / CAPACITY / STATISTIC`.
-- Транзакционная целостность тегов, атрибутов, эффектов и отложенных сигналов; `LifecycleState` эффектов; stacking leases (`release_effect_lease`); единый источник истины кулдаунов.
-- Multi-Hz детерминизм таймеров, задач и seeded RNG (проверено на 30 / 60 / 120 / 144 / 200 Гц + uneven `dt`), защита межобъектных реактивных цепочек.
-- Структурированный контракт результатов `PFEffectExecution` (`requested_damage`, `calculated_damage`, `actual_health_delta`, `shield_absorbed`, `was_immune`, `was_blocked`, `is_crit`).
-- Безопасная взаимоисключаемость Legacy Showcase Combat (`HeroController.trigger_attack()`) и чистого GAS-пути (`trigger_resonance_strike()`).
+В обновлении **v5.1** устранены 5 пограничных дефектов GAS (зафиксированы в регрессионной группе **`G24`**):
+1. **Атомарность обязательных Cooldowns при Commit (`§4.1`)**: добавлены `capture_batch_checkpoint` / `rollback_batch_checkpoint` для `PFAttributeSet` и `PFGameplayTagContainer` — если обязательный индивидуальный или групповой кулдаун отклонён (например, по бюджету реентрантности), все списанные ресурсы, теги и отложенные уведомления полностью откатываются (`commit_ok = false`, `spent_signals = 0`).
+2. **Нативные Godot-сигналы `gameplay_event_received` (`§4.2`)**: замороженный (`freeze()`) `PFGameplayEvent` передаётся через нативный `gameplay_event_received.emit(ev)` с сохранением `CONNECT_ONE_SHOT`, `CONNECT_DEFERRED` и защитой от мутации payload (геттер возвращает deep copy).
+3. **Однозначная семантика фактического урона (`§4.3`)**: `PFEffectExecution` и `PFHitResult` предоставляют согласованный набор метрик (`requested_damage`, `calculated_damage`, `mitigated_damage`, `absorbed_damage`, `actual_health_damage`, `actual_shield_damage`, `actual_total_damage`, `overkill`, `blocked_damage`, `prevented_damage`); `event.magnitude` несёт `actual_total_damage`.
+4. **Корректный учёт Stacking Leases (`§4.4`)**: `PFActiveGameplayEffect` отслеживает `unbound_stacks` и вклад каждого `lease_id` (`get_total_lease_contributed_stacks`, `consume_expired_stack`) — освобождение одной способности гарантированно не сносит чужие стаки.
+5. **Перенос `carryover_sim_dt` в периодических эффектах (`§4.5`)**: `CARRY_TIME_DEBT` + `REMOVE_SINGLE_STACK_AND_REFRESH` сохраняет точное число периодических тиков на любых `dt`.
 
-### Честные ограничения текущей версии (запланировано для v5.1+)
-1. **Внешний пользовательский код:** GAS не может откатывать произвольные мутации сцены Godot, выполненные пользовательским кодом внутри сигналов и кастомных хуков.
-2. **Область детерминизма:** детерминизм доказан для таймеров GAS, задач и seeded RNG при одинаковой последовательности операций — он **не** охватывает физический солвер `PhysicsServer2D`, сетевую репликацию или Rollback/Prediction.
-3. **Боевая система (в планах v5.1 — Advanced Combat Framework 2D):**
-   - `HeroController.trigger_attack()` в шоукейсе остаётся помеченным Legacy Showcase Combat и будет полностью заменён в v5.1.
-   - Hitbox / Hurtbox 2D, непрерывные swept-запросы столкновений, полноценный Hit Resolution (Block / Parry / Guard Break / Poise / Hitstop / Knockback / Combo Windows) реализуются поверх стабилизированного API v5.0.1 в следующем обновлении **v5.1**.
+Боевая система **Advanced Combat Framework 2D (v5.1)** полностью интегрирована поверх GAS без дублирования ресурсов и кулдаунов (Legacy Showcase Combat на Мире удалён). Подробнее см. **[docs/COMBAT_API.md](COMBAT_API.md)**.
+
+### Честные ограничения GAS
+1. **Внешний пользовательский код:** GAS не откатывает произвольные мутации сцены Godot, выполненные пользовательским кодом внутри сигналов и кастомных хуков.
+2. **Область детерминизма:** детерминизм доказан для таймеров GAS/Combat, задач и seeded RNG при одинаковой последовательности операций — он **не** охватывает физический солвер `PhysicsServer2D`, сетевую репликацию или Rollback/Prediction.

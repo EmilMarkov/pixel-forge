@@ -41,6 +41,7 @@ const IMPLEMENTED_MODULE_PATHS := [
 	"res://addons/pixel_forge/gameplay/gameplay_abilities_module.gd",
 	"res://addons/pixel_forge/gameplay/gameplay_targeting_module.gd",
 	"res://addons/pixel_forge/gameplay/gameplay_cues_module.gd",
+	"res://addons/pixel_forge/combat/combat_framework_module.gd",
 ]
 
 var modules: Array[PFSubPlugin] = []

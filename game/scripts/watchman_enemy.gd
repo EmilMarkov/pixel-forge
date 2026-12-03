@@ -36,7 +36,7 @@ const WATCHMAN_EVENT_MAP := {
 
 @export_group("Enemy Settings")
 @export var use_art_sprites: bool = true
-@export var max_hp: int = 3
+@export var max_hp: int = 45
 @export var patrol_min_x: float = 316.0
 @export var patrol_max_x: float = 442.0
 @export var facing_left: bool = true
@@ -62,6 +62,7 @@ var art_clips_attached: int = 0
 
 var ability_system: PFAbilitySystemComponent = null
 var cue_manager: PFGameplayCueManager = null
+var combat_component: PFCombatComponent = null
 
 var anim_controller: PFAnimationController2D = null
 var skeleton: PFPixelSkeleton2D = null
@@ -107,6 +108,7 @@ func _bind_scene_rig() -> void:
 	weapon_trail = get_node_or_null("WatchmanWeaponTrail") as PFMotionTrail2D
 	cue_manager = get_node_or_null("WatchmanCueManager") as PFGameplayCueManager
 	ability_system = get_node_or_null("WatchmanAbilitySystem") as PFAbilitySystemComponent
+	combat_component = get_node_or_null("WatchmanCombat") as PFCombatComponent
 	if skeleton != null:
 		skeleton.preview_idle_in_editor = false
 	if skin != null and skin.profile != null and skin.profile.part_configs.is_empty():
@@ -162,13 +164,69 @@ func _setup_gameplay_ability_system() -> void:
 			"skin": skin,
 			"trail": weapon_trail,
 		})
-	var defs: Array[PFAttributeDefinition] = PFStandardAbilityLibrary.make_standard_actor_attributes(
-		float(max_hp), 100.0, 20.0, PATROL_SPEED, 1.0, 0.0
+	var defs: Array[PFAttributeDefinition] = PFStandardCombatLibrary.make_combat_actor_attributes(
+		float(max_hp), 100.0, 20.0, PATROL_SPEED, 1.0, 0.0, 35.0
 	)
 	ability_system.attributes.initialize_from_definitions(defs)
 	ability_system.tags.add_tag_owned("team.enemy", "watchman_init", "initial", "watchman_init")
 	ability_system.tags.add_tag_owned("state.alive", "watchman_init", "initial", "watchman_init")
 	ability_system.grant_ability(PFStandardAbilityLibrary.make_watchman_heavy_strike_ability(1.0), 1, "watchman_init")
+	_setup_combat_framework()
+
+
+func _setup_combat_framework() -> void:
+	if combat_component == null:
+		combat_component = PFCombatComponent.new()
+		combat_component.name = "WatchmanCombat"
+		combat_component.simulation_mode = PFCombatComponent.CombatSimulationMode.PHYSICS_PROCESS
+		add_child(combat_component)
+	# Если сцена не содержит PFHurtbox2D (fallback), создаём 4 региональные зоны (§16)!
+	if not has_node("HurtboxTorso"):
+		_add_regional_hurtbox("HurtboxHead", "head", "body.head", Vector2(0.0, -40.0), Vector2(14.0, 12.0), 1.5, 1.5, 20, true, false, "flesh")
+		_add_regional_hurtbox("HurtboxTorso", "torso", "body.torso", Vector2(0.0, -22.0), Vector2(22.0, 24.0), 1.0, 1.0, 10, false, false, "flesh")
+		_add_regional_hurtbox("HurtboxArmoredShoulder", "armor_shoulder", "body.armor", Vector2(-8.0, -30.0), Vector2(10.0, 12.0), 0.4, 0.3, 15, false, true, "metal")
+		_add_regional_hurtbox("HurtboxExposedBack", "exposed_back", "body.weakpoint", Vector2(10.0, -22.0), Vector2(10.0, 20.0), 1.25, 1.25, 18, true, false, "flesh")
+	combat_component.set_ability_system(ability_system)
+	combat_component.initialize_combat()
+	PFStandardCombatLibrary.install_watchman_combat_kit(combat_component)
+	if not combat_component.hit_resolved.is_connected(_on_watchman_combat_hit):
+		combat_component.hit_resolved.connect(_on_watchman_combat_hit)
+
+
+func _add_regional_hurtbox(
+	node_name: String, hid: String, region: String, offset: Vector2, sz: Vector2,
+	dmg_m: float, poise_m: float, prio: int, weak: bool, armored: bool, mat: String
+) -> void:
+	var hb := PFHurtbox2D.new()
+	hb.name = node_name
+	hb.hurtbox_id = hid
+	hb.body_region = region
+	hb.damage_multiplier = dmg_m
+	hb.poise_multiplier = poise_m
+	hb.hurtbox_priority = prio
+	hb.is_weakpoint = weak
+	hb.is_armored = armored
+	hb.surface_material = mat
+	hb.collision_layer = 2
+	hb.collision_mask = 0
+	var cs := CollisionShape2D.new()
+	var r := RectangleShape2D.new()
+	r.size = sz
+	cs.shape = r
+	cs.position = offset
+	hb.add_child(cs)
+	add_child(hb)
+
+
+func _on_watchman_combat_hit(res: PFHitResult) -> void:
+	if res == null or res.target != self:
+		return
+	if not res.is_accepted_hit():
+		return
+	var kb_dir: float = signf(res.attack_direction.x)
+	if absf(kb_dir) < 0.01:
+		kb_dir = 1.0 if not facing_left else -1.0
+	_handle_damage_presentation_and_state(kb_dir, res.killed_target or hp <= 0)
 
 
 func _build_rig_fallback() -> void:
@@ -347,36 +405,51 @@ func is_alive() -> bool:
 	return state != State.DEFEATED
 
 
-func take_hit(from_x: float, damage: int = 1) -> bool:
+func take_hit(from_x: float, damage: int = 15) -> bool:
 	if state == State.DEFEATED or (ability_system != null and ability_system.has_tag("state.dead")):
 		return false
-	if ability_system != null:
-		var dmg_eff := PFStandardAbilityLibrary.make_damage_effect("ge_watchman_hit_in", float(damage), "damage.resonance", 0.0, 0.0, true)
-		var ctx := PFGameplayContext.make(self, ability_system, self, ability_system, "incoming_hit")
-		ctx.hit_position = global_position + Vector2(0.0, -24.0)
-		ctx.has_hit_position = true
-		ability_system.apply_effect_to_self(dmg_eff, ctx)
-		ability_system.cancel_abilities_with_tags(PackedStringArray(["ability.attack"]), "stagger_interrupt")
-		if hp > 0:
-			var stag_eff := PFGameplayEffect.new()
-			stag_eff.effect_id = "ge_watchman_stagger"
-			stag_eff.duration_policy = PFGameplayEffect.DurationPolicy.DURATION
-			stag_eff.duration_sec = 0.30
-			stag_eff.granted_tags = PackedStringArray(["state.stunned"])
-			stag_eff.stacking_policy = PFGameplayEffect.StackingPolicy.REPLACE_EXISTING
-			ability_system.apply_effect_to_self(stag_eff)
-	else:
-		hp = maxi(0, hp - damage)
 	var kb_dir: float = 1.0 if global_position.x >= from_x else -1.0
+	if combat_component != null and ability_system != null:
+		var req := PFHitRequest.new()
+		req.target_entity = self
+		req.target_entity_id = get_instance_id()
+		req.target_asc = ability_system
+		req.target_combat = combat_component
+		var cand := PFHitCandidate.new()
+		cand.target_entity = self
+		cand.target_entity_id = get_instance_id()
+		cand.contact_position = global_position + Vector2(0.0, -24.0)
+		cand.attack_direction = Vector2(kb_dir, 0.0)
+		cand.contact_normal = Vector2(-kb_dir, 0.0)
+		req.candidate = cand
+		req.damage_profile = PFDamageProfile.make("dmg_watchman_direct", float(damage), "damage.resonance", 20.0, 20.0, 78.0)
+		req.damage_profile.source_scaling_factor = 0.0
+		req.damage_profile.critical_policy = PFDamageProfile.CriticalPolicy.NEVER_CRIT
+		req.combat_context = PFCombatContext.make(null, null, null, null, 0, 0)
+		req.combat_context.defender = self
+		req.combat_context.target_asc = ability_system
+		req.combat_context.target_combat = combat_component
+		req.combat_context.contact_position = cand.contact_position
+		req.combat_context.attack_direction = cand.attack_direction
+		PFHitResolver.resolve_hit(req)
+		return true
+	hp = maxi(0, hp - damage)
+	_handle_damage_presentation_and_state(kb_dir, hp <= 0)
+	return true
+
+
+func _handle_damage_presentation_and_state(kb_dir: float, is_dead: bool) -> void:
+	if state == State.DEFEATED:
+		return
 	velocity_x = kb_dir * 78.0
-	if hit_sparks != null and hp > 0:
+	if hit_sparks != null and not is_dead:
 		hit_sparks.emit_burst(14, global_position + Vector2(0.0, -24.0), Vector2(kb_dir, -0.45))
 
 	var mgr: PFJuiceManager = PFJuiceManager.find(get_tree())
 	if mgr != null:
-		mgr.play_preset("boss_finisher" if hp <= 0 else "heavy_crit", skin, Vector2(kb_dir, 0.0))
+		mgr.play_preset("boss_finisher" if is_dead else "heavy_crit", skin, Vector2(kb_dir, 0.0))
 
-	if hp <= 0:
+	if is_dead:
 		state = State.DEFEATED
 		_state_t = 0.0
 		if skin != null:
@@ -400,7 +473,6 @@ func take_hit(from_x: float, damage: int = 1) -> bool:
 			anim_controller.auto_locomotion_enabled = false
 			anim_controller.force_base_clip("stagger", 0.03)
 			anim_controller.trigger_additive("add_hurt_flinch", 0.9)
-	return true
 
 
 func force_telegraph_pose() -> void:

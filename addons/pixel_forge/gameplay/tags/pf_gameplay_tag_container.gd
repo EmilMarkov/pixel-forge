@@ -68,6 +68,21 @@ func get_pending_notification_count() -> int:
 	return _deferred_events.size() + (1 if _batch_dirty else 0)
 
 
+func capture_batch_checkpoint() -> Dictionary:
+	return {
+		"deferred_count": _deferred_events.size(),
+		"batch_dirty": _batch_dirty,
+	}
+
+
+func rollback_batch_checkpoint(cp: Dictionary) -> void:
+	if cp.is_empty():
+		return
+	var def_cnt: int = clampi(int(cp.get("deferred_count", 0)), 0, _deferred_events.size())
+	_deferred_events.resize(def_cnt)
+	_batch_dirty = bool(cp.get("batch_dirty", false))
+
+
 func _enqueue_tag_event(ev: Dictionary) -> void:
 	if _deferred_events.size() >= MAX_DEFERRED_TAG_EVENTS:
 		deferred_event_overflows += 1

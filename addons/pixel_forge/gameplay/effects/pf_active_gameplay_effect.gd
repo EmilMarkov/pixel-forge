@@ -29,6 +29,8 @@ var period_overflow_count: int = 0
 var pending_periods: int = 0
 var dropped_periods: int = 0
 var remaining_time_debt: float = 0.0
+## Остаток времени симуляции, переносимый при срабатывании max_periods_per_tick в CARRY_TIME_DEBT (v5.1 §4.5).
+var carryover_sim_dt: float = 0.0
 var max_periods_per_tick: int = 16
 var stack_count: int = 1
 var is_paused: bool = false
@@ -39,11 +41,13 @@ var source_node_id: int = 0
 var owner_ability_activation_id: int = 0
 var bound_to_ability_lifetime: bool = false
 
-## Таблица аренд (leases) для безопасного совместного владения stacking-эффектами (v5.0.1 §17).
-## lease_id: int -> { "activation_id": int, "stacks_contributed": int }
+## Таблица аренд (leases) для безопасного совместного владения stacking-эффектами (v5.0.1 §17 + v5.1 §4.4).
+## Разделяем фактические вклады leases, независимые стаки (`unbound_stacks`) и права удержания (`owner_leases` / `has_unbound_application`).
+## lease_id: int -> { "lease_id": int, "activation_id": int, "stacks_contributed": int }
 var owner_leases: Dictionary = {}
 var _next_lease_id: int = 1
 var has_unbound_application: bool = false
+var unbound_stacks: int = 0
 
 var active_modifier_handles: Array[int] = []
 var granted_tag_handles: Array[int] = []
@@ -83,6 +87,29 @@ func release_owner_lease(lease_id: int) -> Dictionary:
 
 func has_any_owner_lease() -> bool:
 	return not owner_leases.is_empty()
+
+
+func get_total_lease_contributed_stacks() -> int:
+	var total: int = 0
+	for lid in owner_leases.keys():
+		var rec: Dictionary = owner_leases[lid] as Dictionary
+		total += maxi(0, int(rec.get("stacks_contributed", 0)))
+	return total
+
+
+## Согласует учёт вкладов при естественном истечении одного стака (REMOVE_SINGLE_STACK_AND_REFRESH, v5.1 §4.4).
+func consume_expired_stack() -> void:
+	if unbound_stacks > 0:
+		unbound_stacks -= 1
+		return
+	var lids: Array = owner_leases.keys()
+	lids.sort()
+	for lid in lids:
+		var rec: Dictionary = owner_leases[lid] as Dictionary
+		var sc: int = int(rec.get("stacks_contributed", 0))
+		if sc > 0:
+			rec["stacks_contributed"] = sc - 1
+			return
 
 
 func is_infinite() -> bool:

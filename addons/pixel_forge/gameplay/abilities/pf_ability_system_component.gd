@@ -547,11 +547,13 @@ func _tick_active_effect(ae: PFActiveGameplayEffect, step_dt: float) -> void:
 		return
 	var def: PFGameplayEffect = ae.spec.effect
 	var is_inf: bool = ae.is_infinite()
-	var dt_left: float = step_dt
+	# Включаем перенесённый остаток времени симуляции при предыдущем cap max_periods_per_tick (v5.1 §4.5).
+	var dt_left: float = step_dt + ae.carryover_sim_dt
+	ae.carryover_sim_dt = 0.0
 	var executed_in_tick: int = 0
 	var iter_guard: int = 0
 
-	while dt_left > TIME_EPS or (ae.is_periodic() and ae.pending_periods > 0):
+	while dt_left > TIME_EPS or (ae.is_periodic() and ae.pending_periods > 0) or ((not is_inf) and ae.remaining_duration <= TIME_EPS):
 		iter_guard += 1
 		if iter_guard > 128:
 			_record_invariant_violation("Effect '%s' exceeded max stack-decay iterations per tick (128)." % ae.effect_id)
@@ -568,7 +570,7 @@ func _tick_active_effect(ae: PFActiveGameplayEffect, step_dt: float) -> void:
 		var hit_expiration_boundary: bool = (not is_inf) and (ae.remaining_duration <= TIME_EPS)
 		var fired_periodic_at_boundary: bool = false
 
-		# Периодические тики выполняются строго по накопленному игровому времени (FPS-independent, v5.0.1 §§22-24!)
+		# Периодические тики выполняются строго по накопленному игровому времени (FPS-independent, v5.0.1 §§22-24 + v5.1 §4.5!)
 		if ae.is_periodic():
 			ae.period_accumulator += active_slice
 			var debt_capped: bool = false
@@ -583,6 +585,8 @@ func _tick_active_effect(ae: PFActiveGameplayEffect, step_dt: float) -> void:
 					if def.period_overflow_policy == PFGameplayEffect.PeriodOverflowPolicy.CARRY_TIME_DEBT:
 						ae.pending_periods = pend_n
 						ae.remaining_time_debt = ae.period_accumulator
+						# Сохраняем необработанный остаток времени симуляции (для последующих стаков/истечения!), не теряя длительность!
+						ae.carryover_sim_dt = dt_left
 						debt_capped = true
 					else:
 						ae.dropped_periods += pend_n
@@ -603,7 +607,7 @@ func _tick_active_effect(ae: PFActiveGameplayEffect, step_dt: float) -> void:
 				ae.pending_periods = 0
 				ae.remaining_time_debt = 0.0
 			else:
-				# Бюджет тика исчерпан в режиме CARRY_TIME_DEBT — дообработаем на следующем тике без потери!
+				# Бюджет тика исчерпан в режиме CARRY_TIME_DEBT — дообработаем на следующем тике с сохранением carryover_sim_dt!
 				return
 
 		if is_inf:
@@ -618,6 +622,7 @@ func _tick_active_effect(ae: PFActiveGameplayEffect, step_dt: float) -> void:
 			if def.expiration_policy == PFGameplayEffect.StackExpirationPolicy.REMOVE_SINGLE_STACK_AND_REFRESH and ae.stack_count > 1:
 				var old_s: int = ae.stack_count
 				ae.stack_count -= 1
+				ae.consume_expired_stack()
 				ae.remaining_duration = ae.duration_total
 				_sync_active_effect_modifiers(ae)
 				_sync_active_effect_cues(ae)
@@ -876,6 +881,7 @@ func apply_effect_spec_to_self_ex(spec: PFGameplayEffectSpec) -> Dictionary:
 					lid_st = existing.add_owner_lease(applied_spec.owner_ability_activation_id, actual_added)
 				else:
 					existing.has_unbound_application = true
+					existing.unbound_stacks += actual_added
 				if def.refresh_duration_on_stack and not existing.is_infinite():
 					var rd: float = applied_spec.get_resolved_duration()
 					existing.duration_total = rd
@@ -939,6 +945,7 @@ func apply_effect_spec_to_self_ex(spec: PFGameplayEffectSpec) -> Dictionary:
 		lease_id = ae.add_owner_lease(applied_spec.owner_ability_activation_id, ae.stack_count)
 	else:
 		ae.has_unbound_application = true
+		ae.unbound_stacks = ae.stack_count
 
 	# Транзакционно фиксируем все внутренние ресурсы (теги, кулдауны, модификаторы) ДО отправки внешних сигналов!
 	_begin_transaction()
@@ -1002,8 +1009,9 @@ func apply_effect_spec_to_self_ex(spec: PFGameplayEffectSpec) -> Dictionary:
 	return _make_effect_result(true, false, handle, lease_id, app_id, "applied", ae.stack_count, init_exec, init_deltas, "")
 
 
-## Освобождает конкретную аренду (lease) способности на разделяемом stacking-эффекте (v5.0.1 §17).
-## Если другие способности или независимое применение всё ещё удерживают эффект, он НЕ уничтожается!
+## Освобождает конкретную аренду (lease) способности на разделяемом stacking-эффекте (v5.0.1 §17 + v5.1 §4.4).
+## Разделяет фактические вклады leases, независимые стаки и права удержания:
+## lease с нулевым вкладом НИКОГДА не создаёт фиктивных дополнительных стаков!
 func release_effect_lease(effect_handle: int, lease_id: int, reason: String = "lease_released") -> bool:
 	if effect_handle <= 0 or not _active_effects.has(effect_handle):
 		return false
@@ -1017,12 +1025,15 @@ func release_effect_lease(effect_handle: int, lease_id: int, reason: String = "l
 		return false
 	var contrib: int = int(rel["stacks_contributed"])
 	var rem_leases: int = int(rel["remaining_leases"])
-	if rem_leases == 0 and not ae.has_unbound_application:
+	if rem_leases == 0 and ae.unbound_stacks <= 0 and not ae.has_unbound_application:
 		return remove_effect_by_handle(effect_handle, reason)
 	if contrib > 0 and ae.stack_count > 1:
 		var old_s: int = ae.stack_count
-		var min_keep: int = maxi(1, rem_leases + (1 if ae.has_unbound_application else 0))
-		ae.stack_count = maxi(min_keep, ae.stack_count - contrib)
+		var actual_contributed: int = ae.get_total_lease_contributed_stacks() + ae.unbound_stacks
+		# Нулевой вклад другого lease даёт право удержания эффекта (минимум 1 стак, только если actual_contributed == 0),
+		# но не прибавляет стаки сверх фактических вкладов оставшихся владельцев!
+		var desired_s: int = actual_contributed if actual_contributed > 0 else 1
+		ae.stack_count = clampi(mini(old_s - contrib, desired_s) if actual_contributed > 0 else desired_s, 1, old_s)
 		if ae.stack_count != old_s:
 			_sync_active_effect_modifiers(ae)
 			_sync_active_effect_cues(ae)
@@ -1149,12 +1160,14 @@ func _execute_effect_payload(
 			actual_deltas[m.attribute_id] = float(actual_deltas.get(m.attribute_id, 0.0)) + (after_v - before_v)
 		attributes.commit_batch()
 
-	# 2. Расширяемый расчётный блок PFEffectExecution (§53: фиксируем фактическую дельту ПОСЛЕ Clamp!)
+	# 2. Расширяемый расчётный блок PFEffectExecution (§53 + v5.1 §4.3: однозначная семантика фактического урона и overkill!)
 	if def.execution != null:
 		var outputs: Array[Dictionary] = def.execution.execute(spec, src_asc, self, stack_count, eff_rng)
 		var pending_target_events: Array[Dictionary] = []
 		var pending_source_events: Array[Dictionary] = []
 		var pending_extra_effects: Array[PFGameplayEffect] = []
+		var batch_actual_shield_delta: float = 0.0
+		var shield_attr_id: String = def.execution.shield_attribute if def.execution.shield_attribute != "" else "shield"
 
 		attributes.begin_batch()
 		for raw_out in outputs:
@@ -1169,16 +1182,44 @@ func _execute_effect_payload(
 				actual_d = after_a - before_a
 				actual_deltas[aid] = float(actual_deltas.get(aid, 0.0)) + actual_d
 			out["actual_delta"] = actual_d
-			if aid == "health" or (out.has("actual_health_delta") and aid == def.execution.target_attribute):
+			if aid == shield_attr_id and delta < 0.0:
+				batch_actual_shield_delta += actual_d
+				out["actual_shield_delta"] = actual_d
+				out["actual_shield_damage"] = maxf(0.0, -actual_d)
+				out["absorbed_damage"] = maxf(0.0, -actual_d)
+				out["shield_absorbed"] = maxf(0.0, -actual_d)
+			var is_damage_row: bool = (def.execution.mode == PFEffectExecution.ExecutionMode.DAMAGE_FORMULA and aid == def.execution.target_attribute) or out.has("actual_health_damage")
+			if is_damage_row or aid == "health":
+				var act_hp_dmg: float = maxf(0.0, -actual_d)
+				var act_sh_dmg: float = maxf(0.0, -batch_actual_shield_delta)
+				var req_hp_dmg: float = maxf(0.0, -delta)
+				var overkill_val: float = maxf(0.0, req_hp_dmg - act_hp_dmg) if not bool(out.get("was_immune", false)) else 0.0
+				var act_total_dmg: float = act_hp_dmg + act_sh_dmg
 				out["actual_health_delta"] = actual_d
+				out["actual_health_damage"] = act_hp_dmg
+				out["actual_shield_delta"] = batch_actual_shield_delta
+				out["actual_shield_damage"] = act_sh_dmg
+				out["absorbed_damage"] = act_sh_dmg
+				out["shield_absorbed"] = act_sh_dmg
+				out["actual_total_damage"] = act_total_dmg
+				out["overkill"] = overkill_val
+				if not out.has("mitigated_damage"):
+					out["mitigated_damage"] = maxf(0.0, float(out.get("requested_damage", 0.0)) - float(out.get("calculated_damage", 0.0)))
+				if not out.has("blocked_damage"):
+					out["blocked_damage"] = 0.0
+				if not out.has("prevented_damage"):
+					out["prevented_damage"] = float(out["mitigated_damage"]) + float(out["blocked_damage"]) + (float(out.get("requested_damage", 0.0)) if bool(out.get("was_immune", false)) else 0.0)
 			exec_results.append(out)
 
+			# Для событий урона event.magnitude однозначно передаёт фактический применённый урон (health + shield),
+			# а все 9 компонент (requested / calculated / mitigated / absorbed / actual_health / actual_shield / overkill / blocked / prevented) лежат в payload!
+			var ev_mag: float = float(out["actual_total_damage"]) if is_damage_row else absf(actual_d if absf(actual_d) > 0.000001 else delta)
 			var t_ev: String = String(out.get("target_event_tag", ""))
 			if t_ev != "":
-				pending_target_events.append({"tag": t_ev, "mag": absf(float(out.get("total_damage", delta))), "payload": out})
+				pending_target_events.append({"tag": t_ev, "mag": ev_mag, "payload": out})
 			var s_ev: String = String(out.get("source_event_tag", ""))
 			if s_ev != "" and src_asc != null and is_instance_valid(src_asc):
-				pending_source_events.append({"tag": s_ev, "mag": absf(float(out.get("total_damage", delta))), "payload": out})
+				pending_source_events.append({"tag": s_ev, "mag": ev_mag, "payload": out})
 			var ex_eff: Variant = out.get("extra_effect", null)
 			if ex_eff is PFGameplayEffect:
 				pending_extra_effects.append(ex_eff as PFGameplayEffect)
@@ -2071,11 +2112,20 @@ func commit_ability_instance_ex(inst: PFAbilityInstance) -> PFActivationResult:
 	_next_commit_id += 1
 	inst.commit_id = cid
 
-	# Атомарная транзакция списания стоимости и создания cooldown-эффектов (ZERO частичного списания!)
+	# Атомарная транзакция списания стоимости и создания ВСЕХ обязательных cooldown-эффектов (v5.1 §4.1: ZERO частичного списания и ZERO обхода CD!)
 	_begin_transaction()
+	var attr_cp: Dictionary = attributes.capture_batch_checkpoint(def.costs.keys())
+	var tag_cp: Dictionary = tags.capture_batch_checkpoint()
+	var notif_mark: int = _deferred_notifications.size()
+	var cmd_mark: int = _deferred_commands.size()
+
 	if not def.costs.is_empty():
 		var spend_res: Dictionary = attributes.try_spend_resources_ex(def.costs, inst.ability_id, cid)
 		if not bool(spend_res["ok"]):
+			attributes.rollback_batch_checkpoint(attr_cp)
+			tags.rollback_batch_checkpoint(tag_cp)
+			_deferred_notifications.resize(notif_mark)
+			_deferred_commands.resize(cmd_mark)
 			inst.commit_state = PFAbilityInstance.CommitState.FAILED
 			_end_transaction()
 			var fr := PFActivationResult.FailureReason.INVALID_RESOURCE_CONFIGURATION if bool(spend_res.get("has_config_error", false)) else PFActivationResult.FailureReason.INSUFFICIENT_RESOURCES
@@ -2093,15 +2143,55 @@ func commit_ability_instance_ex(inst: PFAbilityInstance) -> PFActivationResult:
 		inst.spent_records = recs
 		inst.spent_costs = (spend_res["spent_map"] as Dictionary).duplicate(true)
 
-	# Создаём индивидуальный и групповой cooldown внутри транзакции (до отправки внешних сигналов!)
-	if def.cooldown_sec > TIME_EPS:
+	# Создаём индивидуальный и групповой cooldown внутри транзакции — если ЛЮБОЙ обязательный cooldown не создан,
+	# откатываем и ресурсы, и первый cooldown ДО отправки внешних уведомлений!
+	var created_cd_handles: Array[int] = []
+	var cd_failed: bool = false
+	var cd_fail_msg: String = ""
+	var cd_fail_reason := PFActivationResult.FailureReason.COMMIT_REJECTED
+	var pre_chain_overflows: int = reactive_chain_overflows
+
+	var need_ind_cd: bool = def.cooldown_sec > TIME_EPS
+	var need_grp_cd: bool = def.cooldown_group_sec > TIME_EPS and not def.cooldown_group_tags.is_empty()
+
+	if need_ind_cd:
 		var h_ind: int = _apply_cooldown_effect(def.get_effective_cooldown_tags(), def.cooldown_sec, inst.ability_id, inst.context, "individual")
 		if h_ind > 0:
-			inst.applied_cooldown_handles.append(h_ind)
-	if def.cooldown_group_sec > TIME_EPS and not def.cooldown_group_tags.is_empty():
+			created_cd_handles.append(h_ind)
+		else:
+			cd_failed = true
+			cd_fail_msg = "Failed to apply mandatory individual cooldown"
+	if not cd_failed and need_grp_cd:
 		var h_grp: int = _apply_cooldown_effect(def.cooldown_group_tags, def.cooldown_group_sec, inst.ability_id, inst.context, "group")
 		if h_grp > 0:
-			inst.applied_cooldown_handles.append(h_grp)
+			created_cd_handles.append(h_grp)
+		else:
+			cd_failed = true
+			cd_fail_msg = "Failed to apply mandatory group cooldown"
+
+	if cd_failed:
+		if reactive_chain_overflows > pre_chain_overflows:
+			cd_fail_reason = PFActivationResult.FailureReason.REENTRANCY_BUDGET_EXCEEDED
+		# Откатываем ТОЛЬКО созданные в этом Commit эффекты перезарядки (ранее существовавшие cooldown не затрагиваются!).
+		for ch in created_cd_handles:
+			remove_effect_by_handle(ch, "commit_rollback")
+		# Откатываем потраченные ресурсы и все отложенные уведомления этого неуспешного Commit ДО _end_transaction()!
+		attributes.rollback_batch_checkpoint(attr_cp)
+		tags.rollback_batch_checkpoint(tag_cp)
+		_deferred_notifications.resize(notif_mark)
+		_deferred_commands.resize(cmd_mark)
+		inst.spent_records.clear()
+		inst.spent_costs.clear()
+		inst.applied_cooldown_handles.clear()
+		inst.commit_state = PFAbilityInstance.CommitState.FAILED
+		_end_transaction()
+		var r_cdf := PFActivationResult.fail(inst.ability_id, cd_fail_reason, cd_fail_msg)
+		r_cdf.activation_id = inst.activation_id
+		_record_failed_operation("commit", r_cdf.get_reason_name(), r_cdf.message, {"activation_id": inst.activation_id})
+		return r_cdf
+
+	for ch in created_cd_handles:
+		inst.applied_cooldown_handles.append(ch)
 
 	# Сбрасываем транзакцию: сигналы attribute_changed / resource_spent / cooldown_started срабатывают пока commit_state == COMMITTING!
 	# -> Reentrant Commit видит COMMITTING и получает COMMIT_IN_PROGRESS (0 двойного списания!).
@@ -2340,21 +2430,11 @@ func send_gameplay_event(
 
 	_event_chain_depth += 1
 
-	# 1. Изолированная доставка внешним подписчикам и WaitGameplayEvent задачам:
-	#    каждый подписчик получает собственный снимок (мутация payload одним подписчиком не портит событие другим! §30).
-	var conns: Array = gameplay_event_received.get_connections()
-	for conn_v in conns:
-		if not is_instance_valid(self):
-			_exit_reactive_chain_static()
-			return ev
-		if conn_v is Dictionary:
-			var cb: Callable = (conn_v as Dictionary).get("callable", Callable()) as Callable
-			if cb.is_valid():
-				cb.call(ev.duplicate_snapshot())
-				if not is_instance_valid(self):
-					_exit_reactive_chain_static()
-					return ev
-
+	# 1. Нативная рассылка через стандартный сигнал Godot с замороженным read-only контрактом PFGameplayEvent (v5.1 §4.2):
+	#    полностью сохраняет CONNECT_ONE_SHOT, CONNECT_DEFERRED, CONNECT_REFERENCE_COUNTED, disconnect() и connect() во время эмита,
+	#    одновременно защищая payload/поля события от порчи другими подписчиками!
+	ev.freeze()
+	gameplay_event_received.emit(ev)
 	if not is_instance_valid(self):
 		_exit_reactive_chain_static()
 		return ev

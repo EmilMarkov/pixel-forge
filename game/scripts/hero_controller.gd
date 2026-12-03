@@ -74,6 +74,8 @@ var art_clips_attached: int = 0
 
 var ability_system: PFAbilitySystemComponent = null
 var cue_manager: PFGameplayCueManager = null
+var combat_component: PFCombatComponent = null
+var hurtbox: PFHurtbox2D = null
 
 var _hp_fallback: int = 3
 var hp: int:
@@ -196,6 +198,8 @@ func _bind_scene_rig() -> void:
 	footprint_emitter = get_node_or_null("HeroFootprints") as PFFootprintEmitter2D
 	cue_manager = get_node_or_null("HeroCueManager") as PFGameplayCueManager
 	ability_system = get_node_or_null("HeroAbilitySystem") as PFAbilitySystemComponent
+	combat_component = get_node_or_null("HeroCombat") as PFCombatComponent
+	hurtbox = get_node_or_null("HeroHurtbox") as PFHurtbox2D
 	if skeleton != null:
 		skeleton.preview_idle_in_editor = false
 	if skin != null and skin.profile != null and skin.profile.part_configs.is_empty():
@@ -267,8 +271,8 @@ func _setup_gameplay_ability_system() -> void:
 			"trail": weapon_trail,
 			"afterimage": dash_afterimage,
 		})
-	var defs: Array[PFAttributeDefinition] = PFStandardAbilityLibrary.make_standard_actor_attributes(
-		float(max_hp), 100.0, 50.0, RUN_SPEED, 15.0, 2.0
+	var defs: Array[PFAttributeDefinition] = PFStandardCombatLibrary.make_combat_actor_attributes(
+		float(max_hp), 100.0, 50.0, RUN_SPEED, 15.0, 2.0, 30.0
 	)
 	ability_system.attributes.initialize_from_definitions(defs)
 	ability_system.tags.add_tag_owned("team.player", "hero_init", "initial", "hero_init")
@@ -278,6 +282,88 @@ func _setup_gameplay_ability_system() -> void:
 	ability_system.movement_handler = Callable(self, "_on_gas_movement_action")
 	if not ability_system.attributes.attribute_changed.is_connected(_on_gas_attribute_changed):
 		ability_system.attributes.attribute_changed.connect(_on_gas_attribute_changed)
+	_setup_combat_framework()
+
+
+func _setup_combat_framework() -> void:
+	if hurtbox == null:
+		hurtbox = PFHurtbox2D.new()
+		hurtbox.name = "HeroHurtbox"
+		hurtbox.hurtbox_id = "torso"
+		hurtbox.body_region = "body.torso"
+		hurtbox.collision_layer = 16
+		hurtbox.collision_mask = 0
+		hurtbox.surface_material = "flesh"
+		var hcs := CollisionShape2D.new()
+		var hrect := RectangleShape2D.new()
+		hrect.size = Vector2(14.0, 34.0)
+		hcs.shape = hrect
+		hcs.position = Vector2(0.0, -18.0)
+		hurtbox.add_child(hcs)
+		add_child(hurtbox)
+	if combat_component == null:
+		combat_component = PFCombatComponent.new()
+		combat_component.name = "HeroCombat"
+		combat_component.simulation_mode = PFCombatComponent.CombatSimulationMode.PHYSICS_PROCESS
+		add_child(combat_component)
+	combat_component.set_ability_system(ability_system)
+	combat_component.initialize_combat()
+	combat_component.register_hurtbox(hurtbox)
+	PFStandardCombatLibrary.install_mira_combat_kit(combat_component)
+	if not combat_component.attack_started.is_connected(_on_combat_attack_started):
+		combat_component.attack_started.connect(_on_combat_attack_started)
+	if not combat_component.attack_ended.is_connected(_on_combat_attack_ended):
+		combat_component.attack_ended.connect(_on_combat_attack_ended)
+	if not combat_component.hit_resolved.is_connected(_on_combat_hit_resolved):
+		combat_component.hit_resolved.connect(_on_combat_hit_resolved)
+
+
+func _on_combat_attack_started(atk: PFAttackInstance) -> void:
+	if atk == null:
+		return
+	_active_attack_instance_id = atk.animation_playback_instance_id
+	_weapon_trail_t = atk.definition.startup_duration + atk.definition.active_duration + 0.06 if atk.definition != null else 0.24
+	if weapon_trail != null:
+		if atk.definition != null:
+			weapon_trail.color_start = atk.definition.trail_color
+		weapon_trail.set_emitting(true)
+	if anim_controller != null and _active_attack_instance_id > 0:
+		anim_controller.set_procedural_override(1.0, 0.35, 0.85, _active_attack_instance_id)
+	swing_sound_requested.emit()
+
+
+func _on_combat_attack_ended(atk: PFAttackInstance, _reason: String) -> void:
+	if atk != null and atk.animation_playback_instance_id > 0 and anim_controller != null:
+		anim_controller.clear_procedural_override(atk.animation_playback_instance_id)
+	if combat_component == null or combat_component.get_active_attacks().is_empty():
+		_active_attack_instance_id = 0
+		_weapon_trail_t = 0.0
+		if weapon_trail != null:
+			weapon_trail.set_emitting(false)
+
+
+func _on_combat_hit_resolved(res: PFHitResult) -> void:
+	if res == null:
+		return
+	if res.target == self and res.is_accepted_hit():
+		if not allow_hero_death and ability_system != null and ability_system.get_attribute_value("health") < 1.0:
+			ability_system.set_attribute_base_value("health", 1.0, "showcase_floor")
+		var kb: Vector2 = res.knockback_vector
+		if kb.length() > 1.0:
+			velocity = Vector2(kb.x, minf(-65.0, kb.y))
+			on_floor = false
+		if proc_rig != null:
+			proc_rig.trigger_bump(Vector2(signf(kb.x), -0.4), 1.3)
+		var mgr: PFJuiceManager = PFJuiceManager.find(get_tree())
+		if mgr != null:
+			mgr.play_preset("light_hit", skin, Vector2(signf(kb.x), 0.0))
+		hp_changed.emit(hp, max_hp)
+	elif res.source == self and res.is_accepted_hit():
+		var tip_vis: Vector2 = res.contact_position
+		if anim_controller != null:
+			tip_vis = anim_controller.get_visual_socket_world("item_tip")
+		if impact_vfx != null:
+			impact_vfx.emit_burst(6 if not res.critical_hit else 12, tip_vis, Vector2(signf(res.attack_direction.x), -0.2), Color("#fff5d2"), 1.0)
 
 
 func _on_gas_attribute_changed(info: Dictionary) -> void:
@@ -520,45 +606,60 @@ func _has_active_gas_attack() -> bool:
 	return false
 
 
-## LEGACY SHOWCASE COMBAT (будет полностью заменено Combat Framework v5.1):
-## Гарантирует взаимное исключение с GAS-атаками (`resonance_strike`), не допуская двойного удара и двойного расхода (v5.0.1 §36).
+## Боевая атака Миры — полностью мигрирована на Pixel Forge v5.1 Combat Framework + GAS (§70)!
+## Поддерживает Light Combo (1->2->3), Aerial Strike, Dash Strike, Input Buffer, Swept Hitboxes и PFHitResolver.
+## Старый дублирующий Legacy Showcase Combat путь полностью удалён.
 func trigger_attack(force_replace: bool = false) -> int:
-	if _has_active_gas_attack():
-		if force_replace and ability_system != null:
-			ability_system.cancel_abilities_with_tags(PackedStringArray(["ability.attack"]), "replaced_by_legacy_attack")
-		else:
-			return 0
-	if force_replace and ability_system != null:
-		ability_system.reset_cooldown("cooldown.attack")
-	if not force_replace and _attack_cd > 0.0:
+	if combat_component == null:
 		return 0
-	if ability_system != null and (ability_system.has_tag("state.stunned") or ability_system.has_tag("state.dead")):
+	combat_component.set_facing_direction(Vector2.LEFT if facing_left else Vector2.RIGHT)
+	if force_replace:
+		if ability_system != null:
+			ability_system.reset_cooldown("cooldown.attack")
+		combat_component.cancel_attack(0, "force_replace_attack")
+		combat_component.reset_combo("force_replace")
+		var r_force: PFActivationResult = combat_component.try_start_attack("mira_light_1", null, "light_1", false, true)
+		if r_force.success:
+			return _active_attack_instance_id if _active_attack_instance_id > 0 else r_force.activation_id
 		return 0
-	if anim_controller == null:
-		return 0
-	var clip_nm: String = "strike" if on_floor else "strike_air"
-	var new_id: int = anim_controller.play_oneshot(clip_nm, "upper", 0.03, 1.0, "suppress_pending")
-	if new_id <= 0:
-		return 0
-	_attack_cd = 0.34
-	_weapon_trail_t = 0.24
-	if weapon_trail != null:
-		weapon_trail.set_emitting(true)
-	swing_sound_requested.emit()
-	# Минимальная интеграция под Combat Framework / GAS (v4.2.1 + v5.0):
-	# привязываем процедурный оверрайд к конкретному instance_id, чтобы очистка старой атаки не затронула новую!
-	_active_attack_instance_id = new_id
-	anim_controller.set_procedural_override(1.0, 0.35, 0.85, new_id)
-	return _active_attack_instance_id
+	combat_component.submit_action("attack.light", Vector2.LEFT if facing_left else Vector2.RIGHT)
+	var active_a := combat_component.get_primary_active_attack()
+	if active_a != null:
+		return _active_attack_instance_id if _active_attack_instance_id > 0 else active_a.attack_instance_id
+	return 0
 
 
-## Эталонный путь атаки полностью через GAS (`resonance_strike`, v5.0.1 §36):
-## не допускает одновременного выполнения с Legacy Showcase Combat.
+func trigger_heavy_attack() -> int:
+	if combat_component == null:
+		return 0
+	combat_component.set_facing_direction(Vector2.LEFT if facing_left else Vector2.RIGHT)
+	combat_component.submit_action("attack.heavy", Vector2.LEFT if facing_left else Vector2.RIGHT)
+	var active_a := combat_component.get_primary_active_attack()
+	return active_a.attack_instance_id if active_a != null else 0
+
+
+func trigger_parry() -> void:
+	if combat_component != null:
+		combat_component.set_facing_direction(Vector2.LEFT if facing_left else Vector2.RIGHT)
+		combat_component.submit_action("defense.parry", Vector2.LEFT if facing_left else Vector2.RIGHT)
+
+
+func set_blocking(active: bool) -> void:
+	if combat_component == null:
+		return
+	if active:
+		combat_component.set_facing_direction(Vector2.LEFT if facing_left else Vector2.RIGHT)
+		combat_component.submit_action("defense.block", Vector2.LEFT if facing_left else Vector2.RIGHT)
+	else:
+		combat_component.release_action("defense.block")
+
+
+## Эталонный путь GAS-способности (`resonance_strike`): безопасно отменяет текущую атаку через Combat Framework.
 func trigger_resonance_strike(targeting_overrides: Dictionary = {}) -> PFActivationResult:
 	if ability_system == null:
 		return PFActivationResult.fail("resonance_strike", PFActivationResult.FailureReason.MISSING_ABILITY)
-	if _active_attack_instance_id > 0:
-		cancel_attack("replaced_by_gas_strike")
+	if combat_component != null and not combat_component.get_active_attacks().is_empty():
+		combat_component.cancel_attack(0, "replaced_by_gas_strike")
 	var ctx := PFGameplayContext.make(self, ability_system, null, null, "resonance_strike")
 	ctx.hit_direction = Vector2.LEFT if facing_left else Vector2.RIGHT
 	if not targeting_overrides.is_empty():
@@ -567,14 +668,15 @@ func trigger_resonance_strike(targeting_overrides: Dictionary = {}) -> PFActivat
 
 
 func cancel_attack(reason: String = "cancelled") -> void:
+	if combat_component != null:
+		combat_component.cancel_attack(0, reason)
 	if ability_system != null:
 		ability_system.cancel_abilities_with_tags(PackedStringArray(["ability.attack"]), reason)
-	if _active_attack_instance_id <= 0 or anim_controller == null:
-		return
-	var old_id: int = _active_attack_instance_id
-	_active_attack_instance_id = 0
-	anim_controller.interrupt_layer("upper", reason, 0.02, "suppress_pending")
-	anim_controller.clear_procedural_override(old_id)
+	if _active_attack_instance_id > 0 and anim_controller != null:
+		var old_id: int = _active_attack_instance_id
+		_active_attack_instance_id = 0
+		anim_controller.interrupt_layer("upper", reason, 0.02, "suppress_pending")
+		anim_controller.clear_procedural_override(old_id)
 	_weapon_trail_t = 0.0
 	if weapon_trail != null:
 		weapon_trail.set_emitting(false)
@@ -747,10 +849,25 @@ func _spawn_dust(wpos: Vector2, count: int, dir_x: float) -> void:
 		dust_vfx.emit_burst(count, wpos, dv)
 
 
+var _airborne_tag_handle: int = 0
+
+func _sync_airborne_tag() -> void:
+	if ability_system == null:
+		return
+	if not on_floor and _airborne_tag_handle <= 0:
+		_airborne_tag_handle = ability_system.tags.add_tag_owned("state.airborne", "hero_loco", "state", "hero_air")
+	elif on_floor and _airborne_tag_handle > 0:
+		ability_system.tags.remove_tag_handle(_airborne_tag_handle)
+		_airborne_tag_handle = 0
+
+
 func _process(delta: float) -> void:
 	var dt: float = minf(delta, 0.033)
 	if dt <= 0.0001:
 		return
+	_sync_airborne_tag()
+	if combat_component != null:
+		combat_component.set_facing_direction(Vector2.LEFT if facing_left else Vector2.RIGHT)
 
 	_coyote_t = maxf(0.0, _coyote_t - dt)
 	_jump_buf_t = maxf(0.0, _jump_buf_t - dt)
@@ -784,7 +901,12 @@ func _process(delta: float) -> void:
 				want_jump = true
 		if Input.is_key_pressed(KEY_J) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
 			want_attack = true
-		if Input.is_key_pressed(KEY_SHIFT) or Input.is_key_pressed(KEY_K):
+		if Input.is_key_pressed(KEY_K) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+			trigger_heavy_attack()
+		if Input.is_key_pressed(KEY_L):
+			trigger_parry()
+		set_blocking(Input.is_key_pressed(KEY_U))
+		if Input.is_key_pressed(KEY_SHIFT):
 			want_dash = true
 		if Input.is_key_pressed(KEY_E):
 			trigger_interaction()

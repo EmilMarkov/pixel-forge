@@ -1,0 +1,96 @@
+[gd_scene format=3]
+
+[ext_resource type="Script" path="res://game/scripts/combat_target_dummy.gd" id="1_dummy"]
+[ext_resource type="Script" path="res://addons/pixel_forge/gameplay/abilities/pf_ability_system_component.gd" id="2_asc"]
+[ext_resource type="Script" path="res://addons/pixel_forge/gameplay/cues/pf_gameplay_cue_manager.gd" id="3_cue"]
+[ext_resource type="Script" path="res://addons/pixel_forge/combat/core/pf_combat_component.gd" id="4_combat"]
+[ext_resource type="Script" path="res://addons/pixel_forge/combat/hurtboxes/pf_hurtbox_2d.gd" id="5_hurtbox"]
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_head"]
+size = Vector2(14, 12)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_torso"]
+size = Vector2(18, 22)
+
+[sub_resource type="RectangleShape2D" id="RectangleShape2D_armor"]
+size = Vector2(8, 18)
+
+[node name="CombatTargetDummy" type="Node2D"]
+texture_filter = 1
+script = ExtResource("1_dummy")
+
+[node name="DummyCueManager" type="Node" parent="."]
+script = ExtResource("3_cue")
+
+[node name="DummyAbilitySystem" type="Node" parent="."]
+script = ExtResource("2_asc")
+simulation_mode = 1
+stable_actor_id = "CombatTargetDummy"
+auto_bind_animation = false
+
+[node name="DummyCombat" type="Node" parent="."]
+script = ExtResource("4_combat")
+ability_system_path = NodePath("../DummyAbilitySystem")
+
+[node name="HurtboxHead" type="Area2D" parent="."]
+collision_layer = 16
+collision_mask = 0
+monitoring = false
+script = ExtResource("5_hurtbox")
+hurtbox_id = "dummy_head"
+body_region = "body.head"
+asc_path = NodePath("../DummyAbilitySystem")
+combat_component_path = NodePath("../DummyCombat")
+hurtbox_priority = 20
+damage_multiplier = 1.5
+poise_multiplier = 1.5
+is_weakpoint = true
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="HurtboxHead"]
+position = Vector2(0, -39)
+shape = SubResource("RectangleShape2D_head")
+
+[node name="HurtboxTorso" type="Area2D" parent="."]
+collision_layer = 16
+collision_mask = 0
+monitoring = false
+script = ExtResource("5_hurtbox")
+hurtbox_id = "dummy_torso"
+body_region = "body.torso"
+asc_path = NodePath("../DummyAbilitySystem")
+combat_component_path = NodePath("../DummyCombat")
+hurtbox_priority = 10
+damage_multiplier = 1.0
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="HurtboxTorso"]
+position = Vector2(0, -20)
+shape = SubResource("RectangleShape2D_torso")
+
+[node name="HurtboxArmor" type="Area2D" parent="."]
+collision_layer = 16
+collision_mask = 0
+monitoring = false
+script = ExtResource("5_hurtbox")
+hurtbox_id = "dummy_armor"
+body_region = "body.armor"
+asc_path = NodePath("../DummyAbilitySystem")
+combat_component_path = NodePath("../DummyCombat")
+hurtbox_priority = 15
+damage_multiplier = 0.4
+poise_multiplier = 0.3
+is_armored = true
+surface_material = "metal"
+
+[node name="CollisionShape2D" type="CollisionShape2D" parent="HurtboxArmor"]
+position = Vector2(-11, -24)
+shape = SubResource("RectangleShape2D_armor")
+
+[node name="StatusLabel" type="Label" parent="."]
+texture_filter = 2
+offset_left = -58.0
+offset_top = -70.0
+offset_right = 58.0
+offset_bottom = -46.0
+theme_override_font_sizes/font_size = 7
+text = "DUMMY HP:200/200"
+horizontal_alignment = 1

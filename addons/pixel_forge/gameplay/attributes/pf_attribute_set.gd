@@ -307,6 +307,33 @@ func get_pending_notification_count() -> int:
 	return _batch_snapshots.size() + _batch_deferred_signals.size()
 
 
+func capture_batch_checkpoint(attr_ids: Array = []) -> Dictionary:
+	var bases: Dictionary = {}
+	for raw_id in attr_ids:
+		var aid: String = String(raw_id)
+		if _base_values.has(aid):
+			bases[aid] = float(_base_values[aid])
+	return {
+		"bases": bases,
+		"snapshots": _batch_snapshots.duplicate(true),
+		"deferred_count": _batch_deferred_signals.size(),
+	}
+
+
+func rollback_batch_checkpoint(cp: Dictionary) -> void:
+	if cp.is_empty():
+		return
+	var bases: Dictionary = cp.get("bases", {}) as Dictionary
+	for aid_v in bases.keys():
+		var aid: String = String(aid_v)
+		if _definitions.has(aid):
+			_base_values[aid] = float(bases[aid_v])
+			_recalculate_subgraph(aid, "tx_rollback", false)
+	_batch_snapshots = (cp.get("snapshots", {}) as Dictionary).duplicate(true)
+	var def_cnt: int = clampi(int(cp.get("deferred_count", 0)), 0, _batch_deferred_signals.size())
+	_batch_deferred_signals.resize(def_cnt)
+
+
 func set_base_value(attr_id: String, new_base: float, source_id: String = "manual") -> float:
 	if not _definitions.has(attr_id):
 		return 0.0
