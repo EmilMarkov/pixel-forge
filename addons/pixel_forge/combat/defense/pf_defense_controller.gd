@@ -365,10 +365,10 @@ func evaluate_defense_plan(req: PFHitRequest, defender_facing: Vector2) -> Dicti
 		if custom_d is Dictionary and not (custom_d as Dictionary).is_empty():
 			return custom_d as Dictionary
 
-	var has_ct: bool = req.tick_duration > 0.00001
-	var contact_t: float = req.estimated_contact_time if has_ct else req.event_time
+	var has_ct: bool = req.tick_duration > 0.00001 or req.has_target_local_gameplay_time
+	var contact_t: float = req.target_local_gameplay_time if req.has_target_local_gameplay_time else (req.estimated_contact_time if has_ct else req.event_time)
 
-	# 1. Dodge I-Frames (с учётом фактического времени контакта и флага can_be_dodged, §§22-24)
+	# 1. Dodge I-Frames (оценка строго в локальном временном домене ЦЕЛИ и с учётом can_be_dodged, §3.1, §§22-24)
 	var dodge_st: Dictionary = _check_dodge_at_time(has_ct, contact_t)
 	if bool(dodge_st["active"]) and (dp == null or dp.can_be_dodged):
 		var perf_d: bool = bool(dodge_st["perfect"])
@@ -388,14 +388,10 @@ func evaluate_defense_plan(req: PFHitRequest, defender_facing: Vector2) -> Dicti
 			"already_committed": false,
 		}
 
-	# 2. Общая неуязвимость: различаем Dodge-источник ("defense:dodge_iframe") и ВНЕШНИЕ источники (§24)!
+	# 2. Общая неуязвимость: ВСЕГДА исключаем собственный тег Dodge ("defense:dodge_iframe"), чтобы историческая
+	#    проверка Dodge из шага 1 не могла быть случайно обойдена тегом, выданным позже внутри того же тика (§3.5)!
 	if asc != null and is_instance_valid(asc):
-		var has_ext_invuln: bool = false
-		if dp != null and not dp.can_be_dodged:
-			# Атака пробивает Dodge, но всё равно уважает внешнюю неуязвимость!
-			has_ext_invuln = asc.tags.has_tag_from_other_owner("state.invulnerable", "defense:dodge_iframe", false)
-		else:
-			has_ext_invuln = asc.has_tag("state.invulnerable")
+		var has_ext_invuln: bool = asc.tags.has_tag_from_other_owner("state.invulnerable", "defense:dodge_iframe", false)
 		if has_ext_invuln:
 			return {
 				"outcome": PFHitResult.HitOutcome.IMMUNE,

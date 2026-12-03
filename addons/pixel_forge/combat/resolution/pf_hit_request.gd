@@ -34,8 +34,16 @@ var poise_scale: float = 1.0
 var rng_seed: int = 0
 var rng_stream_id: String = "combat_hit"
 
-# Временные метаданные попадания (§36: разделение detection / estimated_contact / resolution)
+# Временные метаданные попадания (§36 + §3.1: строгое разделение мирового и локальных доменов времени!)
 var simulation_tick: int = 0
+var world_simulation_tick: int = 0
+var world_contact_fraction: float = 1.0
+var world_contact_time: float = 0.0
+var world_contact_quantized_key: int = 0       ## Квантованный целый ключ мирового времени для строгого компаратора (§3.6)
+var has_world_contact_time: bool = false
+var source_local_gameplay_time: float = 0.0
+var target_local_gameplay_time: float = 0.0
+var has_target_local_gameplay_time: bool = false
 var tick_start_time: float = 0.0
 var tick_duration: float = 0.0
 var contact_time_01: float = 1.0
@@ -44,6 +52,12 @@ var estimated_contact_time: float = 0.0
 var resolution_time: float = 0.0
 var event_time: float = 0.0                ## Каноническое время попадания (== estimated_contact_time при наличии!)
 var contact_time_accuracy: String = "tick_end"
+
+
+func compute_world_contact_quantized_key() -> int:
+	var t_val: float = world_contact_time if has_world_contact_time else estimated_contact_time
+	world_contact_quantized_key = int(round(t_val * 100000.0))
+	return world_contact_quantized_key
 
 var is_projectile: bool = false
 var allow_natural_completion_grace: bool = false

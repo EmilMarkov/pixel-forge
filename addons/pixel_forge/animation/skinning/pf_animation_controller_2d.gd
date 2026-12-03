@@ -299,6 +299,8 @@ func _enrich_event_with_sockets(item: Dictionary) -> void:
 	item["final_frame"] = final_frame
 	item["event_normalized_time"] = ev_u
 	item["event_time_in_tick"] = ev_t_in_tick
+	item["tick_dt"] = tick_dt_val
+	item["normalized_tick_time"] = clampf(ev_t_in_tick / maxf(0.0001, tick_dt_val), 0.0, 1.0) if tick_dt_val > 0.00001 else 1.0
 
 	if sock == "":
 		item["event_geometry_source"] = "unavailable"
@@ -448,6 +450,42 @@ func _on_anim_clip_interrupted(layer_name: String, clip_name: String, instance_i
 
 func _on_anim_categorized_event(event_info: Dictionary) -> void:
 	animation_event.emit(event_info)
+
+
+## Read-only сэмплирование пары логических сокетов (например, item_root -> item_tip) на точном моменте события (§3.7).
+## Не изменяет живую позу контроллера/скелета; при отсутствии данных клипа/скелета честно возвращает `valid = false`, `source = "final_pose_fallback"`!
+func sample_event_segment_logical(
+	clip_name: String,
+	event_normalized_time: float,
+	frac_in_tick: float,
+	start_socket: String,
+	end_socket: String
+) -> Dictionary:
+	var cur_wpos: Vector2 = global_position if is_inside_tree() else position
+	var moved_in_tick: bool = _has_prev_world_pos and _prev_world_pos.distance_squared_to(cur_wpos) > 0.0001
+	var ev_origin_w: Vector2 = _prev_world_pos.lerp(cur_wpos, clampf(frac_in_tick, 0.0, 1.0)) if moved_in_tick else cur_wpos
+	var ev_clip: PFPixelPoseClip = animator.get_pose_clip(clip_name) if (animator != null and clip_name != "") else null
+	if ev_clip != null and skeleton != null and not ev_clip.keyframes.is_empty():
+		if _scratch_ev_pose == null:
+			_scratch_ev_pose = PFPixelPose.new()
+		ev_clip.sample_into(clampf(event_normalized_time, 0.0, 1.0), _scratch_ev_pose, true)
+		_scratch_ev_joints.clear()
+		skeleton.compute_fk_joints_into(_scratch_ev_pose, _scratch_ev_joints)
+		var s0: Dictionary = _sample_logical_socket_from_fk(_scratch_ev_joints, start_socket, input_facing_left, ev_origin_w)
+		var s1: Dictionary = _sample_logical_socket_from_fk(_scratch_ev_joints, end_socket, input_facing_left, ev_origin_w)
+		if bool(s0.get("found", false)) and bool(s1.get("found", false)):
+			return {
+				"valid": true,
+				"source": "event_time_interpolated" if moved_in_tick else "event_time_sampled",
+				"start": s0["world_pos"] as Vector2,
+				"end": s1["world_pos"] as Vector2,
+			}
+	return {
+		"valid": false,
+		"source": "final_pose_fallback",
+		"start": get_logical_socket_world(start_socket),
+		"end": get_logical_socket_world(end_socket),
+	}
 
 
 func _node_or(np: NodePath) -> Node:

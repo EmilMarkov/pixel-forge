@@ -38,9 +38,16 @@ var _hitstop_source_id: int = 0
 var _gameplay_time: float = 0.0
 var _animation_time: float = 0.0
 var _presentation_time: float = 0.0
+var _world_time: float = 0.0
 var _combat_tick: int = 0
+var _last_world_tick: int = 0
 var _last_tick_start_time: float = 0.0
 var _last_tick_duration: float = 0.0
+var _last_raw_dt: float = 0.0
+var _last_world_tick_start: float = 0.0
+var _last_frozen_world_fraction: float = 0.0
+var _last_frozen_rate: float = 1.0
+var _last_free_rate: float = 1.0
 
 
 func is_hitstop_active() -> bool:
@@ -62,6 +69,61 @@ func get_last_tick_start_time() -> float:
 
 func get_last_tick_duration() -> float:
 	return _last_tick_duration
+
+
+func get_world_time() -> float:
+	return _world_time
+
+
+func get_last_world_tick() -> int:
+	return _last_world_tick
+
+
+func get_last_world_tick_start() -> float:
+	return _last_world_tick_start
+
+
+func get_last_raw_dt() -> float:
+	return _last_raw_dt
+
+
+## Преобразует долю внутри локального игрового тика [0..1] в долю внутри мирового тика [0..1],
+## корректно учитывая частичный Hit Stop внутри тика (§3.1)!
+func local_fraction_to_world_fraction(local_frac: float) -> float:
+	var lf: float = clampf(local_frac, 0.0, 1.0)
+	if _last_raw_dt <= 0.000001 or _last_tick_duration <= 0.000001:
+		return lf
+	if _last_frozen_world_fraction <= 0.000001:
+		return lf
+	var gp_target: float = lf * _last_tick_duration
+	var frozen_world_dt: float = _last_raw_dt * _last_frozen_world_fraction
+	var gp_in_frozen: float = frozen_world_dt * _last_frozen_rate
+	if gp_target <= gp_in_frozen + 0.0000001 and _last_frozen_rate > 0.000001:
+		var w_dt: float = gp_target / _last_frozen_rate
+		return clampf(w_dt / _last_raw_dt, 0.0, _last_frozen_world_fraction)
+	var rem_gp: float = maxf(0.0, gp_target - gp_in_frozen)
+	if _last_free_rate > 0.000001:
+		var w_dt2: float = frozen_world_dt + rem_gp / _last_free_rate
+		return clampf(w_dt2 / _last_raw_dt, _last_frozen_world_fraction, 1.0)
+	return clampf(_last_frozen_world_fraction, 0.0, 1.0)
+
+
+## Преобразует долю внутри мирового тика [0..1] в точное локальное gameplay_time данного актора (§3.1)!
+func world_fraction_to_local_time(world_frac: float) -> float:
+	var wf: float = clampf(world_frac, 0.0, 1.0)
+	if _last_raw_dt <= 0.000001 or _last_tick_duration <= 0.000001:
+		return _gameplay_time
+	if _last_frozen_world_fraction <= 0.000001:
+		return _last_tick_start_time + _last_tick_duration * wf
+	if wf <= _last_frozen_world_fraction:
+		return _last_tick_start_time + (_last_raw_dt * wf) * _last_frozen_rate
+	var gp_in_frozen: float = (_last_raw_dt * _last_frozen_world_fraction) * _last_frozen_rate
+	var gp_in_free: float = (_last_raw_dt * (wf - _last_frozen_world_fraction)) * _last_free_rate
+	return _last_tick_start_time + minf(_last_tick_duration, gp_in_frozen + gp_in_free)
+
+
+func world_fraction_to_world_time(world_frac: float) -> float:
+	return _last_world_tick_start + _last_raw_dt * clampf(world_frac, 0.0, 1.0)
 
 
 func get_hitstop_remaining() -> float:
@@ -125,7 +187,8 @@ func clear_hitstop() -> void:
 
 
 ## Возвращает шаги времени для 4 независимых доменов на основе входного raw_dt.
-func step(raw_dt: float) -> Dictionary:
+## world_tick_start / world_tick позволяют синхронизировать локальные часы актора с общим мировым доменом (§3.1).
+func step(raw_dt: float, world_tick_start: float = -1.0, world_tick: int = -1) -> Dictionary:
 	if is_nan(raw_dt) or is_inf(raw_dt) or raw_dt <= 0.0:
 		return {
 			"raw_dt": 0.0,
@@ -135,11 +198,25 @@ func step(raw_dt: float) -> Dictionary:
 			"physics_dt": 0.0,
 			"hitstop_active": is_hitstop_active(),
 			"combat_tick": _combat_tick,
+			"world_tick": _last_world_tick,
+			"world_tick_start": _last_world_tick_start,
+			"world_tick_end": _world_time,
 		}
+
+	var w_start: float = world_tick_start if world_tick_start >= 0.0 else _world_time
+	_last_world_tick_start = w_start
+	_last_raw_dt = raw_dt
+	_world_time = w_start + raw_dt
+	_last_world_tick = world_tick if world_tick >= 0 else (_last_world_tick + 1)
 
 	var pres_dt: float = raw_dt
 	_presentation_time += pres_dt
 	if is_paused:
+		_last_tick_start_time = _gameplay_time
+		_last_tick_duration = 0.0
+		_last_frozen_world_fraction = 1.0
+		_last_frozen_rate = 0.0
+		_last_free_rate = 0.0
 		return {
 			"raw_dt": raw_dt,
 			"gameplay_dt": 0.0,
@@ -148,13 +225,20 @@ func step(raw_dt: float) -> Dictionary:
 			"physics_dt": 0.0,
 			"hitstop_active": is_hitstop_active(),
 			"combat_tick": _combat_tick,
+			"world_tick": _last_world_tick,
+			"world_tick_start": w_start,
+			"world_tick_end": _world_time,
 		}
 
-	var scaled_dt: float = raw_dt * maxf(0.0, time_scale)
+	var eff_scale: float = maxf(0.0, time_scale)
+	var scaled_dt: float = raw_dt * eff_scale
 	var gp_dt: float = scaled_dt
 	var anim_dt: float = scaled_dt
 	var phys_dt: float = scaled_dt
 	var hs_active: bool = false
+	var gp_frozen_frac: float = 0.0
+	var gp_frozen_rate: float = eff_scale
+	var gp_free_rate: float = eff_scale
 
 	if _hitstop_remaining > 0.00001:
 		hs_active = true
@@ -162,6 +246,7 @@ func step(raw_dt: float) -> Dictionary:
 		var free_slice: float = maxf(0.0, scaled_dt - frozen_slice)
 		_hitstop_remaining = maxf(0.0, _hitstop_remaining - frozen_slice)
 		var slow_factor: float = clampf(1.0 - _hitstop_intensity, 0.0, 1.0)
+		var world_frozen_frac: float = clampf(frozen_slice / maxf(0.000001, scaled_dt), 0.0, 1.0) if scaled_dt > 0.000001 else 1.0
 		match _hitstop_active_policy:
 			FreezePolicy.PRESENTATION_ONLY:
 				# Декоративный Hit Stop: боевое и физическое время идут полностью без искажений!
@@ -169,18 +254,25 @@ func step(raw_dt: float) -> Dictionary:
 			FreezePolicy.ACTOR_COMBAT_FREEZE:
 				gp_dt = frozen_slice * slow_factor + free_slice
 				anim_dt = frozen_slice * slow_factor + free_slice
+				gp_frozen_frac = world_frozen_frac
+				gp_frozen_rate = eff_scale * slow_factor
 			FreezePolicy.FULL_ACTOR_FREEZE:
 				gp_dt = frozen_slice * slow_factor + free_slice
 				anim_dt = frozen_slice * slow_factor + free_slice
 				phys_dt = frozen_slice * slow_factor + free_slice
+				gp_frozen_frac = world_frozen_frac
+				gp_frozen_rate = eff_scale * slow_factor
 
 	var tick_start: float = _gameplay_time
 	_gameplay_time += gp_dt
 	_animation_time += anim_dt
+	_last_tick_start_time = tick_start
+	_last_tick_duration = gp_dt
+	_last_frozen_world_fraction = gp_frozen_frac
+	_last_frozen_rate = gp_frozen_rate
+	_last_free_rate = gp_free_rate
 	if gp_dt > 0.0:
 		_combat_tick += 1
-		_last_tick_start_time = tick_start
-		_last_tick_duration = gp_dt
 
 	return {
 		"raw_dt": raw_dt,
@@ -190,6 +282,9 @@ func step(raw_dt: float) -> Dictionary:
 		"physics_dt": phys_dt,
 		"hitstop_active": hs_active,
 		"combat_tick": _combat_tick,
+		"world_tick": _last_world_tick,
+		"world_tick_start": w_start,
+		"world_tick_end": _world_time,
 		"tick_start_time": tick_start,
 		"tick_end_time": _gameplay_time,
 	}

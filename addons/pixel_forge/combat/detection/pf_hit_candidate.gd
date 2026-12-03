@@ -32,7 +32,9 @@ var geometry_source: String = "logical_pose"
 var geometry_accuracy: String = "exact_discrete" # exact_discrete | swept_adaptive | swept_budget_limited | swept_nonlinear_approx | discrete_single_pose_fallback | teleport_guard_current_only | facing_flip_current_only
 var sweep_sample_count: int = 1
 var estimated_geom_error_px: float = 0.0
-var guaranteed_coverage: bool = true
+var guaranteed_error_bound_px: float = -1.0
+var sampling_error_within_tolerance: bool = false
+var guaranteed_coverage: bool = false
 var sampling_budget_exceeded: bool = false
 var geometry_errors: Dictionary = {}
 var window_id: String = ""
@@ -59,6 +61,8 @@ func get_debug_dict() -> Dictionary:
 		"geom_accuracy": geometry_accuracy,
 		"samples": sweep_sample_count,
 		"err_px": estimated_geom_error_px,
+		"guaranteed_error_bound_px": guaranteed_error_bound_px,
+		"sampling_error_within_tolerance": sampling_error_within_tolerance,
 		"guaranteed_coverage": guaranteed_coverage,
 		"budget_exceeded": sampling_budget_exceeded,
 		"window_id": window_id,

@@ -39,17 +39,24 @@ Pixel Forge Combat Framework 2D **не создаёт вторую систем�
 - Дуга поворота разбивается аналитически (для углов `> 90°` — на 2 поддуги) с расчётом консервативного радиального/углового охвата относительно движущейся базы `root(t)` + радиуса капсулы + запаса сагитты.
 - При угловом скачке `>= 162°` (около `180°`, где кратчайшая дуга SLERP становится неоднозначной) возвращается честный статус `"swept_nonlinear_approx"`, `guaranteed_coverage = false` и увеличенный `guaranteed_error_bound_px`.
 
-### 3.2. Честная семантика интервалов и бюджет сэмплинга (§§5–7)
-В v5.1.1 полностью устранено искусственное раздувание радиуса капсулы при превышении лимита сэмплов:
+### 3.2. Честная семантика интервалов, кусочные траектории и бюджет сэмплинга (§§5–7, §3.2, §3.4)
+В v5.1.1 полностью устранено искусственное раздувание радиуса капсулы при превышении лимита сэмплов и разделены 4 метрики точности:
 - `requested_intervals` — сколько интервалов требовалось для целевой ошибки `max_geometric_error_px`.
 - `actual_intervals = min(requested_intervals, sampling_budget)` — фактическое число интервалов; `sample_count = actual_intervals + 1` (конечные точки всегда включены).
+- **Кусочные траектории (`compute_piecewise_sweep_plan`):** для траекторий с промежуточными ключевыми позами (включая возвратные дуги вида `0° -> 90° -> 0°`, где начальная и конечная позы совпадают) план сэмплирования рассчитывается по каждому участку отдельно, а все внутренние ключевые моменты `t_k` гарантированно включаются в расписание проверок.
+- **Честный контракт точности (§3.4):**
+  - `sampling_error_within_tolerance: bool` — укладывается ли дискретная капсульная аппроксимация в `max_geometric_error_px` без превышения бюджета и нелинейной неоднозначности.
+  - `estimated_error_px: float` — расчётная погрешность.
+  - `guaranteed_error_bound_px: float` — доказанная верхняя граница ошибки дискретизации (или `-1.0` при превышении бюджета / неоднозначности / разрыве).
+  - `guaranteed_coverage: bool` — `true` **только** для доказанной статической проверки нулевого движения (`exact_discrete`); для дискретного многосэмплового sweep всегда `false` (не выдаётся за доказанный аналитический CCD!).
 - При `requested_intervals > sampling_budget`:
   - **Радиус капсулы НЕ раздувается** (`effective_radius == radius_px`), чтобы не порождать ложных попаданий за пределами оружия.
-  - `accuracy = "swept_budget_limited"`, `guaranteed_coverage = false`, `sampling_budget_exceeded = true`.
-  - В поле `errors` (`PFHitCandidate.geometry_errors` / `PFHitResult`) честно разделены 5 компонент: `sagitta_px`, `linear_step_px`, `relative_motion_px`, `broad_phase_margin_px`, `total_bound_px`.
+  - `accuracy = "swept_budget_limited"`, `sampling_error_within_tolerance = false`, `guaranteed_coverage = false`, `sampling_budget_exceeded = true`.
+  - В поле `errors` (`PFHitCandidate.geometry_errors` / `PFHitResult`) честно разделены 5 компонент: `trajectory_reconstruction_error_px`, `sampling_error_px`, `shape_approximation_error_px`, `target_motion_error_px`, `contact_position_error_px`.
 
-### 3.3. Относительное движение и движущиеся Hurtboxes (`PFHurtboxSnapshot`, §§8–11)
+### 3.3. Относительное движение и вращающиеся Hurtboxes (`PFHurtboxSnapshot`, §§8–11, §3.3)
 - Перед проверкой столкновений захватываются компактные снимки `PFHurtboxSnapshot` (`prev_transform -> curr_transform`, `prev_bounds -> curr_bounds`) без копирования ресурсов и без перемещения реальных `CollisionObject2D` в физическом мире Godot.
+- Для вращающихся форм (`Rectangle`, `Capsule`, `Segment`) `get_swept_bounds()` строит математически консервативный AABB через максимальный локальный радиус вращения вокруг отрезка перемещения центра (включая вырожденный случай поворота `0° -> 180°`).
 - Для поддерживаемых форм (`Circle`, `Capsule`, `Rectangle`, `Segment`) `PFSweptHitbox2D` проверяет аналитическое пересечение **`Weapon(t)` против `Hurtbox(t)`** на каждом подшаге `t ∈ [0, 1]`, предотвращая туннелирование встречного движения и ложные попадания по точке, которую цель уже покинула.
 - **Разрывы hurtbox (`PFHurtbox2D.notify_discontinuity(reason)`):** телепорт, смена формы/родителя, резкий масштаб (`SCALE_DISCONTINUITY_EPS`) или смена зеркалирования увеличивают монотонный счётчик `discontinuity_seq` (безопасен для нескольких наблюдателей — не теряется при чтении). На тике разрыва проверяется только текущая поза (`curr_transform`).
 - Для неподдерживаемых форм (произвольный `ConvexPolygonShape2D` или несколько `CollisionShape2D` на одном `PFHurtbox2D`) выполняется автоматический fallback на прямой `PhysicsDirectSpaceState2D.intersect_shape`.
@@ -76,16 +83,18 @@ Pixel Forge Combat Framework 2D **не создаёт вторую систем�
 
 ## 5. Время контакта, защита, опциональный координатор и идемпотентность (v5.1.1 §§26–48)
 
-### 5.1. Единый контактный момент и история защитных окон (§§26–29)
-- Каждый `PFHitRequest` несёт `tick_start_time`, `tick_duration`, `detection_time`, `estimated_contact_time`, `resolution_time` и `contact_time_accuracy`.
-- `PFDefenseController` хранит ограниченную историю интервалов (`MAX_HISTORY_INTERVALS = 32`) с полуоткрытой семантикой **`[start, end)`** (`t >= start and t < end`) для Block, Parry, Perfect Parry и Dodge i-frames.
-- Оценка защиты выполняется строго в момент **`req.estimated_contact_time`**: если parry/block/dodge закрылся или ещё не открылся к фактическому моменту касания внутри тика, результат честный (даже на низком FPS `30 Гц`).
-- Dodge i-frames различают собственный тег `"defense:dodge_iframe"` и внешнюю неуязвимость `state.invulnerable` через `has_tag_from_other_owner` — истечение уклонения никогда не снимает внешний бафф неуязвимости.
+### 5.1. Мировое vs локальное время контакта и история защитных окон (§§26–29, §3.1, §3.5)
+- Каждый `PFHitRequest` и `PFHitResult` строго разделяют временные домены:
+  - `world_simulation_tick`, `world_contact_fraction`, `world_contact_time` (и предвычисленный целый ключ `world_contact_quantized_key` для строгого компаратора) — в общем мировом домене тика (с учётом частичного Hit Stop внутри тика через `PFCombatTime.local_fraction_to_world_fraction()`); снаряды никогда не подставляют собственный `elapsed_time` в качестве мирового времени.
+  - `source_local_gameplay_time` — в локальных часах атакующего.
+  - `target_local_gameplay_time` — проекция `world_contact_fraction` в локальные часы **защитника** (`world_fraction_to_local_time()`).
+- `PFDefenseController` хранит ограниченную историю интервалов (`MAX_HISTORY_INTERVALS = 32`) с полуоткрытой семантикой **`[start, end)`** (`t >= start and t < end`) для Block, Parry, Perfect Parry и Dodge i-frames и оценивает их строго в **`target_local_gameplay_time`** (работает корректно даже после расхождения часов из-за Hit Stop или `time_scale`).
+- Проверка общей неуязвимости `state.invulnerable` всегда исключает собственный тег Dodge (`"defense:dodge_iframe"`) через `has_tag_from_other_owner` — если Dodge i-frames ещё не действовали в момент контакта, но включились к концу тика, удар честно проходит, а внешняя неуязвимость сохраняется.
 
-### 5.2. Опциональный `PFCombatCoordinator2D` (§§30–35)
+### 5.2. Опциональный `PFCombatCoordinator2D` и строгий компаратор (§§30–35, §3.6)
 - `PFCombatCoordinator2D` — **опциональный сценовый узел** (не глобальный singleton). При локальной работе `PFCombatComponent` (`PHYSICS_PROCESS` или `MANUAL`) использует те же 4 фазы (`begin_combat_tick -> advance_attacks_and_collect_candidates -> resolve_pending_requests -> finalize_combat_tick`).
-- При подключении акторов (`register_combat_component`) и снарядов (`register_projectile`) координатор гарантирует **независимость исхода от порядка узлов в Scene Tree** за счёт единой детерминированной сортировки всех операций тика:
-  1. `estimated_contact_time` (ASC)
+- При подключении акторов (`register_combat_component`) и снарядов (`register_projectile`) координатор гарантирует **независимость исхода от порядка узлов в Scene Tree** за счёт строгого транзитивного компаратора операций:
+  1. `world_contact_quantized_key` (ASC — целый квантованный ключ `world_contact_time`, без нетранзитивного epsilon!)
   2. `attack_priority` (DESC)
   3. `hitbox_priority` (DESC)
   4. `hurtbox_priority` (DESC)
@@ -299,7 +308,7 @@ var trace_text: String = hero.combat_component.frame_inspector.format_tick_trace
 ## 9. Команды воспроизводимой верификации (CLI)
 
 ```bash
-# 1. Combat QA Suite (C01–C27: v5.1 Core + v5.1.1 Hardening, Local & Coordinated Scalability, 10k Stress)
+# 1. Combat QA Suite (C01–C32: v5.1 Core + v5.1.1 Hardening + §3.1–3.7 World Time, Piecewise, Rotating Bounds, Dodge, Real Hybrid Animation)
 Godot --resolution 1280x720 --path . res://game/scenes/combat_quality_lab.tscn -- --qa --quit-when-done
 
 # 2. Gameplay GAS QA Suite (G01–G24)

@@ -31,9 +31,18 @@ var _components: Array[PFCombatComponent] = []
 var _projectiles: Array[PFProjectile2D] = []
 var _unowned_hurtbox_snapshots: Dictionary = {} # hb_iid -> PFHurtboxSnapshot
 var _coordinator_tick: int = 0
+var _world_time: float = 0.0
 var _last_tick_cpu_usec: int = 0
 var _last_resolved_results: Array[PFHitResult] = []
 var _last_operation_log: Array[Dictionary] = []
+
+
+func get_world_time() -> float:
+	return _world_time
+
+
+func get_coordinator_tick() -> int:
+	return _coordinator_tick
 
 
 func _ready() -> void:
@@ -118,6 +127,8 @@ func step_coordinated_tick(raw_dt: float) -> Array[PFHitResult]:
 
 	_prune_invalid()
 	_coordinator_tick += 1
+	var world_tick_start: float = _world_time
+	_world_time += raw_dt
 
 	# Сортируем акторов строго по стабильному ключу (независимо от порядка узлов в Scene Tree! §34)
 	var sorted_comps: Array[PFCombatComponent] = _get_sorted_components()
@@ -136,10 +147,10 @@ func step_coordinated_tick(raw_dt: float) -> Array[PFHitResult]:
 		for es in extra_snaps:
 			all_snapshots.append(es)
 
-	# ФАЗА 2: Начало тика всех акторов (время, defense window history, реакции, движение, комбо, ввод)
+	# ФАЗА 2: Начало тика всех акторов в ЕДИНОМ мировом домене времени (§3.1)
 	for cc in sorted_comps:
 		if is_instance_valid(cc):
-			cc.begin_combat_tick(raw_dt, true)
+			cc.begin_combat_tick(raw_dt, true, world_tick_start, _coordinator_tick)
 
 	# ФАЗА 3: Продвижение всех Attack Instances + Projectiles и сбор всех PFHitRequest
 	# Каждая операция: { "req": PFHitRequest, "kind": "melee"|"projectile", "projectile": PFProjectile2D|null, "owner_cc": PFCombatComponent|null }
@@ -149,23 +160,29 @@ func step_coordinated_tick(raw_dt: float) -> Array[PFHitResult]:
 			continue
 		var reqs: Array[PFHitRequest] = cc.advance_attacks_and_collect_candidates(all_snapshots)
 		for r in reqs:
+			r.compute_world_contact_quantized_key()
 			pending_ops.append({
 				"req": r,
 				"kind": "melee",
 				"projectile": null,
 				"owner_cc": cc,
+				"sort_time_key": r.world_contact_quantized_key,
 			})
 
-	# Снаряды участвуют в том же пофазном тике (§56)!
+	# Снаряды участвуют в том же пофазном тике и едином мировом домене времени (§3.1, §56)!
 	var sorted_projs: Array[PFProjectile2D] = _get_sorted_projectiles()
 	for proj in sorted_projs:
 		if not is_instance_valid(proj) or proj.is_despawned:
 			continue
-		var p_ops: Array[Dictionary] = proj.step_and_collect_requests(raw_dt, all_snapshots)
+		var p_ops: Array[Dictionary] = proj.step_and_collect_requests(raw_dt, all_snapshots, world_tick_start, _coordinator_tick)
 		for po in p_ops:
+			var pr: PFHitRequest = po.get("req", null) as PFHitRequest
+			if pr != null:
+				pr.compute_world_contact_quantized_key()
+				po["sort_time_key"] = pr.world_contact_quantized_key
 			pending_ops.append(po)
 
-	# ФАЗА 4: Единая детерминированная сортировка ВСЕХ боевых операций тика (§33)!
+	# ФАЗА 4: Единая детерминированная сортировка ВСЕХ боевых операций тика (строгое слабое упорядочение, §3.6)!
 	pending_ops.sort_custom(_compare_operations_deterministic)
 
 	# ФАЗА 5: Последовательное авторитетное разрешение (согласованность при смерти/парировании/отмене в середине тика! §32)
@@ -230,9 +247,11 @@ static func _compare_operations_deterministic(a: Dictionary, b: Dictionary) -> b
 	var rb: PFHitRequest = b["req"] as PFHitRequest
 	if ra == null or rb == null:
 		return ra != null
-	# 1. Фактическое оценочное время контакта (ранний удар побеждает поздний!)
-	if absf(ra.estimated_contact_time - rb.estimated_contact_time) > 0.00005:
-		return ra.estimated_contact_time < rb.estimated_contact_time
+	# 1. Предвычисленный квантованный ключ МИРОВОГО времени контакта (100% транзитивное строгое слабое упорядочение! §3.1, §3.6)
+	var ka: int = int(a.get("sort_time_key", ra.compute_world_contact_quantized_key()))
+	var kb: int = int(b.get("sort_time_key", rb.compute_world_contact_quantized_key()))
+	if ka != kb:
+		return ka < kb
 	# 2. Приоритет атаки (высший побеждает при одновременном контакте!)
 	if ra.attack_priority != rb.attack_priority:
 		return ra.attack_priority > rb.attack_priority

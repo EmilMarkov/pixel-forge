@@ -154,6 +154,11 @@ func run_all() -> void:
 	await _qa_c25_multi_hz_and_10k_stress()
 	await _qa_c26_coordinated_perf_and_studio_readiness()
 	await _qa_c27_full_e2e_v511_scenario()
+	await _qa_c28_world_vs_local_time_and_comparator()
+	await _qa_c29_piecewise_roundtrip_and_rotating_hurtbox()
+	await _qa_c30_geometry_accuracy_contract()
+	await _qa_c31_dodge_timing_vs_end_of_tick_tag()
+	await _qa_c32_real_hybrid_animation_event_integration()
 	if _sandbox != null and is_instance_valid(_sandbox):
 		_sandbox.free()
 		_sandbox = null
@@ -225,11 +230,14 @@ func _qa_c16_broad_phase_and_sampling() -> void:
 	var errs_ok: Dictionary = ok_plan["errors"] as Dictionary
 	var sampling_ok: bool = (
 		int(ok_plan["sample_count"]) == int(ok_plan["actual_intervals"]) + 1
-		and bool(ok_plan["guaranteed_coverage"])
+		and bool(ok_plan["sampling_error_within_tolerance"])
+		and (not bool(ok_plan["guaranteed_coverage"]))
+		and float(ok_plan["guaranteed_error_bound_px"]) >= 0.0
 		and String(ok_plan["accuracy"]) == "swept_adaptive"
 		and int(lim_plan["actual_intervals"]) == 4
 		and int(lim_plan["sample_count"]) == 5
 		and int(lim_plan["requested_intervals"]) > 4
+		and (not bool(lim_plan["sampling_error_within_tolerance"]))
 		and (not bool(lim_plan["guaranteed_coverage"]))
 		and String(lim_plan["accuracy"]) == "swept_budget_limited"
 		and is_equal_approx(float(lim_plan["effective_radius"]), 3.0) # БЕЗ скрытого раздувания радиуса!
@@ -239,6 +247,7 @@ func _qa_c16_broad_phase_and_sampling() -> void:
 		and errs_ok.has("target_motion_error_px")
 		and errs_ok.has("contact_position_error_px")
 		and String(nonlin_plan["accuracy"]) == "swept_nonlinear_approx"
+		and (not bool(nonlin_plan["sampling_error_within_tolerance"]))
 		and not bool(nonlin_plan["guaranteed_coverage"])
 	)
 
@@ -1498,5 +1507,407 @@ func _qa_c27_full_e2e_v511_scenario() -> void:
 			str(m_cmb.get_active_attacks().is_empty() and m_asc.has_tag("state.staggered")),
 			str(is_equal_approx(b_asc.get_attribute_value("health"), 100.0)),
 			int(cues_fired["n"]), m_cmb.frame_inspector.get_tick_event_log().size()
+		]
+	)
+
+
+# ============================================================================== C28: WORLD VS LOCAL TIME, PARTIAL HITSTOP & STRICT COMPARATOR (§3.1, §3.6)
+func _qa_c28_world_vs_local_time_and_comparator() -> void:
+	_reset_sandbox()
+	# 1. Двое бойцов с РАЗОШЕДШИМИСЯ локальными часами (A ранее пережил ACTOR_COMBAT_FREEZE 0.20с, B — нет).
+	#    В одном мировом тике B бьёт раньше (frac ~ 0.15), A бьёт позже (frac ~ 0.85, но с локальным временем меньше B!).
+	#    Координатор обязан отсортировать и разрешить B ПЕРВЫМ (по мировому времени, а не по отставшим часам A)!
+	var coord := PFCombatCoordinator2D.new()
+	coord.simulation_mode = PFCombatCoordinator2D.CoordinatorSimulationMode.MANUAL
+	_sandbox.add_child(coord)
+
+	var act_a := _make_actor("C28_A_Lagged", Vector2(0, 0), "team.player", 10.0, 20.0, 0.0, 0.0, 64)
+	var act_b := _make_actor("C28_B_Fast", Vector2(18, 0), "team.enemy", 10.0, 20.0, 0.0, 0.0, 128)
+	var cc_a: PFCombatComponent = act_a["combat"]
+	var cc_b: PFCombatComponent = act_b["combat"]
+	var asc_a: PFAbilitySystemComponent = act_a["asc"]
+	var asc_b: PFAbilitySystemComponent = act_b["asc"]
+	coord.register_combat_component(cc_a)
+	coord.register_combat_component(cc_b)
+	await _wait_physics(2)
+	coord.snapshot_initial_poses()
+
+	# Отстаём локальные часы A на 0.20с (ACTOR_COMBAT_FREEZE)
+	cc_a.combat_time.trigger_hitstop(0.20, int(PFCombatTime.FreezePolicy.ACTOR_COMBAT_FREEZE), 1.0, 99)
+	for _k in 10:
+		coord.step_coordinated_tick(0.02)
+	var clock_lag: float = cc_b.combat_time.get_gameplay_time() - cc_a.combat_time.get_gameplay_time()
+
+	# A имеет частичный Hit Stop на первую половину следующего тика (0.01с из 0.02с), так что его удар срабатывает во 2-й половине тика!
+	cc_a.combat_time.trigger_hitstop(0.01, int(PFCombatTime.FreezePolicy.ACTOR_COMBAT_FREEZE), 1.0, 100)
+
+	var atk_a := PFAttackDefinition.new()
+	atk_a.attack_id = "c28_late_a"
+	atk_a.startup_duration = 0.002
+	atk_a.active_duration = 0.008
+	atk_a.recovery_duration = 0.02
+	atk_a.priority = 10
+	atk_a.damage_profile = PFDamageProfile.make("c28_da", 50.0, "damage.physical", 0.0, 0.0, 0.0)
+	atk_a.damage_profile.critical_policy = PFDamageProfile.CriticalPolicy.NEVER_CRIT
+	var hb_a := _make_circle_hb("hb_a", Vector2(18, 0), 12.0, "wa", 128)
+	atk_a.hitboxes = [hb_a]
+	atk_a.attack_windows = [PFAttackWindow.make("wa", PFAttackWindow.WindowType.HITBOX, 0.002, 0.010, PFAttackWindow.TimeSource.TIME_DRIVEN, PackedStringArray(["hb_a"]))]
+	cc_a.register_attack(atk_a)
+
+	var atk_b := PFAttackDefinition.new()
+	atk_b.attack_id = "c28_early_b"
+	atk_b.startup_duration = 0.0
+	atk_b.active_duration = 0.004
+	atk_b.recovery_duration = 0.02
+	atk_b.priority = 10
+	atk_b.damage_profile = PFDamageProfile.make("c28_db", 50.0, "damage.physical", 0.0, 0.0, 0.0)
+	atk_b.damage_profile.critical_policy = PFDamageProfile.CriticalPolicy.NEVER_CRIT
+	var hb_b := _make_circle_hb("hb_b", Vector2(-18, 0), 12.0, "wb", 64)
+	atk_b.hitboxes = [hb_b]
+	atk_b.attack_windows = [PFAttackWindow.make("wb", PFAttackWindow.WindowType.HITBOX, 0.0, 0.004, PFAttackWindow.TimeSource.TIME_DRIVEN, PackedStringArray(["hb_b"]))]
+	cc_b.register_attack(atk_b)
+
+	cc_a.try_start_attack("c28_late_a")
+	cc_b.try_start_attack("c28_early_b")
+	var res_duel: Array[PFHitResult] = coord.step_coordinated_tick(0.02)
+	var b_won_world_order: bool = asc_a.has_tag("state.dead") and not asc_b.has_tag("state.dead") and not res_duel.is_empty() and res_duel[0].source == act_b["root"]
+
+	# 2. Защитные окна цели оцениваются в ЛОКАЛЬНОМ времени цели даже при расхождении часов атакующего и защитника!
+	var def_act := _make_actor("C28_Def", Vector2(140, 0), "team.enemy", 100.0, 30.0, 0.0, 0.0, 256)
+	var atk2 := _make_actor("C28_Atk2", Vector2(122, 0), "team.player", 100.0, 30.0, 0.0, 0.0, 512)
+	var cc_d: PFCombatComponent = def_act["combat"]
+	var cc_k: PFCombatComponent = atk2["combat"]
+	var dp_def := PFDefenseProfile.new()
+	dp_def.parry_startup_sec = 0.002
+	dp_def.parry_active_window_sec = 0.012
+	dp_def.parry_recovery_sec = 0.02
+	dp_def.parry_direction_mode = PFDefenseProfile.BlockDirectionMode.OMNIDIRECTIONAL
+	cc_d.set_defense_profile(dp_def)
+	coord.register_combat_component(cc_d)
+	coord.register_combat_component(cc_k)
+	await _wait_physics(2)
+	coord.snapshot_initial_poses()
+
+	# Сдвигаем часы атакующего относительно защитника (time_scale = 0.5 на 4 тика)
+	cc_k.combat_time.time_scale = 0.5
+	for _j in 4:
+		coord.step_coordinated_tick(0.02)
+	cc_k.combat_time.time_scale = 1.0
+
+	var atk_k := PFAttackDefinition.new()
+	atk_k.attack_id = "c28_k_hit"
+	atk_k.startup_duration = 0.004
+	atk_k.active_duration = 0.006
+	atk_k.recovery_duration = 0.02
+	atk_k.damage_profile = PFDamageProfile.make("c28_dk", 20.0, "damage.physical", 0.0, 0.0, 0.0)
+	atk_k.damage_profile.critical_policy = PFDamageProfile.CriticalPolicy.NEVER_CRIT
+	atk_k.hitboxes = [_make_circle_hb("hb_k", Vector2(18, 0), 12.0, "wk", 256)]
+	atk_k.attack_windows = [PFAttackWindow.make("wk", PFAttackWindow.WindowType.HITBOX, 0.004, 0.010, PFAttackWindow.TimeSource.TIME_DRIVEN, PackedStringArray(["hb_k"]))]
+	cc_k.register_attack(atk_k)
+
+	cc_d.defense_controller.start_parry(Vector2.LEFT)
+	cc_k.try_start_attack("c28_k_hit")
+	var res_parry: Array[PFHitResult] = coord.step_coordinated_tick(0.02)
+	var diverged_parry_ok: bool = false
+	for r in res_parry:
+		if r.target == def_act["root"] and r.parried and absf(r.source_local_gameplay_time - r.target_local_gameplay_time) > 0.03:
+			diverged_parry_ok = true
+
+	# 3. Снаряд не использует собственный elapsed_time как world_contact_time (§3.1)
+	var proj := PFProjectile2D.new()
+	proj.projectile_id = "c28_bolt"
+	proj.speed_px = 400.0
+	proj.radius_px = 6.0
+	proj.target_collision_mask = 256
+	proj.environment_collision_mask = 0
+	_sandbox.add_child(proj)
+	var pdp := PFDamageProfile.make("c28_proj", 12.0, "damage.arcane", 0.0, 0.0, 0.0)
+	pdp.critical_policy = PFDamageProfile.CriticalPolicy.NEVER_CRIT
+	proj.launch(atk2["root"], atk2["asc"], cc_k, Vector2(126, 0), Vector2.RIGHT, pdp, 1, 1)
+	coord.register_projectile(proj)
+	var res_proj: Array[PFHitResult] = coord.step_coordinated_tick(0.02)
+	var proj_world_ok: bool = false
+	for rp in res_proj:
+		if rp.hitbox_id == "c28_bolt" and rp.world_contact_time >= coord.get_world_time() - 0.021 and rp.world_contact_time <= coord.get_world_time() + 0.001 and rp.world_contact_time > 0.25:
+			proj_world_ok = true
+
+	# 4. Строгая транзитивность компаратора на тройке с близкими временами (§3.6: 0.00000, 0.00004, 0.00008!)
+	var r1 := PFHitRequest.new(); r1.world_contact_time = 1.00000; r1.has_world_contact_time = true; r1.source_stable_id = "z"; r1.compute_world_contact_quantized_key()
+	var r2 := PFHitRequest.new(); r2.world_contact_time = 1.00004; r2.has_world_contact_time = true; r2.source_stable_id = "m"; r2.compute_world_contact_quantized_key()
+	var r3 := PFHitRequest.new(); r3.world_contact_time = 1.00008; r3.has_world_contact_time = true; r3.source_stable_id = "a"; r3.compute_world_contact_quantized_key()
+	var op1 := {"req": r1, "sort_time_key": r1.world_contact_quantized_key}
+	var op2 := {"req": r2, "sort_time_key": r2.world_contact_quantized_key}
+	var op3 := {"req": r3, "sort_time_key": r3.world_contact_quantized_key}
+	var cmp12: bool = PFCombatCoordinator2D._compare_operations_deterministic(op1, op2)
+	var cmp23: bool = PFCombatCoordinator2D._compare_operations_deterministic(op2, op3)
+	var cmp13: bool = PFCombatCoordinator2D._compare_operations_deterministic(op1, op3)
+	var cmp21: bool = PFCombatCoordinator2D._compare_operations_deterministic(op2, op1)
+	var strict_weak_ok: bool = cmp12 and cmp23 and cmp13 and (not cmp21)
+
+	_check(
+		clock_lag > 0.15 and b_won_world_order and diverged_parry_ok and proj_world_ok and strict_weak_ok,
+		"C28 (§3.1/§3.6 World vs Local Time & Strict Comparator): lag=%.2fs world_order=%s diverged_parry=%s proj_world=%s strict_cmp=%s" % [
+			clock_lag, str(b_won_world_order), str(diverged_parry_ok), str(proj_world_ok), str(strict_weak_ok)
+		]
+	)
+
+
+# ============================================================================== C29: PIECEWISE 0->90->0 ROUND-TRIP & ROTATING HURTBOX BOUNDS (§3.2, §3.3)
+func _qa_c29_piecewise_roundtrip_and_rotating_hurtbox() -> void:
+	_reset_sandbox()
+	# 1. Траектория 0° -> 90° -> 0° (начало == концу!), цель на 90° (0, 40) ОБЯЗАНА быть поражена (§3.2)!
+	var atk := _make_actor("C29_Atk", Vector2(0, 0), "team.player", 100.0, 30.0, 0.0, 0.0, 128)
+	var apex := _make_actor("C29_Apex90", Vector2(0, 40), "team.enemy", 100.0, 30.0, 0.0, 0.0, 64, "circle", Vector2(6.0, 6.0))
+	await _wait_physics(2)
+	var space: PhysicsDirectSpaceState2D = host.get_world_2d().direct_space_state
+	var hb := PFHitboxDefinition.make_swept_weapon("c29_rt", "item_root", "item_tip", 4.0, "w")
+	hb.collision_mask = 64
+	hb.max_sweep_substeps = 24
+	hb.max_geometric_error_px = 1.0
+	var rt_poses: Array[Dictionary] = [
+		{"t": 0.0, "start": Vector2(0, 0), "end": Vector2(40, 0)},  # 0°
+		{"t": 0.5, "start": Vector2(0, 0), "end": Vector2(0, 40)},  # 90° (здесь цель!)
+		{"t": 1.0, "start": Vector2(0, 0), "end": Vector2(40, 0)},  # возврат в 0° (старт == конец!)
+	]
+	var rt_sw: Dictionary = PFSweptHitbox2D.execute_segment_sweep(
+		space, hb,
+		Vector2(0, 0), Vector2(40, 0), Vector2(0, 0), Vector2(40, 0),
+		0.0, 1.0, atk["root"], atk["asc"], "w", "logical", false, -1.0, "", "", -999999, -1.0,
+		false, false, [], rt_poses
+	)
+	var rt_tr: Dictionary = rt_sw["trace"] as Dictionary
+	var rt_cands: Array = rt_sw["candidates"] as Array
+	var roundtrip_ok: bool = (
+		int(rt_tr["actual_intervals"]) >= 2
+		and int(rt_tr["sample_count"]) >= 3
+		and rt_cands.size() == 1
+		and (rt_cands[0] as PFHitCandidate).target_entity == apex["root"]
+	)
+
+	# 2. Вращающийся длинный Rectangle Hurtbox 0° -> 180° (prev_bounds == curr_bounds горизонтально, но на 90° выметает +-30px по Y! §3.3)
+	var rot_actor := _make_actor("C29_RotBar", Vector2(100, 0), "team.enemy", 100.0, 30.0, 0.0, 0.0, 256, "rect", Vector2(60.0, 6.0))
+	var rot_hb: PFHurtbox2D = rot_actor["hurtbox"]
+	var snap := PFHurtboxSnapshot.new()
+	(rot_actor["root"] as Node2D).rotation = 0.0
+	snap.capture_from_hurtbox(rot_hb, 1, true, "init")
+	(rot_actor["root"] as Node2D).rotation = PI * 0.98 # почти 180° (увеличенный угол, prev_bounds и curr_bounds плоские по Y!)
+	snap.capture_from_hurtbox(rot_hb, 2, false, "")
+	var sw_bounds: Rect2 = snap.get_swept_bounds()
+	# На 90° вершина прямоугольника достигает y = +-30px -> консервативный swept_bounds обязан содержать (100, 28) и (100, -28)!
+	var rot_bounds_ok: bool = sw_bounds.has_point(Vector2(100, 28)) and sw_bounds.has_point(Vector2(100, -28))
+
+	_check(
+		roundtrip_ok and rot_bounds_ok,
+		"C29 (§3.2/§3.3 Piecewise 0->90->0 & Rotating Hurtbox Bounds): rt_samples=%d rt_hit=%d rot_bounds_h=%.1f" % [
+			int(rt_tr["sample_count"]), rt_cands.size(), sw_bounds.size.y
+		]
+	)
+
+
+# ============================================================================== C30: HONEST GEOMETRY ACCURACY CONTRACT (§3.4)
+func _qa_c30_geometry_accuracy_contract() -> void:
+	_reset_sandbox()
+	var static_p: Dictionary = PFSweptHitbox2D.compute_adaptive_sweep_plan(
+		Vector2(0, 0), Vector2(30, 0), Vector2(0, 0), Vector2(30, 0), 4.0, 1.0, 16, 200.0
+	)
+	var swept_p: Dictionary = PFSweptHitbox2D.compute_adaptive_sweep_plan(
+		Vector2(0, 0), Vector2(30, -20), Vector2(0, 0), Vector2(30, 20), 4.0, 1.0, 32, 200.0
+	)
+	var budget_p: Dictionary = PFSweptHitbox2D.compute_adaptive_sweep_plan(
+		Vector2(0, 0), Vector2(40, 0), Vector2(0, 0), Vector2(-40, 0), 3.0, 0.5, 3, 200.0
+	)
+	var ok: bool = (
+		# Статика 0 движения: exact_discrete -> guaranteed_coverage == true, error == 0
+		String(static_p["accuracy"]) == "exact_discrete"
+		and bool(static_p["sampling_error_within_tolerance"])
+		and bool(static_p["guaranteed_coverage"])
+		and is_equal_approx(float(static_p["guaranteed_error_bound_px"]), 0.0)
+		# Адаптивный многосэмпловый sweep: в допуске, но НЕ выдаётся за гарантированный аналитический CCD!
+		and String(swept_p["accuracy"]) == "swept_adaptive"
+		and bool(swept_p["sampling_error_within_tolerance"])
+		and (not bool(swept_p["guaranteed_coverage"]))
+		and float(swept_p["guaranteed_error_bound_px"]) >= 0.0
+		and float(swept_p["estimated_error_px"]) >= 0.0
+		# Превышение бюджета: ни tolerance, ни guaranteed_coverage, ни guaranteed_error_bound!
+		and String(budget_p["accuracy"]) == "swept_budget_limited"
+		and (not bool(budget_p["sampling_error_within_tolerance"]))
+		and (not bool(budget_p["guaranteed_coverage"]))
+		and float(budget_p["guaranteed_error_bound_px"]) < 0.0
+	)
+	_check(
+		ok,
+		"C30 (§3.4 Honest Geometry Accuracy Split): static_ccd=%s swept_tol=%s swept_ccd=%s budget_tol=%s" % [
+			str(static_p["guaranteed_coverage"]), str(swept_p["sampling_error_within_tolerance"]),
+			str(swept_p["guaranteed_coverage"]), str(budget_p["sampling_error_within_tolerance"])
+		]
+	)
+
+
+# ============================================================================== C31: DODGE TIMING VS END-OF-TICK state.invulnerable (§3.5)
+func _qa_c31_dodge_timing_vs_end_of_tick_tag() -> void:
+	_reset_sandbox()
+	var atk := _make_actor("C31_Atk", Vector2(0, 0), "team.player", 100.0, 30.0, 0.0, 0.0, 128)
+	var def := _make_actor("C31_Def", Vector2(20, 0), "team.enemy", 100.0, 30.0, 0.0, 0.0, 64)
+	var cc_d: PFCombatComponent = def["combat"]
+	var asc_d: PFAbilitySystemComponent = def["asc"]
+	var dprof := PFDefenseProfile.new()
+	dprof.dodge_startup_sec = 0.020
+	dprof.dodge_iframe_duration_sec = 0.050
+	dprof.dodge_recovery_sec = 0.020
+	cc_d.set_defense_profile(dprof)
+
+	# Запускаем Dodge и делаем один длинный тик dt=0.030:
+	# К концу тика (t=0.030) Dodge УЖЕ вошёл в IFRAMES и навесил тег state.invulnerable (owner=defense:dodge_iframe),
+	# но в момент контакта t=0.005 (до startup 0.020) i-frames ещё НЕ действовали!
+	cc_d.defense_controller.start_dodge(Vector2.RIGHT)
+	cc_d.defense_controller.step(0.030, 0.0)
+	var has_dodge_tag_at_end: bool = asc_d.has_tag("state.invulnerable")
+
+	var req := PFHitRequest.new()
+	req.source_entity = atk["root"]; req.source_asc = atk["asc"]; req.source_combat = atk["combat"]
+	req.target_entity = def["root"]; req.target_entity_id = (def["root"] as Node).get_instance_id()
+	req.target_asc = asc_d; req.target_combat = cc_d; req.hurtbox = def["hurtbox"]
+	req.damage_profile = PFDamageProfile.make("c31_d", 20.0, "damage.physical", 0.0, 0.0, 0.0)
+	req.damage_profile.critical_policy = PFDamageProfile.CriticalPolicy.NEVER_CRIT
+	req.damage_profile.can_be_dodged = true
+	req.tick_start_time = 0.0
+	req.tick_duration = 0.030
+	req.estimated_contact_time = 0.005
+	req.target_local_gameplay_time = 0.005
+	req.has_target_local_gameplay_time = true
+	req.event_time = 0.005
+
+	var plan_early: Dictionary = cc_d.defense_controller.evaluate_defense_plan(req, Vector2.LEFT)
+	var early_hits_honestly: bool = int(plan_early["outcome"]) == PFHitResult.HitOutcome.HIT
+
+	# Теперь проверяем t=0.025 (внутри [0.020, 0.030)) -> обязан быть DODGED!
+	req.estimated_contact_time = 0.025
+	req.target_local_gameplay_time = 0.025
+	var plan_in_iframes: Dictionary = cc_d.defense_controller.evaluate_defense_plan(req, Vector2.LEFT)
+	var in_iframe_dodged: bool = int(plan_in_iframes["outcome"]) == PFHitResult.HitOutcome.DODGED
+
+	# И наконец, при добавлении ВНЕШНЕГО источника state.invulnerable даже в t=0.005 -> IMMUNE!
+	var ext_h: int = asc_d.tags.add_tag_owned("state.invulnerable", "buff:divine_shield", "effect", "ext:shield")
+	req.estimated_contact_time = 0.005
+	req.target_local_gameplay_time = 0.005
+	var plan_ext: Dictionary = cc_d.defense_controller.evaluate_defense_plan(req, Vector2.LEFT)
+	var ext_immune_ok: bool = int(plan_ext["outcome"]) == PFHitResult.HitOutcome.IMMUNE
+	asc_d.tags.remove_tag_handle(ext_h)
+
+	_check(
+		has_dodge_tag_at_end and early_hits_honestly and in_iframe_dodged and ext_immune_ok,
+		"C31 (§3.5 Dodge Timing vs End-of-Tick Tag): end_tag=%s early_hit=%s iframe_dodge=%s ext_immune=%s" % [
+			str(has_dodge_tag_at_end), str(early_hits_honestly), str(in_iframe_dodged), str(ext_immune_ok)
+		]
+	)
+
+
+# ============================================================================== C32: REAL PFAnimationController2D HYBRID INTEGRATION (§3.7)
+func _qa_c32_real_hybrid_animation_event_integration() -> void:
+	_reset_sandbox()
+	# Создаём НАСТОЯЩИЙ PFAnimationController2D + PFPixelSkeleton2D + PFLayeredAnimator2D (не ручные вызовы _on_animation_event!)
+	var actor_d := _make_actor("C32_HybridHero", Vector2(0, 0), "team.player", 100.0, 30.0, 0.0, 0.0, 128)
+	var root_n: Node2D = actor_d["root"]
+	var cc: PFCombatComponent = actor_d["combat"]
+
+	var sk := PFPixelSkeleton2D.new()
+	sk.name = "Skel"
+	sk.profile = PFRigProfile.new()
+	root_n.add_child(sk)
+
+	var lanim := PFLayeredAnimator2D.new()
+	lanim.name = "LayeredAnim"
+	root_n.add_child(lanim)
+
+	var ctrl := PFAnimationController2D.new()
+	ctrl.name = "AnimCtrl"
+	ctrl.skeleton_path = NodePath("../Skel")
+	ctrl.animator_path = NodePath("../LayeredAnim")
+	ctrl.display_mode = PFAnimationController2D.DisplayMode.PROCEDURAL
+	root_n.add_child(ctrl)
+
+	# Строим реальный PFPixelPoseClip с двумя парами событий OPEN -> CLOSE внутри ОДНОГО шага анимации (dur=0.20s, step=0.18s)!
+	var clip := PFPixelPoseClip.new()
+	clip.clip_name = "c32_double_flash"
+	clip.duration = 0.20
+	clip.loop = false
+	var p0 := PFPixelPose.new(); p0.arm_near = Vector2(-55.0, 10.0)
+	var p1 := PFPixelPose.new(); p1.arm_near = Vector2(45.0, 15.0)
+	var p2 := PFPixelPose.new(); p2.arm_near = Vector2(-20.0, 20.0)
+	clip.keyframes = [
+		{"time": 0.0, "pose": p0, "ease": "linear"},
+		{"time": 0.5, "pose": p1, "ease": "linear"},
+		{"time": 1.0, "pose": p2, "ease": "linear"},
+	]
+	clip.events = [
+		{"time": 0.15, "name": "hb_open", "category": "gameplay", "socket": "item_tip"},
+		{"time": 0.35, "name": "hb_close", "category": "gameplay", "socket": "item_tip"},
+		{"time": 0.60, "name": "hb_open", "category": "gameplay", "socket": "item_tip"},
+		{"time": 0.80, "name": "hb_close", "category": "gameplay", "socket": "item_tip"},
+	]
+	lanim.register_pose_clip(clip)
+	lanim.add_pose_layer("base", 0, PFPixelPose.MASK_ALL, false)
+	lanim.add_pose_layer("upper", 10, PFPixelPose.MASK_ALL, false)
+	ctrl.rebind_components(lanim, sk, null)
+	ctrl.step_pipeline(0.016)
+
+	# Привязываем реальный контроллер к PFCombatComponent!
+	cc.bind_animation_controller(ctrl)
+
+	var atk := PFAttackDefinition.new()
+	atk.attack_id = "c32_real_anim_atk"
+	atk.animation_clip = "c32_double_flash"
+	atk.animation_layer = "upper"
+	atk.startup_duration = 0.0
+	atk.active_duration = 0.20
+	atk.recovery_duration = 0.05
+	atk.end_on_animation_complete = false
+	atk.damage_profile = PFDamageProfile.make("c32_dmg", 15.0, "damage.physical", 0.0, 0.0, 0.0)
+	atk.damage_profile.critical_policy = PFDamageProfile.CriticalPolicy.NEVER_CRIT
+	var sw_hb := PFHitboxDefinition.make_swept_weapon("c32_blade", "item_root", "item_tip", 6.0, "w_anim")
+	sw_hb.collision_mask = 64
+	atk.hitboxes = [sw_hb]
+	var w_ev := PFAttackWindow.make("w_anim", PFAttackWindow.WindowType.HITBOX, 0.0, 0.20, PFAttackWindow.TimeSource.ANIMATION_EVENT_DRIVEN, PackedStringArray(["c32_blade"]))
+	w_ev.open_event_name = "hb_open"
+	w_ev.close_event_name = "hb_close"
+	atk.attack_windows = [w_ev]
+	cc.register_attack(atk)
+
+	# Запускаем атаку (она сама запускает реальный клип в PFAnimationController2D и получает реальный playback_instance_id!)
+	var ar: PFActivationResult = cc.try_start_attack("c32_real_anim_atk")
+	var inst: PFAttackInstance = cc.get_primary_active_attack()
+	var real_pid: int = inst.animation_playback_instance_id if inst != null else 0
+
+	# Продвигаем РЕАЛЬНЫЙ PFAnimationController2D одним шагом 0.18с -> он сам сгенерирует 4 события (2 пары OPEN/CLOSE)!
+	ctrl.step_pipeline(0.18)
+
+	var trans: Array[Dictionary] = inst.window_transitions if inst != null else []
+	var open_occs: Array[int] = []
+	var all_event_sampled: bool = trans.size() == 4
+	for tr in trans:
+		if String(tr.get("transition_type", "")) == "OPEN":
+			open_occs.append(int(tr.get("window_occurrence_id", 0)))
+		var gsrc: String = String(tr.get("event_geometry_source", ""))
+		if not (gsrc == "event_time_sampled" or gsrc == "event_time_interpolated") or not bool(tr.get("event_geometry_validity", false)):
+			all_event_sampled = false
+
+	# Реконструкция интервалов должна выдать 2 РАЗДЕЛЬНЫХ интервала с разными occurrence_id и реальными intermediate_poses!
+	var ivs: Array[Dictionary] = cc._reconstruct_event_window_intervals(inst, w_ev, 0.18) if inst != null else []
+	var two_intervals_ok: bool = (
+		ivs.size() == 2
+		and int(ivs[0]["occurrence_id"]) != int(ivs[1]["occurrence_id"])
+		and float(ivs[0]["t1"]) < float(ivs[1]["t0"])
+		and (ivs[0]["intermediate_poses"] as Array).size() >= 2
+		and (ivs[1]["intermediate_poses"] as Array).size() >= 2
+	)
+
+	# Проверяем честный fallback: событие БЕЗ исторического клипа обязано маркироваться "final_pose_fallback", valid=false (§3.7)!
+	var fb_info: Dictionary = cc._build_event_geometry_info(inst, {"clip": ""}, 0.05)
+	var honest_fallback_ok: bool = String(fb_info.get("source", "")) == "final_pose_fallback" and not bool(fb_info.get("valid", true))
+
+	_check(
+		ar.success and real_pid > 0 and open_occs.size() == 2 and open_occs[0] != open_occs[1] and all_event_sampled and two_intervals_ok and honest_fallback_ok,
+		"C32 (§3.7 Real Hybrid Animation Integration): pid=%d trans=%d ivs=%d sampled=%s fallback_honest=%s" % [
+			real_pid, trans.size(), ivs.size(), str(all_event_sampled), str(honest_fallback_ok)
 		]
 	)

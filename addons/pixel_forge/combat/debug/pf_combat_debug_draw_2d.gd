@@ -161,12 +161,13 @@ func _draw_from_snapshot(snap: Dictionary) -> void:
 
 
 func _draw_trace(tr: Dictionary, alpha: float, show_badge: bool = false) -> void:
-	var guar: bool = bool(tr.get("guaranteed_coverage", true))
+	var guar: bool = bool(tr.get("guaranteed_coverage", false))
+	var within_tol: bool = bool(tr.get("sampling_error_within_tolerance", guar))
 	var acc_name: String = String(tr.get("accuracy", ""))
 	var is_budget_lim: bool = acc_name == "swept_budget_limited"
-	var is_unverified: bool = not guar
+	var is_unverified: bool = not within_tol and not guar
 
-	# 1. Conservative Broad Phase AABB (голубой = гарантированное покрытие, янтарный = frame-bridged/discrete, розовый = budget_limited!)
+	# 1. Conservative Broad Phase AABB (голубой = точность в допуске / exact, янтарный = frame-bridged/discrete, розовый = budget_limited!)
 	if draw_broad_phase and tr.has("broad_aabb"):
 		var ba: Rect2 = tr["broad_aabb"] as Rect2
 		var lba := Rect2(to_local(ba.position), ba.size)
@@ -175,7 +176,7 @@ func _draw_trace(tr: Dictionary, alpha: float, show_badge: bool = false) -> void
 		)
 		draw_rect(lba, bp_col, false, 1.0)
 		if show_badge and draw_accuracy_badges and ThemeDB.fallback_font != null:
-			var tag_s: String = "LIMIT" if is_budget_lim else ("OK" if guar else ("BRIDGE" if acc_name.find("bridged") >= 0 else "DISC"))
+			var tag_s: String = "LIMIT" if is_budget_lim else ("EXACT" if guar else ("TOL" if within_tol else ("BRIDGE" if acc_name.find("bridged") >= 0 else "DISC")))
 			var badge: String = "N=%d/%d err=%.1fpx [%s]" % [
 				int(tr.get("actual_intervals", 0)),
 				int(tr.get("requested_intervals", 0)),
@@ -203,10 +204,10 @@ func _draw_trace(tr: Dictionary, alpha: float, show_badge: bool = false) -> void
 	var r: float = float(tr.get("radius", 6.0))
 
 	if draw_swept_geometry:
-		# Рисуем закрашенный полигон только если площадь невырождена (избегаем triangulation error на стационарных/круглых хитбоксах)
+		# Рисуем закрашенный полигон только если он невырожден и не самопересекается
 		var poly := PackedVector2Array([pa, pb, cb, ca])
 		var area2: float = absf((pb - pa).cross(cb - pa)) + absf((cb - pa).cross(ca - pa))
-		if area2 > 1.0 and pa.distance_to(pb) > 0.5 and pa.distance_to(ca) > 0.5:
+		if area2 > 1.0 and pa.distance_to(pb) > 0.5 and pa.distance_to(ca) > 0.5 and Geometry2D.triangulate_polygon(poly).size() >= 3:
 			draw_colored_polygon(poly, Color(1.0, 0.45, 0.25, 0.16 * alpha))
 		for s in (tr.get("samples", []) as Array):
 			var sd: Dictionary = s as Dictionary

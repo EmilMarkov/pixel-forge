@@ -140,6 +140,11 @@ static func resolve_hit(req: PFHitRequest) -> PFHitResult:
 	res.detection_time = req.detection_time if req.detection_time > 0.0 else req.event_time
 	res.estimated_contact_time = req.estimated_contact_time if req.tick_duration > 0.0 else req.event_time
 	res.resolution_time = req.resolution_time if req.resolution_time > 0.0 else req.event_time
+	res.world_simulation_tick = req.world_simulation_tick
+	res.world_contact_fraction = req.world_contact_fraction
+	res.world_contact_time = req.world_contact_time if req.has_world_contact_time else res.estimated_contact_time
+	res.source_local_gameplay_time = req.source_local_gameplay_time if req.has_world_contact_time else res.estimated_contact_time
+	res.target_local_gameplay_time = req.target_local_gameplay_time if req.has_target_local_gameplay_time else res.estimated_contact_time
 	res.contact_time_accuracy = req.contact_time_accuracy
 	res.event_time = res.estimated_contact_time
 
@@ -155,6 +160,8 @@ static func resolve_hit(req: PFHitRequest) -> PFHitResult:
 		res.geometry_accuracy = cand.geometry_accuracy
 		res.sweep_sample_count = cand.sweep_sample_count
 		res.estimated_geom_error_px = cand.estimated_geom_error_px
+		res.guaranteed_error_bound_px = cand.guaranteed_error_bound_px
+		res.sampling_error_within_tolerance = cand.sampling_error_within_tolerance
 		res.guaranteed_coverage = cand.guaranteed_coverage
 		res.geometry_errors = cand.geometry_errors.duplicate(true)
 		if res.window_occurrence_id <= 0:

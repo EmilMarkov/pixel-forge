@@ -185,7 +185,45 @@ func supports_analytic_relative_motion() -> bool:
 func get_swept_bounds() -> Rect2:
 	if discontinuity or not has_previous:
 		return curr_bounds
-	return prev_bounds.merge(curr_bounds)
+	var merged: Rect2 = prev_bounds.merge(curr_bounds)
+	var rot0: float = prev_transform.get_rotation()
+	var d_rot: float = absf(angle_difference(rot0, curr_transform.get_rotation()))
+	if d_rot <= 0.001 or shape_kind == ShapeKind.CIRCLE:
+		return merged
+	# Консервативная оценка вращающегося Hurtbox (§3.3): радиус описанной окружности формы вокруг
+	# отрезка перемещения центра prev_origin -> curr_origin гарантированно покрывает любую промежуточную дугу (включая 0° -> 180°)!
+	var max_r_world: float = _compute_max_local_radius_world()
+	if max_r_world > 0.001:
+		var p0: Vector2 = prev_transform.origin
+		var p1: Vector2 = curr_transform.origin
+		var min_x: float = minf(p0.x, p1.x) - max_r_world
+		var min_y: float = minf(p0.y, p1.y) - max_r_world
+		var max_x: float = maxf(p0.x, p1.x) + max_r_world
+		var max_y: float = maxf(p0.y, p1.y) + max_r_world
+		var rot_rect := Rect2(Vector2(min_x, min_y), Vector2(maxf(1.0, max_x - min_x), maxf(1.0, max_y - min_y)))
+		merged = merged.merge(rot_rect)
+	return merged
+
+
+func _compute_max_local_radius_world() -> float:
+	var max_sx: float = maxf(absf(prev_scale.x), absf(curr_scale.x))
+	var max_sy: float = maxf(absf(prev_scale.y), absf(curr_scale.y))
+	var max_sc: float = maxf(max_sx, max_sy)
+	match shape_kind:
+		ShapeKind.CIRCLE:
+			return circle_radius * max_sc
+		ShapeKind.CAPSULE:
+			return (capsule_half_seg + capsule_radius) * max_sc
+		ShapeKind.RECTANGLE:
+			return Vector2(rect_half_extents.x * max_sx, rect_half_extents.y * max_sy).length()
+		ShapeKind.SEGMENT:
+			var ra: float = Vector2(seg_a.x * max_sx, seg_a.y * max_sy).length()
+			var rb: float = Vector2(seg_b.x * max_sx, seg_b.y * max_sy).length()
+			return maxf(ra, rb)
+	# Неподдерживаемая форма: консервативная оценка по полудиагонали локального AABB
+	var diag0: float = prev_bounds.size.length() * 0.5
+	var diag1: float = curr_bounds.size.length() * 0.5
+	return maxf(diag0, diag1)
 
 
 func get_motion_displacement_px() -> float:

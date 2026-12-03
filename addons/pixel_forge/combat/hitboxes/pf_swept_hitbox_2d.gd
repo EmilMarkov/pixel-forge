@@ -187,6 +187,7 @@ static func compute_adaptive_sweep_plan(
 			"max_sample_spacing_px": weapon_linear_disp,
 			"estimated_error_px": 0.0,
 			"guaranteed_error_bound_px": -1.0,
+			"sampling_error_within_tolerance": false,
 			"guaranteed_coverage": false,
 			"is_swept_coverage": false,
 			"accuracy": "teleport_guard_current_only",
@@ -215,7 +216,7 @@ static func compute_adaptive_sweep_plan(
 	var d_theta: float = absf(v0.angle_to(v1)) if (len0 > 0.001 and len1 > 0.001) else 0.0
 	var arc_len: float = max_len * d_theta
 
-	# 2. Полностью статичная поза (нет движения ни оружия, ни цели) -> 1 точный дискретный сэмпл
+	# 2. Полностью статичная поза (нет движения ни оружия, ни цели) -> 1 точный дискретный сэмпл (0-ошибочная статика)
 	if combined_disp <= 0.001 and d_theta <= 0.001 and d_len <= 0.001:
 		return {
 			"requested_intervals": 0,
@@ -228,6 +229,7 @@ static func compute_adaptive_sweep_plan(
 			"max_sample_spacing_px": 0.0,
 			"estimated_error_px": 0.0,
 			"guaranteed_error_bound_px": 0.0,
+			"sampling_error_within_tolerance": true,
 			"guaranteed_coverage": true,
 			"is_swept_coverage": false,
 			"accuracy": "exact_discrete",
@@ -296,16 +298,21 @@ static func compute_adaptive_sweep_plan(
 	var contact_pos_err: float = max_spacing * 0.5
 	var est_err: float = maxf(sampling_err, traj_err)
 
-	# 5. Честный статус точности и гарантий покрытия (§5):
-	#    НИКОГДА не маскируем budget_limited увеличением радиуса и ложной меткой conservative!
+	# 5. Честный контракт точности (§3.4, §5):
+	#    Строго разделяем:
+	#    - `sampling_error_within_tolerance`: укладывается ли дискретная аппроксимация в err_tol (без превышения бюджета и нелинейной неоднозначности);
+	#    - `estimated_error_px`: расчётная погрешность;
+	#    - `guaranteed_error_bound_px`: доказанная верхняя граница ошибки дискретизации (или -1.0 при неоднозначности/лимите бюджета);
+	#    - `guaranteed_coverage`: false для дискретной многосэмпловой аппроксимации (НЕ называем её гарантированным аналитическим CCD!).
 	var accuracy_label: String = "swept_adaptive"
-	var guaranteed: bool = (not budget_limited) and (not nonlinear_ambiguous) and (sampling_err <= err_tol + 0.05) and (target_motion_err <= 0.001)
+	var within_tol: bool = (not budget_limited) and (not nonlinear_ambiguous) and (sampling_err <= err_tol + 0.05) and (target_motion_err <= 0.001)
 	if budget_limited:
 		accuracy_label = "swept_budget_limited"
-		guaranteed = false
+		within_tol = false
 	elif nonlinear_ambiguous:
 		accuracy_label = "swept_nonlinear_approx"
-		guaranteed = false
+		within_tol = false
+	var guaranteed_ccd: bool = false
 
 	return {
 		"requested_intervals": requested_intervals,
@@ -317,8 +324,9 @@ static func compute_adaptive_sweep_plan(
 		"effective_radius": r, # честный радиус без искусственного раздувания (§5)
 		"max_sample_spacing_px": max_spacing,
 		"estimated_error_px": est_err,
-		"guaranteed_error_bound_px": sampling_err if guaranteed else -1.0,
-		"guaranteed_coverage": guaranteed,
+		"guaranteed_error_bound_px": sampling_err if within_tol else -1.0,
+		"sampling_error_within_tolerance": within_tol,
+		"guaranteed_coverage": guaranteed_ccd,
 		"is_swept_coverage": true,
 		"accuracy": accuracy_label,
 		"teleport_guarded": false,
@@ -334,6 +342,178 @@ static func compute_adaptive_sweep_plan(
 			"shape_approximation_error_px": 0.0,
 			"target_motion_error_px": target_motion_err,
 			"contact_position_error_px": contact_pos_err,
+		},
+	}
+
+
+## Обрезает кусочную траекторию `poses` на подинтервал [sub_t0, sub_t1], сохраняя ВСЕ внутренние ключевые позы (§3.2).
+static func _clip_piecewise_poses(poses: Array[Dictionary], sub_t0: float, sub_t1: float) -> Array[Dictionary]:
+	if poses.is_empty():
+		return []
+	var lo: float = clampf(sub_t0, 0.0, 1.0)
+	var hi: float = clampf(sub_t1, lo, 1.0)
+	var out: Array[Dictionary] = []
+	var s_lo: Dictionary = sample_piecewise_poses(poses, lo)
+	out.append({"t": lo, "start": s_lo["start"], "end": s_lo["end"]})
+	for p in poses:
+		var pt: float = float(p.get("t", 0.0))
+		if pt > lo + 0.0001 and pt < hi - 0.0001:
+			out.append({"t": pt, "start": p["start"], "end": p["end"]})
+	if hi > lo + 0.00001:
+		var s_hi: Dictionary = sample_piecewise_poses(poses, hi)
+		out.append({"t": hi, "start": s_hi["start"], "end": s_hi["end"]})
+	return out
+
+
+## Планирует сэмплирование для кусочной траектории по КАЖДОМУ сегменту (poses[k] -> poses[k+1]),
+## корректно обрабатывая возвратные траектории вида 0° -> 90° -> 0°, где старт == финишу (§3.2)!
+static func compute_piecewise_sweep_plan(
+	clipped_poses: Array[Dictionary],
+	radius_px: float,
+	max_error_px: float,
+	max_substeps: int,
+	teleport_guard_px: float,
+	target_rel_speed_px: float = 0.0,
+	has_relative_target_motion: bool = false,
+	explicit_discontinuity: bool = false
+) -> Dictionary:
+	if clipped_poses.size() < 2:
+		var p0: Vector2 = clipped_poses[0]["start"] as Vector2 if not clipped_poses.is_empty() else Vector2.ZERO
+		var p1: Vector2 = clipped_poses[0]["end"] as Vector2 if not clipped_poses.is_empty() else Vector2.ZERO
+		var base_p: Dictionary = compute_adaptive_sweep_plan(
+			p0, p1, p0, p1, radius_px, max_error_px, max_substeps, teleport_guard_px,
+			target_rel_speed_px, has_relative_target_motion, explicit_discontinuity
+		)
+		base_p["sample_times"] = [float(clipped_poses[0].get("t", 1.0))] if not clipped_poses.is_empty() else [1.0]
+		return base_p
+
+	var budget_intervals: int = maxi(1, max_substeps)
+	var seg_plans: Array[Dictionary] = []
+	var total_req_intervals: int = 0
+	var total_lin: float = 0.0
+	var total_ang: float = 0.0
+	var total_arc: float = 0.0
+	var max_dlen: float = 0.0
+	var any_teleport: bool = explicit_discontinuity
+	var any_nonlinear: bool = false
+	var t_span_total: float = maxf(0.00001, float(clipped_poses[clipped_poses.size() - 1]["t"]) - float(clipped_poses[0]["t"]))
+
+	for k in range(clipped_poses.size() - 1):
+		var pa: Dictionary = clipped_poses[k]
+		var pb: Dictionary = clipped_poses[k + 1]
+		var seg_dt_frac: float = maxf(0.0, float(pb["t"]) - float(pa["t"])) / t_span_total
+		var sp: Dictionary = compute_adaptive_sweep_plan(
+			pa["start"] as Vector2, pa["end"] as Vector2,
+			pb["start"] as Vector2, pb["end"] as Vector2,
+			radius_px, max_error_px, maxi(1, max_substeps), teleport_guard_px,
+			target_rel_speed_px * seg_dt_frac, has_relative_target_motion, explicit_discontinuity
+		)
+		seg_plans.append(sp)
+		if bool(sp["teleport_guarded"]):
+			any_teleport = true
+		if String(sp["accuracy"]) == "swept_nonlinear_approx":
+			any_nonlinear = true
+		total_req_intervals += maxi(1, int(sp["requested_intervals"]))
+		total_lin += float(sp["linear_disp"])
+		total_ang += float(sp["angular_disp_rad"])
+		total_arc += float(sp["arc_length_px"])
+		max_dlen = maxf(max_dlen, float(sp["length_delta_px"]))
+
+	if any_teleport:
+		var last_p: Dictionary = clipped_poses[clipped_poses.size() - 1]
+		var tp: Dictionary = compute_adaptive_sweep_plan(
+			clipped_poses[0]["start"] as Vector2, clipped_poses[0]["end"] as Vector2,
+			last_p["start"] as Vector2, last_p["end"] as Vector2,
+			radius_px, max_error_px, max_substeps, teleport_guard_px,
+			target_rel_speed_px, has_relative_target_motion, true
+		)
+		tp["sample_times"] = [float(last_p["t"])]
+		return tp
+
+	# Распределяем бюджет по участкам, гарантируя, что КАЖДОЕ промежуточное ключевое положение включено в расписание (§3.2)!
+	var seg_count: int = seg_plans.size()
+	var budget_limited: bool = total_req_intervals > budget_intervals
+	var sample_times: Array[float] = [float(clipped_poses[0]["t"])]
+	var actual_intervals_sum: int = 0
+	var max_est_err: float = 0.0
+	var max_sampling_err: float = 0.0
+	var max_traj_err: float = 0.0
+	var max_tm_err: float = 0.0
+	var max_cp_err: float = 0.0
+	var max_spacing: float = 0.0
+	var all_within_tol: bool = not budget_limited and not any_nonlinear
+
+	var rem_budget: int = maxi(seg_count, budget_intervals)
+	for k in seg_count:
+		var sp: Dictionary = seg_plans[k]
+		var req_k: int = maxi(1, int(sp["requested_intervals"]))
+		var alloc_k: int = req_k
+		if budget_limited:
+			var left_segs: int = seg_count - k - 1
+			var prop: int = maxi(1, int(round(float(req_k) * float(budget_intervals) / float(maxi(1, total_req_intervals)))))
+			alloc_k = clampi(prop, 1, maxi(1, rem_budget - left_segs))
+		rem_budget = maxi(0, rem_budget - alloc_k)
+		actual_intervals_sum += alloc_k
+
+		var t_a: float = float(clipped_poses[k]["t"])
+		var t_b: float = float(clipped_poses[k + 1]["t"])
+		for s_i in range(1, alloc_k + 1):
+			sample_times.append(lerpf(t_a, t_b, float(s_i) / float(alloc_k)))
+
+		# Пересчитываем фактическую ошибку участка при alloc_k интервалах
+		var sp_actual: Dictionary = sp if alloc_k >= req_k else compute_adaptive_sweep_plan(
+			clipped_poses[k]["start"] as Vector2, clipped_poses[k]["end"] as Vector2,
+			clipped_poses[k + 1]["start"] as Vector2, clipped_poses[k + 1]["end"] as Vector2,
+			radius_px, max_error_px, alloc_k, teleport_guard_px,
+			target_rel_speed_px * (maxf(0.0, t_b - t_a) / t_span_total), has_relative_target_motion, false
+		)
+		var errs_k: Dictionary = sp_actual["errors"] as Dictionary
+		max_est_err = maxf(max_est_err, float(sp_actual["estimated_error_px"]))
+		max_sampling_err = maxf(max_sampling_err, float(errs_k.get("sampling_error_px", 0.0)))
+		max_traj_err = maxf(max_traj_err, float(errs_k.get("trajectory_reconstruction_error_px", 0.0)))
+		max_tm_err = maxf(max_tm_err, float(errs_k.get("target_motion_error_px", 0.0)))
+		max_cp_err = maxf(max_cp_err, float(errs_k.get("contact_position_error_px", 0.0)))
+		max_spacing = maxf(max_spacing, float(sp_actual["max_sample_spacing_px"]))
+		if not bool(sp_actual.get("sampling_error_within_tolerance", false)):
+			all_within_tol = false
+
+	var acc_label: String = "swept_adaptive"
+	if budget_limited:
+		acc_label = "swept_budget_limited"
+		all_within_tol = false
+	elif any_nonlinear:
+		acc_label = "swept_nonlinear_approx"
+		all_within_tol = false
+
+	return {
+		"requested_intervals": total_req_intervals,
+		"actual_intervals": actual_intervals_sum,
+		"sample_count": sample_times.size(),
+		"sampling_budget": budget_intervals,
+		"steps": sample_times.size(),
+		"desired_steps": total_req_intervals + 1,
+		"effective_radius": maxf(1.0, radius_px),
+		"max_sample_spacing_px": max_spacing,
+		"estimated_error_px": max_est_err,
+		"guaranteed_error_bound_px": max_sampling_err if all_within_tol else -1.0,
+		"sampling_error_within_tolerance": all_within_tol,
+		"guaranteed_coverage": false, # кусочная многосэмпловая аппроксимация НЕ является доказанным CCD (§3.4)
+		"is_swept_coverage": true,
+		"accuracy": acc_label,
+		"teleport_guarded": false,
+		"capped": budget_limited,
+		"linear_disp": total_lin,
+		"angular_disp_rad": total_ang,
+		"arc_length_px": total_arc,
+		"length_delta_px": max_dlen,
+		"target_rel_disp_px": maxf(0.0, target_rel_speed_px),
+		"sample_times": sample_times,
+		"errors": {
+			"trajectory_reconstruction_error_px": max_traj_err,
+			"sampling_error_px": max_sampling_err,
+			"shape_approximation_error_px": 0.0,
+			"target_motion_error_px": max_tm_err,
+			"contact_position_error_px": max_cp_err,
 		},
 	}
 
@@ -422,19 +602,19 @@ static func execute_segment_sweep(
 	var eff_mul: float = dmg_mul_override if dmg_mul_override >= 0.0 else hb.damage_multiplier
 	var owner_id: int = owner_actor.get_instance_id() if (owner_actor != null and is_instance_valid(owner_actor)) else 0
 
-	# 1. Вырезаем строго активный подинтервал окна [sub_t0, sub_t1] (с учётом intermediate_poses, если они заданы!)
+	# 1. Вырезаем строго активный подинтервал окна [sub_t0, sub_t1] (сохраняя внутренние ключевые позы! §3.2)
 	var use_piecewise: bool = intermediate_poses.size() >= 2
+	var clipped_piecewise: Array[Dictionary] = []
 	var a0: Vector2
 	var b0: Vector2
 	var a1: Vector2
 	var b1: Vector2
 	if use_piecewise:
-		var slo := sample_piecewise_poses(intermediate_poses, sub_t0)
-		var shi := sample_piecewise_poses(intermediate_poses, sub_t1)
-		a0 = slo["start"] as Vector2
-		b0 = slo["end"] as Vector2
-		a1 = shi["start"] as Vector2
-		b1 = shi["end"] as Vector2
+		clipped_piecewise = _clip_piecewise_poses(intermediate_poses, sub_t0, sub_t1)
+		a0 = clipped_piecewise[0]["start"] as Vector2
+		b0 = clipped_piecewise[0]["end"] as Vector2
+		a1 = clipped_piecewise[clipped_piecewise.size() - 1]["start"] as Vector2
+		b1 = clipped_piecewise[clipped_piecewise.size() - 1]["end"] as Vector2
 	else:
 		var seg_lo: Dictionary = interpolate_weapon_segment(prev_a, prev_b, curr_a, curr_b, sub_t0)
 		var seg_hi: Dictionary = interpolate_weapon_segment(prev_a, prev_b, curr_a, curr_b, sub_t1)
@@ -447,7 +627,7 @@ static func execute_segment_sweep(
 	var has_rel_snaps: bool = not hurtbox_snapshots.is_empty()
 	var max_target_disp: float = 0.0
 	var moving_snaps_broad: Array = []
-	var broad_aabb: Rect2 = compute_piecewise_broad_phase_aabb(intermediate_poses, r_base) if use_piecewise else compute_broad_phase_aabb(a0, b0, a1, b1, r_base)
+	var broad_aabb: Rect2 = compute_piecewise_broad_phase_aabb(clipped_piecewise, r_base) if use_piecewise else compute_broad_phase_aabb(a0, b0, a1, b1, r_base)
 
 	if has_rel_snaps:
 		for snap_v in hurtbox_snapshots:
@@ -485,6 +665,7 @@ static func execute_segment_sweep(
 			"max_sample_spacing_px": moved_px,
 			"estimated_error_px": 0.0,
 			"guaranteed_error_bound_px": 0.0 if acc_nm == "exact_discrete" else -1.0,
+			"sampling_error_within_tolerance": acc_nm == "exact_discrete",
 			"guaranteed_coverage": acc_nm == "exact_discrete",
 			"is_swept_coverage": false,
 			"accuracy": acc_nm,
@@ -507,6 +688,27 @@ static func execute_segment_sweep(
 		b0 = b1
 		is_single_pose_fallback = true
 		broad_aabb = compute_broad_phase_aabb(a1, b1, a1, b1, r_base)
+	elif use_piecewise:
+		plan = compute_piecewise_sweep_plan(
+			clipped_piecewise,
+			r_base, hb.max_geometric_error_px, hb.max_sweep_substeps,
+			hb.teleport_guard_distance_px,
+			max_target_disp,
+			has_rel_snaps,
+			explicit_discontinuity
+		)
+		if bool(plan["teleport_guarded"]):
+			a0 = a1
+			b0 = b1
+			is_single_pose_fallback = true
+			broad_aabb = compute_broad_phase_aabb(a1, b1, a1, b1, r_base)
+		elif frame_swapped and String(plan["accuracy"]) == "swept_adaptive":
+			plan["accuracy"] = "swept_adaptive_frame_bridged"
+			plan["sampling_error_within_tolerance"] = false
+			plan["guaranteed_coverage"] = false
+			plan["guaranteed_error_bound_px"] = -1.0
+			var errs_dp: Dictionary = plan["errors"] as Dictionary
+			errs_dp["trajectory_reconstruction_error_px"] = maxf(float(errs_dp.get("trajectory_reconstruction_error_px", 0.0)), float(plan["linear_disp"]) * 0.25)
 	else:
 		plan = compute_adaptive_sweep_plan(
 			a0, b0, a1, b1,
@@ -523,7 +725,9 @@ static func execute_segment_sweep(
 			broad_aabb = compute_broad_phase_aabb(a1, b1, a1, b1, r_base)
 		elif frame_swapped and String(plan["accuracy"]) == "swept_adaptive":
 			plan["accuracy"] = "swept_adaptive_frame_bridged"
+			plan["sampling_error_within_tolerance"] = false
 			plan["guaranteed_coverage"] = false
+			plan["guaranteed_error_bound_px"] = -1.0
 			var errs_d: Dictionary = plan["errors"] as Dictionary
 			errs_d["trajectory_reconstruction_error_px"] = maxf(float(errs_d.get("trajectory_reconstruction_error_px", 0.0)), float(plan["linear_disp"]) * 0.25)
 
@@ -532,8 +736,11 @@ static func execute_segment_sweep(
 	var actual_intervals: int = int(plan["actual_intervals"])
 	var requested_intervals: int = int(plan["requested_intervals"])
 	var guaranteed_cov: bool = bool(plan["guaranteed_coverage"])
+	var within_tol: bool = bool(plan.get("sampling_error_within_tolerance", guaranteed_cov))
+	var guar_bound: float = float(plan["guaranteed_error_bound_px"])
 	var budget_exceeded: bool = bool(plan["capped"])
 	var errors_dict: Dictionary = (plan.get("errors", {}) as Dictionary).duplicate(true)
+	var planned_sample_times: Array = plan.get("sample_times", []) as Array
 	var sample_segments: Array[Dictionary] = []
 
 	# 4. Консервативный Broad Phase:
@@ -561,7 +768,7 @@ static func execute_segment_sweep(
 				eff_hb_id, a0, b0, a1, b1, broad_aabb, true, sample_segments, 0,
 				requested_intervals, actual_intervals, int(plan["sampling_budget"]),
 				eff_r, String(plan["accuracy"]), float(plan["estimated_error_px"]),
-				float(plan["guaranteed_error_bound_px"]), guaranteed_cov, errors_dict,
+				guar_bound, within_tol, guaranteed_cov, errors_dict,
 				sub_t0, sub_t1, moving_snaps_broad
 			),
 		}
@@ -582,7 +789,7 @@ static func execute_segment_sweep(
 
 	for i in sample_count:
 		var frac: float = 1.0 if sample_count <= 1 else (float(i) / float(sample_count - 1))
-		var t_tick: float = lerpf(sub_t0, sub_t1, frac)
+		var t_tick: float = float(planned_sample_times[i]) if (i < planned_sample_times.size()) else lerpf(sub_t0, sub_t1, frac)
 		var p0: Vector2
 		var p1: Vector2
 		if is_single_pose_fallback:
@@ -590,7 +797,7 @@ static func execute_segment_sweep(
 			p1 = b1
 			t_tick = sub_t1
 		elif use_piecewise:
-			var seg_pw: Dictionary = sample_piecewise_poses(intermediate_poses, t_tick)
+			var seg_pw: Dictionary = sample_piecewise_poses(clipped_piecewise, t_tick)
 			p0 = seg_pw["start"] as Vector2
 			p1 = seg_pw["end"] as Vector2
 		else:
@@ -599,8 +806,16 @@ static func execute_segment_sweep(
 			p1 = seg_i["end"] as Vector2
 		sample_segments.append({"start": p0, "end": p1, "t": t_tick})
 
-		# Локальное направление взмаха (касательная к дуге или направление перемещения!)
-		var swing_dir: Vector2 = _compute_local_swing_direction(a0, b0, a1, b1, p0, p1, frac, is_single_pose_fallback)
+		# Локальное направление взмаха (касательная к дуге или кусочной траектории!)
+		var swing_dir: Vector2
+		if use_piecewise and not is_single_pose_fallback:
+			var eps_pw: float = 0.015
+			var s_lo_pw: Vector2 = sample_piecewise_poses(clipped_piecewise, maxf(sub_t0, t_tick - eps_pw))["end"] as Vector2
+			var s_hi_pw: Vector2 = sample_piecewise_poses(clipped_piecewise, minf(sub_t1, t_tick + eps_pw))["end"] as Vector2
+			var tv_pw: Vector2 = s_hi_pw - s_lo_pw
+			swing_dir = tv_pw.normalized() if tv_pw.length() > 0.01 else ((p1 - p0).normalized() if (p1 - p0).length() > 0.01 else Vector2.RIGHT)
+		else:
+			swing_dir = _compute_local_swing_direction(a0, b0, a1, b1, p0, p1, frac, is_single_pose_fallback)
 
 		# 5a. Relative Motion Narrow Phase: Weapon(t_tick) vs Hurtbox(t_tick) для Circle/Capsule/Rectangle/Segment! (§9)
 		if not moving_snaps_broad.is_empty():
@@ -618,7 +833,7 @@ static func execute_segment_sweep(
 				var c_rel: PFHitCandidate = _build_candidate_from_snapshot(
 					snap, hb, owner_id, source_asc, swing_dir, window_id, window_occurrence_id,
 					t_tick, geometry_source, String(plan["accuracy"]), sample_count,
-					float(plan["estimated_error_px"]), guaranteed_cov, budget_exceeded, errors_dict,
+					float(plan["estimated_error_px"]), guar_bound, within_tol, guaranteed_cov, budget_exceeded, errors_dict,
 					hit_test["contact_position"] as Vector2, hit_test["contact_normal"] as Vector2,
 					eff_hb_id, eff_group, eff_prio, eff_mul
 				)
@@ -673,6 +888,8 @@ static func execute_segment_sweep(
 					if norm.length() > 0.001:
 						c.contact_normal = norm.normalized()
 					c.window_occurrence_id = window_occurrence_id
+					c.guaranteed_error_bound_px = guar_bound
+					c.sampling_error_within_tolerance = within_tol
 					c.guaranteed_coverage = guaranteed_cov
 					c.sampling_budget_exceeded = budget_exceeded
 					c.geometry_errors = errors_dict.duplicate(true)
@@ -682,7 +899,7 @@ static func execute_segment_sweep(
 		eff_hb_id, a0, b0, a1, b1, broad_aabb, false, sample_segments, sample_count,
 		requested_intervals, actual_intervals, int(plan["sampling_budget"]),
 		eff_r, String(plan["accuracy"]), float(plan["estimated_error_px"]),
-		float(plan["guaranteed_error_bound_px"]), guaranteed_cov, errors_dict,
+		guar_bound, within_tol, guaranteed_cov, errors_dict,
 		sub_t0, sub_t1, moving_snaps_broad
 	)
 	tr["world_narrow_queries"] = total_narrow_queries
@@ -729,6 +946,8 @@ static func _build_candidate_from_snapshot(
 	geometry_accuracy: String,
 	sample_count: int,
 	est_err: float,
+	guar_bound: float,
+	within_tol: bool,
 	guaranteed_cov: bool,
 	budget_exceeded: bool,
 	errors_dict: Dictionary,
@@ -768,6 +987,8 @@ static func _build_candidate_from_snapshot(
 	cand.geometry_accuracy = geometry_accuracy
 	cand.sweep_sample_count = sample_count
 	cand.estimated_geom_error_px = est_err
+	cand.guaranteed_error_bound_px = guar_bound
+	cand.sampling_error_within_tolerance = within_tol
 	cand.guaranteed_coverage = guaranteed_cov
 	cand.sampling_budget_exceeded = budget_exceeded
 	cand.geometry_errors = errors_dict.duplicate(true)
@@ -794,6 +1015,7 @@ static func _build_trace(
 	accuracy: String,
 	est_err: float,
 	guaranteed_bound: float,
+	within_tol: bool,
 	guaranteed_cov: bool,
 	errors_dict: Dictionary,
 	sub_t0: float,
@@ -827,6 +1049,7 @@ static func _build_trace(
 		"accuracy": accuracy,
 		"error_px": est_err,
 		"guaranteed_error_bound_px": guaranteed_bound,
+		"sampling_error_within_tolerance": within_tol,
 		"guaranteed_coverage": guaranteed_cov,
 		"errors": errors_dict,
 		"sub_t0": sub_t0, "sub_t1": sub_t1,

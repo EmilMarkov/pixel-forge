@@ -132,8 +132,13 @@ func _physics_process(delta: float) -> void:
 	step_projectile(delta)
 
 
-## Фаза сбора кандидатов для пофазного тика (используется и локальным `step_projectile`, и `PFCombatCoordinator2D`, §§54, 56).
-func step_and_collect_requests(dt: float, hurtbox_snapshots: Array = []) -> Array[Dictionary]:
+## Фаза сбора кандидатов для пофазного тика (используется и локальным `step_projectile`, и `PFCombatCoordinator2D`, §3.1, §§54, 56).
+func step_and_collect_requests(
+	dt: float,
+	hurtbox_snapshots: Array = [],
+	world_tick_start: float = -1.0,
+	world_tick: int = -1
+) -> Array[Dictionary]:
 	var ops: Array[Dictionary] = []
 	_has_pending_step = false
 	if is_despawned or dt <= 0.0 or is_nan(dt) or is_inf(dt):
@@ -261,19 +266,53 @@ func step_and_collect_requests(dt: float, hurtbox_snapshots: Array = []) -> Arra
 		req.is_projectile = true
 		req.captured_source_attributes = captured_source_attributes
 
-		# Синхронизируем оценочное время контакта с игровым временем защитника (для Parry/Dodge истории тика! §§21-22, 56)
-		var base_tick_start: float = prev_elapsed
+		# Строгое разделение мирового времени контакта и локальных часов источника/цели (§3.1):
+		# НИКОГДА не используем локальное время существования снаряда `elapsed_time` как мировое время контакта!
+		var world_frac: float = clampf(cand.contact_time_01, 0.0, 1.0)
+		var eff_world_start: float = world_tick_start
+		var eff_world_tick: int = world_tick
+		if eff_world_start < 0.0:
+			if cand.target_combat is PFCombatComponent and is_instance_valid(cand.target_combat):
+				var tcc_w := cand.target_combat as PFCombatComponent
+				eff_world_start = tcc_w.combat_time.get_last_world_tick_start()
+				eff_world_tick = tcc_w.combat_time.get_last_world_tick()
+			elif src_valid_combat is PFCombatComponent:
+				var scc_w := src_valid_combat as PFCombatComponent
+				eff_world_start = scc_w.combat_time.get_last_world_tick_start()
+				eff_world_tick = scc_w.combat_time.get_last_world_tick()
+			else:
+				eff_world_start = float(Time.get_ticks_usec()) * 0.000001 - dt
+				eff_world_tick = _sim_tick
+		req.world_simulation_tick = eff_world_tick
+		req.world_contact_fraction = world_frac
+		req.world_contact_time = eff_world_start + dt * world_frac
+		req.has_world_contact_time = true
+		req.compute_world_contact_quantized_key()
+
+		if src_valid_combat is PFCombatComponent:
+			req.source_local_gameplay_time = (src_valid_combat as PFCombatComponent).combat_time.world_fraction_to_local_time(world_frac)
+		else:
+			req.source_local_gameplay_time = prev_elapsed + dt * world_frac
+
+		var base_tick_start: float = eff_world_start
+		var base_tick_dur: float = dt
 		if cand.target_combat is PFCombatComponent and is_instance_valid(cand.target_combat):
 			var tcc := cand.target_combat as PFCombatComponent
+			req.target_local_gameplay_time = tcc.combat_time.world_fraction_to_local_time(world_frac)
+			req.has_target_local_gameplay_time = true
 			base_tick_start = tcc.combat_time.get_last_tick_start_time()
-		elif src_valid_combat is PFCombatComponent:
-			base_tick_start = (src_valid_combat as PFCombatComponent).combat_time.get_last_tick_start_time()
+			base_tick_dur = maxf(0.00001, tcc.combat_time.get_last_tick_duration())
+		else:
+			req.target_local_gameplay_time = req.world_contact_time
+			req.has_target_local_gameplay_time = false
+
 		req.tick_start_time = base_tick_start
-		req.tick_duration = dt
-		req.detection_time = base_tick_start + dt
-		req.estimated_contact_time = base_tick_start + dt * cand.contact_time_01
-		req.resolution_time = base_tick_start + dt
-		req.event_time = req.estimated_contact_time
+		req.tick_duration = base_tick_dur
+		req.contact_time_01 = world_frac
+		req.detection_time = eff_world_start + dt
+		req.estimated_contact_time = req.world_contact_time
+		req.resolution_time = eff_world_start + dt
+		req.event_time = req.world_contact_time
 		req.contact_time_accuracy = "projectile_swept_interpolated"
 
 		req.combat_context = PFCombatContext.make(src_valid_entity, src_valid_asc, src_valid_combat, null, attack_instance_id, ability_activation_id)

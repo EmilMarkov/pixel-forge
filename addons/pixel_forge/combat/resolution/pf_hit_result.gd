@@ -93,9 +93,16 @@ var geometry_source: String = "logical_pose"
 var geometry_accuracy: String = "exact_discrete"
 var sweep_sample_count: int = 1
 var estimated_geom_error_px: float = 0.0
-var guaranteed_coverage: bool = true
+var guaranteed_error_bound_px: float = -1.0
+var sampling_error_within_tolerance: bool = false
+var guaranteed_coverage: bool = false
 var geometry_errors: Dictionary = {}
 var simulation_tick: int = 0
+var world_simulation_tick: int = 0
+var world_contact_fraction: float = 1.0
+var world_contact_time: float = 0.0
+var source_local_gameplay_time: float = 0.0
+var target_local_gameplay_time: float = 0.0
 var detection_time: float = 0.0
 var estimated_contact_time: float = 0.0
 var resolution_time: float = 0.0
@@ -169,9 +176,16 @@ func to_dict() -> Dictionary:
 		"geometry_accuracy": geometry_accuracy,
 		"sweep_sample_count": sweep_sample_count,
 		"estimated_geom_error_px": estimated_geom_error_px,
+		"guaranteed_error_bound_px": guaranteed_error_bound_px,
+		"sampling_error_within_tolerance": sampling_error_within_tolerance,
 		"guaranteed_coverage": guaranteed_coverage,
 		"geometry_errors": geometry_errors.duplicate(true),
 		"simulation_tick": simulation_tick,
+		"world_simulation_tick": world_simulation_tick,
+		"world_contact_fraction": world_contact_fraction,
+		"world_contact_time": world_contact_time,
+		"source_local_gameplay_time": source_local_gameplay_time,
+		"target_local_gameplay_time": target_local_gameplay_time,
 		"detection_time": detection_time,
 		"estimated_contact_time": estimated_contact_time,
 		"resolution_time": resolution_time,

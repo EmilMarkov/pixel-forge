@@ -271,9 +271,10 @@ func _render_snapshot(snap: Dictionary) -> void:
 			float(lhr.get("actual_health_damage", 0.0)), float(lhr.get("overkill", 0.0)),
 			float(lhr.get("poise_damage", 0.0)), float(lhr.get("estimated_contact_time", 0.0))
 		])
-		lines.append("  Acc:%s(S=%d) Guar:%s Err:%.2fpx" % [
+		lines.append("  Acc:%s(S=%d) Tol:%s CCD:%s Err:%.2fpx" % [
 			String(lhr.get("geometry_accuracy", "")), int(lhr.get("sweep_sample_count", 1)),
-			"YES" if bool(lhr.get("guaranteed_coverage", true)) else "NO",
+			"YES" if bool(lhr.get("sampling_error_within_tolerance", false)) else "NO",
+			"YES" if bool(lhr.get("guaranteed_coverage", false)) else "NO",
 			float(lhr.get("estimated_geom_error_px", 0.0))
 		])
 

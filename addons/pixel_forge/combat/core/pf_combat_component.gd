@@ -243,6 +243,21 @@ func set_ability_system(p_asc: PFAbilitySystemComponent) -> void:
 		_bind_animation_event_signal()
 
 
+## Привязывает настоящий PFAnimationController2D одновременно к CombatAnimationAdapter и к GAS PFHybridAnimationAdapter (§3.7).
+func bind_animation_controller(ctrl: PFAnimationController2D) -> void:
+	if animation_adapter == null:
+		animation_adapter = PFCombatAnimationAdapter.auto_discover(get_owner_actor())
+	animation_adapter.hybrid_controller = ctrl
+	var asc := get_ability_system()
+	if asc != null and ctrl != null and is_instance_valid(ctrl):
+		var cur_ad := asc.get_animation_adapter()
+		if cur_ad is PFHybridAnimationAdapter:
+			(cur_ad as PFHybridAnimationAdapter).bind_controller(ctrl)
+		else:
+			asc.set_animation_adapter(PFHybridAnimationAdapter.new(ctrl))
+		_bind_animation_event_signal()
+
+
 func set_facing_direction(dir: Vector2) -> void:
 	if dir.length() > 0.001:
 		_facing_dir = dir.normalized()
@@ -997,7 +1012,12 @@ func _physics_process(delta: float) -> void:
 
 
 ## Фаза 1: шаг времени, захват снимков Hurtbox (если не выполнен координатором), защита, реакции, движение, комбо, ввод.
-func begin_combat_tick(raw_dt: float, skip_hurtbox_capture: bool = false) -> Dictionary:
+func begin_combat_tick(
+	raw_dt: float,
+	skip_hurtbox_capture: bool = false,
+	world_tick_start: float = -1.0,
+	world_tick: int = -1
+) -> Dictionary:
 	_tick_start_usec = Time.get_ticks_usec()
 	_last_tick_physics_queries = 0
 	_last_tick_sweep_samples = 0
@@ -1013,7 +1033,7 @@ func begin_combat_tick(raw_dt: float, skip_hurtbox_capture: bool = false) -> Dic
 
 	_in_combat_tick = true
 	var tick_start: float = combat_time.get_gameplay_time()
-	var td: Dictionary = combat_time.step(raw_dt)
+	var td: Dictionary = combat_time.step(raw_dt, world_tick_start, world_tick)
 	var gp_dt: float = float(td["gameplay_dt"])
 	var phys_dt: float = float(td["physics_dt"])
 	_current_tick_start_time = tick_start
@@ -1545,11 +1565,14 @@ func _collect_attack_hit_candidates(
 						"requested_intervals": 0, "actual_intervals": 0, "sampling_budget": maxi(1, hb.max_sweep_substeps),
 						"radius": hb.radius_px, "accuracy": acc_lbl,
 						"error_px": 0.0, "guaranteed_error_bound_px": 0.0 if not force_discrete_hitboxes else -1.0,
+						"sampling_error_within_tolerance": not force_discrete_hitboxes,
 						"guaranteed_coverage": not force_discrete_hitboxes,
 						"sub_t0": t0, "sub_t1": t1,
 					})
 				for c in cands_d:
 					c.window_occurrence_id = occ_id
+					c.guaranteed_error_bound_px = 0.0 if not force_discrete_hitboxes else -1.0
+					c.sampling_error_within_tolerance = not force_discrete_hitboxes
 					c.guaranteed_coverage = not force_discrete_hitboxes
 					all_cands.append(c)
 				for rc in rej_local:
@@ -1635,14 +1658,38 @@ func _build_hit_request_for_candidate(inst: PFAttackInstance, cand: PFHitCandida
 	var cur_combat_tick: int = combat_time.get_combat_tick()
 	req.simulation_tick = cur_combat_tick
 
-	# Точное оценочное время контакта внутри тика (§21): tick_start + gp_dt * contact_time_01!
+	# Точное разделение мирового и локальных доменов времени контакта (§3.1, §21)!
+	# - `source_local_gameplay_time`: в локальных часах атакующего
+	# - `world_contact_fraction` / `world_contact_time`: в едином мировом домене тика (с учётом частичного Hit Stop!)
+	# - `target_local_gameplay_time`: проекция `world_contact_fraction` в локальные часы ЗАЩИТНИКА (для Defense Window History!)
+	var local_frac: float = clampf(cand.contact_time_01, 0.0, 1.0)
 	var tick_end_t: float = _current_tick_start_time + _current_tick_gp_dt
+	var src_local_t: float = _current_tick_start_time + _current_tick_gp_dt * local_frac
+	var world_frac: float = combat_time.local_fraction_to_world_fraction(local_frac)
+	var world_ct: float = combat_time.world_fraction_to_world_time(world_frac)
+
 	req.tick_start_time = _current_tick_start_time
 	req.tick_duration = _current_tick_gp_dt
+	req.contact_time_01 = local_frac
 	req.detection_time = tick_end_t
-	req.estimated_contact_time = _current_tick_start_time + _current_tick_gp_dt * clampf(cand.contact_time_01, 0.0, 1.0)
+	req.estimated_contact_time = src_local_t
 	req.resolution_time = tick_end_t
-	req.event_time = req.estimated_contact_time
+	req.event_time = src_local_t
+	req.world_simulation_tick = combat_time.get_last_world_tick()
+	req.world_contact_fraction = world_frac
+	req.world_contact_time = world_ct
+	req.has_world_contact_time = true
+	req.compute_world_contact_quantized_key()
+	req.source_local_gameplay_time = src_local_t
+
+	if cand.target_combat is PFCombatComponent and is_instance_valid(cand.target_combat):
+		var tcc := cand.target_combat as PFCombatComponent
+		req.target_local_gameplay_time = tcc.combat_time.world_fraction_to_local_time(world_frac)
+		req.has_target_local_gameplay_time = true
+	else:
+		req.target_local_gameplay_time = src_local_t
+		req.has_target_local_gameplay_time = false
+
 	if cand.sweep_sample_count > 1:
 		req.contact_time_accuracy = "swept_interpolated"
 	elif cand.contact_time_01 < 0.9999:
@@ -1970,7 +2017,35 @@ func _build_event_geometry_info(inst: PFAttackInstance, payload: Dictionary, ev_
 			"pose": {"start": payload["weapon_start"], "end": payload["weapon_end"]},
 			"event_time_in_tick": ev_time_in_tick,
 		}
-	# 2. Fallback: читаем текущую логическую позу хитбоксов, если доступен animation_adapter
+	# 2. Реальная Event-time Geometry из настоящего PFAnimationController2D (§3.7)!
+	if inst != null and inst.definition != null and animation_adapter != null and animation_adapter.hybrid_controller != null and is_instance_valid(animation_adapter.hybrid_controller):
+		var ev_clip_nm: String = String(payload.get("clip", inst.definition.animation_clip))
+		var has_ev_u: bool = payload.has("event_normalized_time")
+		if ev_clip_nm != "" and has_ev_u and animation_adapter.hybrid_controller.has_method("sample_event_segment_logical"):
+			var ev_u: float = float(payload.get("event_normalized_time", 0.0))
+			var tick_frac: float = float(payload.get("normalized_tick_time", 1.0))
+			var ev_hb_poses: Dictionary = {}
+			var best_source: String = "final_pose_fallback"
+			var any_event_valid: bool = false
+			for hb in inst.definition.hitboxes:
+				if hb == null or hb.socket_start_name == "" or hb.socket_end_name == "":
+					continue
+				var seg_ev: Dictionary = animation_adapter.hybrid_controller.sample_event_segment_logical(
+					ev_clip_nm, ev_u, tick_frac, hb.socket_start_name, hb.socket_end_name
+				)
+				if bool(seg_ev.get("valid", false)):
+					ev_hb_poses[hb.hitbox_id] = {"start": seg_ev["start"], "end": seg_ev["end"]}
+					best_source = String(seg_ev.get("source", "event_time_sampled"))
+					any_event_valid = true
+			if any_event_valid and not ev_hb_poses.is_empty():
+				return {
+					"source": best_source,
+					"valid": true,
+					"pose": {"hitboxes": ev_hb_poses},
+					"event_time_in_tick": ev_time_in_tick,
+				}
+	# 3. Честный Final-Pose Fallback (§3.7): если доступна только финальная поза тика,
+	#    НИКОГДА не выдаём её за точную историческую event-time геометрию (`valid = false`, `source = "final_pose_fallback"`)!
 	if inst != null and inst.definition != null and animation_adapter != null and animation_adapter.get_backend_kind() != "none":
 		var hb_poses: Dictionary = {}
 		var owner_n := get_owner_actor()
@@ -1983,8 +2058,8 @@ func _build_event_geometry_info(inst: PFAttackInstance, payload: Dictionary, ev_
 				hb_poses[hb.hitbox_id] = {"start": xf["start"], "end": xf["end"]}
 		if not hb_poses.is_empty():
 			return {
-				"source": "logical_pose_at_event",
-				"valid": true,
+				"source": "final_pose_fallback",
+				"valid": false,
 				"pose": {"hitboxes": hb_poses},
 				"event_time_in_tick": ev_time_in_tick,
 			}
