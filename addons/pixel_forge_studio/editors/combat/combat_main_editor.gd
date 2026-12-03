@@ -64,6 +64,7 @@ func _ready() -> void:
 		_save_btn.pressed.connect(_on_save_pressed)
 	if _preview != null:
 		_preview.set_custom_overlay_drawer(Callable(self, "_draw_combat_overlays"))
+		_preview.set_screen_overlay_drawer(Callable(self, "_draw_combat_screen_labels"))
 		_preview.preview_time_changed.connect(_on_preview_time_changed)
 		_preview.simulation_step_requested.connect(_on_simulation_step)
 		_preview.simulation_reset_requested.connect(_reset_isolated_simulation)
@@ -426,12 +427,9 @@ func _clear_isolated_simulation() -> void:
 
 
 func _draw_combat_overlays(canvas: Node2D) -> void:
-	var fnt: Font = ThemeDB.fallback_font
 	# Тестовый Hurtbox цели справа (x=+22)
 	canvas.draw_rect(Rect2(12.0, -36.0, 20.0, 36.0), Color(PFStudioEditorStyle.ROLE_HURTBOX.r, PFStudioEditorStyle.ROLE_HURTBOX.g, PFStudioEditorStyle.ROLE_HURTBOX.b, 0.22), true)
 	canvas.draw_rect(Rect2(12.0, -36.0, 20.0, 36.0), PFStudioEditorStyle.ROLE_HURTBOX, false, 1.0)
-	if fnt != null:
-		canvas.draw_string(fnt, Vector2(10.0, 10.0), "Target Hurtbox", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, PFStudioEditorStyle.ROLE_HURTBOX)
 
 	if _preview != null and _preview.preview_mode == PFStudioPreviewSandbox.PreviewMode.ISOLATED_SIMULATION:
 		for tr_v in _sim_last_traces:
@@ -462,8 +460,33 @@ func _draw_combat_overlays(canvas: Node2D) -> void:
 			var center: Vector2 = Vector2(-18.0, 0.0) + (off if off.length() > 0.5 else Vector2(28.0, -18.0))
 			canvas.draw_circle(center, rad, Color(col.r, col.g, col.b, 0.25 if is_act else 0.08))
 			canvas.draw_arc(center, rad, 0.0, TAU, 24, col, 1.4 if is_act else 0.8)
-			if fnt != null:
-				canvas.draw_string(fnt, center + Vector2(-rad, -rad - 2.0), "%s%s" % [hbid, " [ACTIVE]" if is_act else ""], HORIZONTAL_ALIGNMENT_LEFT, -1, 6, col)
+
+
+func _draw_combat_screen_labels(hud: Control) -> void:
+	if _preview == null:
+		return
+	var bounds := Rect2(Vector2.ZERO, hud.size)
+	var fsz: int = PFStudioEditorStyle.px(11)
+	var hurt_sp: Vector2 = _preview.world_to_screen(Vector2(22.0, 4.0))
+	PFStudioEditorStyle.draw_overlay_tag(hud, hurt_sp + Vector2(-42.0, 12.0), "Target Hurtbox", PFStudioEditorStyle.ROLE_HURTBOX, fsz, bounds)
+
+	if _preview.preview_mode == PFStudioPreviewSandbox.PreviewMode.ISOLATED_SIMULATION or _active_attack == null:
+		return
+	var active_hbs: Array = _last_preview_state.get("active_hitboxes", []) as Array
+	var hbs_v: Variant = _active_attack.get("hitboxes")
+	if hbs_v is Array:
+		for hb_v in (hbs_v as Array):
+			var hb: Resource = hb_v as Resource
+			if hb == null:
+				continue
+			var hbid: String = String(hb.get("hitbox_id"))
+			var is_act: bool = active_hbs.has(hbid)
+			var col: Color = PFStudioEditorStyle.ROLE_HITBOX if is_act else Color(0.62, 0.68, 0.80, 0.85)
+			var off: Vector2 = hb.get("local_offset") as Vector2 if hb.get("local_offset") is Vector2 else Vector2(26.0, -18.0)
+			var rad: float = maxf(4.0, float(hb.get("radius_px")))
+			var center: Vector2 = Vector2(-18.0, 0.0) + (off if off.length() > 0.5 else Vector2(28.0, -18.0))
+			var top_sp: Vector2 = _preview.world_to_screen(center + Vector2(0.0, -rad))
+			PFStudioEditorStyle.draw_overlay_tag(hud, top_sp + Vector2(10.0, -14.0), "%s%s" % [hbid, " [ACTIVE]" if is_act else ""], col, fsz, bounds)
 
 
 func _on_actor_selected(idx: int) -> void:

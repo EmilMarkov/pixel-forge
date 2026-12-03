@@ -63,6 +63,7 @@ func _ready() -> void:
 		_save_btn.pressed.connect(_on_save_pressed)
 	if _preview != null:
 		_preview.set_custom_overlay_drawer(Callable(self, "_draw_animation_overlays"))
+		_preview.set_screen_overlay_drawer(Callable(self, "_draw_animation_screen_labels"))
 		_preview.preview_time_changed.connect(_on_preview_time_changed)
 		_preview.set_preview_suspended(true)
 
@@ -390,7 +391,6 @@ func _draw_animation_overlays(canvas: Node2D) -> void:
 	var joints_v: Variant = sk.get("joints")
 	if not (joints_v is Dictionary) or (joints_v as Dictionary).is_empty():
 		return
-	var fnt: Font = ThemeDB.fallback_font
 	var get_j := func(jn: String) -> Vector2:
 		return sk.call("get_joint_world", jn) as Vector2
 
@@ -400,18 +400,17 @@ func _draw_animation_overlays(canvas: Node2D) -> void:
 			var c: Vector2 = get_j.call(b[1])
 			var col: Color = PFStudioEditorStyle.ROLE_BONE if String(b[0]).ends_with("_n") or b[0] == "pelvis" else Color(0.45, 0.65, 0.88, 0.72)
 			canvas.draw_line(a, c, col, 1.2)
-		for jn in ["pelvis", "neck", "head", "hand_n", "hand_f", "ankle_n", "ankle_f"]:
-			canvas.draw_circle(get_j.call(jn), 1.6, Color.WHITE)
+		for jn in ["pelvis", "neck", "hand_n", "hand_f", "ankle_n", "ankle_f"]:
+			if (joints_v as Dictionary).has(jn):
+				canvas.draw_circle(get_j.call(jn), 1.6, Color.WHITE)
 
 	if _show_sockets:
 		var s_root: Vector2 = get_j.call("item_root")
 		var s_tip: Vector2 = get_j.call("item_tip")
 		if s_root != Vector2.ZERO or s_tip != Vector2.ZERO:
-			canvas.draw_line(s_root, s_tip, Color(PFStudioEditorStyle.ROLE_SOCKET_LOGICAL.r, PFStudioEditorStyle.ROLE_SOCKET_LOGICAL.g, PFStudioEditorStyle.ROLE_SOCKET_LOGICAL.b, 0.75), 1.0)
+			canvas.draw_line(s_root, s_tip, Color(PFStudioEditorStyle.ROLE_SOCKET_LOGICAL.r, PFStudioEditorStyle.ROLE_SOCKET_LOGICAL.g, PFStudioEditorStyle.ROLE_SOCKET_LOGICAL.b, 0.80), 1.0)
 			canvas.draw_rect(Rect2(s_root - Vector2(1.5, 1.5), Vector2(3.0, 3.0)), PFStudioEditorStyle.ROLE_SOCKET_LOGICAL, true)
 			canvas.draw_rect(Rect2(s_tip - Vector2(1.5, 1.5), Vector2(3.0, 3.0)), PFStudioEditorStyle.ROLE_SOCKET_VISUAL, true)
-			if fnt != null:
-				canvas.draw_string(fnt, s_tip + Vector2(3.0, -2.0), "item_tip", HORIZONTAL_ALIGNMENT_LEFT, -1, 6, PFStudioEditorStyle.ROLE_SOCKET_LOGICAL)
 
 	if _show_contacts and _rig.get_active_clip_resource() != null and _preview != null:
 		var clip: Resource = _rig.get_active_clip_resource()
@@ -422,6 +421,24 @@ func _draw_animation_overlays(canvas: Node2D) -> void:
 		if _in_windows(clip.get("contact_windows_far"), u):
 			var af: Vector2 = get_j.call("ankle_f")
 			canvas.draw_arc(af, 3.5, 0.0, TAU, 16, PFStudioEditorStyle.ROLE_IK, 1.2)
+
+
+func _draw_animation_screen_labels(hud: Control) -> void:
+	if not _show_sockets or _preview == null:
+		return
+	var sk: Node2D = _rig.skeleton
+	if sk == null or not is_instance_valid(sk):
+		return
+	var joints_v: Variant = sk.get("joints")
+	if not (joints_v is Dictionary) or (joints_v as Dictionary).is_empty():
+		return
+	var s_tip: Vector2 = sk.call("get_joint_world", "item_tip") as Vector2
+	var s_root: Vector2 = sk.call("get_joint_world", "item_root") as Vector2
+	if s_root == Vector2.ZERO and s_tip == Vector2.ZERO:
+		return
+	var bounds := Rect2(Vector2.ZERO, hud.size)
+	var tip_sp: Vector2 = _preview.world_to_screen(s_tip)
+	PFStudioEditorStyle.draw_overlay_tag(hud, tip_sp + Vector2(12.0, 0.0), "item_tip", PFStudioEditorStyle.ROLE_SOCKET_VISUAL, PFStudioEditorStyle.px(11), bounds)
 
 
 func _apply_l10n_and_icons() -> void:

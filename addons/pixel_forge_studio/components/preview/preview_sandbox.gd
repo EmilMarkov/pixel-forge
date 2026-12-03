@@ -57,7 +57,9 @@ var _pan_last_mouse: Vector2 = Vector2.ZERO
 var _syncing_slider: bool = false
 var _backdrop_node: Node2D = null
 var _overlay_node: Node2D = null
+var _screen_overlay: Control = null
 var _custom_draw_cb: Callable = Callable()
+var _screen_draw_cb: Callable = Callable()
 var _zoom_levels: Array[int] = [1, 2, 3, 4, 5, 6, 8]
 var _speeds: Array[float] = [0.25, 0.5, 1.0, 1.5]
 var _bg_colors: Array[Color] = [Color("#181c24"), Color("#242a36"), Color("#323846"), Color("#101318")]
@@ -96,6 +98,16 @@ func _setup_backdrop_and_overlay_nodes() -> void:
 		_overlay_node.z_index = 50
 		_overlay_node.draw.connect(_draw_overlays)
 		_sub_viewport.add_child(_overlay_node)
+	var vp_frame: Control = get_node_or_null("ViewportFrame") as Control
+	if _screen_overlay == null and vp_frame != null:
+		_screen_overlay = Control.new()
+		_screen_overlay.name = "SandboxScreenHud"
+		_screen_overlay.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		_screen_overlay.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		_screen_overlay.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		_screen_overlay.draw.connect(_draw_screen_overlays)
+		_screen_overlay.resized.connect(request_redraw)
+		vp_frame.add_child(_screen_overlay)
 
 
 func _populate_controls() -> void:
@@ -177,6 +189,20 @@ func get_sandbox_world_2d() -> World2D:
 func set_custom_overlay_drawer(cb: Callable) -> void:
 	_custom_draw_cb = cb
 	request_redraw()
+
+
+## Подключает отрисовку экранных (не пикселизированных) подписей и бейджей поверх SubViewport в нативном DPI редактора.
+func set_screen_overlay_drawer(cb: Callable) -> void:
+	_screen_draw_cb = cb
+	request_redraw()
+
+
+## Переводит мировые координаты песочницы в точные экранные координаты `_screen_overlay`.
+func world_to_screen(world_pos: Vector2) -> Vector2:
+	if _camera == null:
+		return Vector2.ZERO
+	var sz: Vector2 = _screen_overlay.size if (_screen_overlay != null and _screen_overlay.size.x > 1.0) else (_vp_container.size if _vp_container != null else Vector2(512.0, 300.0))
+	return sz * 0.5 + (world_pos - _camera.position) * _camera.zoom
 
 
 func set_duration(dur_sec: float) -> void:
@@ -316,6 +342,8 @@ func request_redraw() -> void:
 		_backdrop_node.queue_redraw()
 	if _overlay_node != null and is_instance_valid(_overlay_node):
 		_overlay_node.queue_redraw()
+	if _screen_overlay != null and is_instance_valid(_screen_overlay):
+		_screen_overlay.queue_redraw()
 
 
 func _process(delta: float) -> void:
@@ -394,3 +422,10 @@ func _draw_overlays() -> void:
 		return
 	if _custom_draw_cb.is_valid():
 		_custom_draw_cb.call(_overlay_node)
+
+
+func _draw_screen_overlays() -> void:
+	if _screen_overlay == null or not overlays_enabled:
+		return
+	if _screen_draw_cb.is_valid():
+		_screen_draw_cb.call(_screen_overlay)

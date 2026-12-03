@@ -292,11 +292,12 @@ func _x_to_time(x: float) -> float:
 
 func _draw_timeline_canvas() -> void:
 	var sz: Vector2 = _canvas.size
-	var fnt: Font = ThemeDB.fallback_font
+	var fnt: Font = PFStudioEditorStyle.get_ui_font(_canvas)
+	var fsz: int = PFStudioEditorStyle.px(11)
 	var bg_col: Color = PFStudioEditorStyle.get_theme_color(&"dark_color_2", &"Editor", Color("#1b1f27"))
 	var hdr_col: Color = PFStudioEditorStyle.get_theme_color(&"dark_color_3", &"Editor", Color("#141820"))
 	var border_col: Color = PFStudioEditorStyle.get_theme_color(&"separator", &"Editor", Color(1.0, 1.0, 1.0, 0.14))
-	var txt_col: Color = PFStudioEditorStyle.get_theme_color(&"font_color", &"Editor", Color(0.88, 0.90, 0.94))
+	var txt_col: Color = PFStudioEditorStyle.get_theme_color(&"font_color", &"Editor", Color(0.92, 0.94, 0.98))
 	var muted_col: Color = PFStudioEditorStyle.ROLE_MUTED
 	_canvas.draw_rect(Rect2(Vector2.ZERO, sz), bg_col, true)
 
@@ -312,7 +313,7 @@ func _draw_timeline_canvas() -> void:
 		_canvas.draw_line(Vector2(x, RULER_H - 9.0), Vector2(x, RULER_H), muted_col, 1.0)
 		if fnt != null:
 			var t_lbl: String = "f%d" % seconds_to_frame(t_tick) if show_frames else ("%.2fs" % t_tick)
-			_canvas.draw_string(fnt, Vector2(x + 2.0, 13.0), t_lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, muted_col)
+			_canvas.draw_string(fnt, Vector2(x + 3.0, 15.0), t_lbl, HORIZONTAL_ALIGNMENT_LEFT, -1, PFStudioEditorStyle.px(10), txt_col.darkened(0.22))
 		t_tick += step_s
 
 	# 2. Дорожки и элементы
@@ -326,7 +327,15 @@ func _draw_timeline_canvas() -> void:
 			continue
 		var tid: String = String(tr["track_id"])
 		var locked: bool = bool(tr.get("locked", false))
-		for it in _model.get_items_for_track(tid):
+		var track_items: Array[Dictionary] = _model.get_items_for_track(tid)
+		# Собираем X-позиции всех точечных маркеров на дорожке для защиты от перекрытия подписей!
+		var point_xs: Array[float] = []
+		for it_p in track_items:
+			if bool(it_p.get("is_point", false)):
+				point_xs.append(_time_to_x(float(it_p["start_time"])))
+		point_xs.sort()
+
+		for it in track_items:
 			var iid: String = String(it["item_id"])
 			var st: float = float(it["start_time"])
 			var en: float = float(it["end_time"])
@@ -344,15 +353,26 @@ func _draw_timeline_canvas() -> void:
 				if is_sel:
 					_canvas.draw_polyline(PackedVector2Array([pts[0], pts[1], pts[2], pts[3], pts[0]]), Color.WHITE, 1.5)
 				if fnt != null:
-					_canvas.draw_string(fnt, Vector2(cx + 8.0, cy + 4.0), "%s %s" % [prov_tag, String(it["label"])], HORIZONTAL_ALIGNMENT_LEFT, -1, 10, txt_col)
+					var next_x: float = sz.x - 4.0
+					for px_other in point_xs:
+						if px_other > cx + 4.0:
+							next_x = px_other - 10.0
+							break
+					var max_lbl_w: float = maxf(24.0, next_x - (cx + 10.0))
+					var lbl_str: String = "%s %s" % [prov_tag, String(it["label"])]
+					var raw_w: float = fnt.get_string_size(lbl_str, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz).x
+					var pill_w: float = minf(raw_w + 8.0, max_lbl_w + 6.0)
+					var pill_r := Rect2(cx + 8.0, y0 + 4.0, pill_w, ROW_H - 8.0)
+					_canvas.draw_rect(pill_r, Color(0.08, 0.10, 0.14, 0.82), true)
+					_canvas.draw_string(fnt, Vector2(cx + 11.0, cy + fnt.get_ascent(fsz) * 0.38), lbl_str, HORIZONTAL_ALIGNMENT_LEFT, max_lbl_w, fsz, Color.WHITE if is_sel else txt_col)
 			else:
 				var x0: float = _time_to_x(st)
 				var x1: float = maxf(x0 + 8.0, _time_to_x(en))
 				var rect := Rect2(x0, y0 + 3.0, x1 - x0, ROW_H - 6.0)
-				_canvas.draw_rect(rect, Color(col.r, col.g, col.b, 0.42 if not is_sel else 0.72), true)
+				_canvas.draw_rect(rect, Color(col.r, col.g, col.b, 0.48 if not is_sel else 0.78), true)
 				_canvas.draw_rect(rect, Color.WHITE if is_sel else col, false, 1.5 if is_sel else 1.0)
 				if fnt != null and rect.size.x > 26.0:
-					_canvas.draw_string(fnt, Vector2(rect.position.x + 4.0, rect.position.y + 13.0), "%s %s" % [prov_tag, String(it["label"])], HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 6.0, 10, txt_col)
+					_canvas.draw_string(fnt, Vector2(rect.position.x + 5.0, rect.position.y + rect.size.y * 0.5 + fnt.get_ascent(fsz) * 0.36), "%s %s" % [prov_tag, String(it["label"])], HORIZONTAL_ALIGNMENT_LEFT, rect.size.x - 8.0, fsz, Color.WHITE)
 
 	# 3. Playhead
 	var px: float = _time_to_x(playhead_time)

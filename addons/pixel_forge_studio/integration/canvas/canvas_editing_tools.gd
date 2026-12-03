@@ -21,13 +21,13 @@ signal overlays_need_redraw()
 signal element_selected(obj: Object, label: String)
 
 const BONE_EDGES := [
-	["pelvis", "neck"], ["neck", "head"],
+	["pelvis", "neck"],
 	["shoulder_n", "elbow_n"], ["elbow_n", "hand_n"],
 	["shoulder_f", "elbow_f"], ["elbow_f", "hand_f"],
 	["hip_n", "knee_n"], ["knee_n", "ankle_n"],
 	["hip_f", "knee_f"], ["knee_f", "ankle_f"],
 ]
-const BONE_HANDLES := ["pelvis", "neck", "head", "hand_n", "hand_f", "ankle_n", "ankle_f"]
+const BONE_HANDLES := ["pelvis", "neck", "hand_n", "hand_f", "ankle_n", "ankle_f"]
 const IK_HANDLES := ["ankle_n", "ankle_f", "hand_n", "hand_f"]
 
 var _core: PFStudioCore = null
@@ -270,8 +270,9 @@ func draw_over_viewport(viewport_control: Control, canvas_xf_override: Variant =
 		return
 	var xf: Transform2D = _get_canvas_xf(canvas_xf_override)
 	var px_scale_all: float = xf.get_scale().length() / sqrt(2.0)
-	var fnt: Font = ThemeDB.fallback_font
+	var fnt: Font = PFStudioEditorStyle.get_ui_font(viewport_control)
 	var fsize: int = PFStudioEditorStyle.px(11)
+	var vp_bounds := Rect2(Vector2.ZERO, viewport_control.size)
 	var show_lbl: bool = bool(overlay_flags.get("labels", true))
 
 	# 1. Bones Overlay
@@ -285,13 +286,36 @@ func draw_over_viewport(viewport_control: Control, canvas_xf_override: Variant =
 				var col: Color = PFStudioEditorStyle.ROLE_BONE if (String(edge[0]).ends_with("_n") or edge[0] == "pelvis" or edge[0] == "neck") else Color(0.45, 0.65, 0.88, 0.72)
 				viewport_control.draw_line(a, b, col, 2.0)
 			if active_mode == "bones":
+				# Pass 1: все кружки суставов, чтобы ни один кружок не перекрыл текст подписей
 				for jn in BONE_HANDLES:
+					if not (joints_v as Dictionary).has(jn):
+						continue
 					var sp: Vector2 = xf * (sk.call("get_joint_world", jn) as Vector2)
 					var sel: bool = (_selected_handle_id == jn)
 					viewport_control.draw_circle(sp, 5.5 if sel else 4.2, PFStudioEditorStyle.ROLE_SELECTED if sel else PFStudioEditorStyle.ROLE_BONE)
 					viewport_control.draw_arc(sp, 6.2, 0.0, TAU, 16, Color(0.08, 0.1, 0.14, 0.9), 1.5)
-					if show_lbl and fnt != null and (sel or px_scale_all >= 2.5):
-						viewport_control.draw_string(fnt, sp + Vector2(8, -4), jn, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, Color.WHITE)
+				# Pass 2: чёткие экранные бейджи подписей поверх всех кружков
+				var placed_rects: Array[Rect2] = []
+				for jn in BONE_HANDLES:
+					if not (joints_v as Dictionary).has(jn):
+						continue
+					var sp2: Vector2 = xf * (sk.call("get_joint_world", jn) as Vector2)
+					var sel2: bool = (_selected_handle_id == jn)
+					if show_lbl and (sel2 or px_scale_all >= 2.5):
+						var off_v := Vector2(14.0, 0.0)
+						match jn:
+							"neck": off_v = Vector2(14.0, -4.0)
+							"pelvis": off_v = Vector2(-64.0, 0.0)
+							"hand_n": off_v = Vector2(16.0, -4.0)
+							"hand_f": off_v = Vector2(16.0, 14.0)
+							"ankle_f": off_v = Vector2(-68.0, 2.0)
+							"ankle_n": off_v = Vector2(14.0, 6.0)
+						var anchor := sp2 + off_v
+						for pr in placed_rects:
+							if absf(anchor.x - pr.position.x) < 62.0 and absf(anchor.y - pr.get_center().y) < 17.0:
+								anchor.y = pr.end.y + 11.0
+						var r_lbl: Rect2 = PFStudioEditorStyle.draw_overlay_tag(viewport_control, anchor, jn, PFStudioEditorStyle.ROLE_SELECTED if sel2 else PFStudioEditorStyle.ROLE_BONE, fsize, vp_bounds)
+						placed_rects.append(r_lbl)
 
 	# 2. IK Reachability & Targets Overlay (§24)
 	if sk != null and is_instance_valid(sk) and active_mode == "ik":
@@ -306,12 +330,13 @@ func draw_over_viewport(viewport_control: Control, canvas_xf_override: Variant =
 				viewport_control.draw_arc(root_sp, float(pair[2]) * px_scale_all, 0.0, TAU, 36, Color(PFStudioEditorStyle.ROLE_IK.r, PFStudioEditorStyle.ROLE_IK.g, PFStudioEditorStyle.ROLE_IK.b, 0.35), 1.2)
 				var is_sel_ik: bool = (_selected_handle_id == String(pair[1]))
 				viewport_control.draw_rect(Rect2(end_sp - Vector2(5, 5), Vector2(10, 10)), PFStudioEditorStyle.ROLE_SELECTED if is_sel_ik else PFStudioEditorStyle.ROLE_IK, false, 2.0)
-				if show_lbl and fnt != null:
-					viewport_control.draw_string(fnt, end_sp + Vector2(8, 4), "IK:" + String(pair[1]), HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, PFStudioEditorStyle.ROLE_IK)
+				if show_lbl:
+					PFStudioEditorStyle.draw_overlay_tag(viewport_control, end_sp + Vector2(12, 0), "IK:" + String(pair[1]), PFStudioEditorStyle.ROLE_IK, fsize, vp_bounds)
 
 	# 3. Sockets Overlay (Logical & Visual, §24, §75)
 	if sk != null and is_instance_valid(sk) and (active_mode == "sockets" or (active_mode == "select" and bool(overlay_flags.get("sockets", true)))):
 		var sockets_info: Array[Dictionary] = _get_actor_sockets_world()
+		var sock_rects: Array[Rect2] = []
 		for idx_s in sockets_info.size():
 			var si: Dictionary = sockets_info[idx_s]
 			var snm: String = String(si["name"])
@@ -321,9 +346,12 @@ func draw_over_viewport(viewport_control: Control, canvas_xf_override: Variant =
 			var sel: bool = (_selected_handle_id == snm)
 			viewport_control.draw_rect(Rect2(sp - Vector2(5, 5), Vector2(10, 10)), PFStudioEditorStyle.ROLE_SELECTED if sel else col, true)
 			viewport_control.draw_rect(Rect2(sp - Vector2(6, 6), Vector2(12, 12)), Color(0.08, 0.1, 0.14, 0.9), false, 1.5)
-			if show_lbl and fnt != null:
-				var y_off: float = -8.0 if idx_s == 0 else (12.0 if is_vis else 2.0)
-				viewport_control.draw_string(fnt, sp + Vector2(9, y_off), snm, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, col)
+			if show_lbl:
+				var anchor_s := sp + Vector2(12.0, -10.0 if idx_s == 0 else (12.0 if is_vis else -2.0))
+				for sr in sock_rects:
+					if absf(anchor_s.y - sr.get_center().y) < 19.0:
+						anchor_s.y = sr.end.y + 11.0
+				sock_rects.append(PFStudioEditorStyle.draw_overlay_tag(viewport_control, anchor_s, snm, col, fsize, vp_bounds))
 
 	# 4. Hitboxes Overlay (§24)
 	if _active_attack != null and (active_mode == "hitboxes" or active_mode == "hurtboxes"):
@@ -361,8 +389,8 @@ func _draw_hitbox_overlay(vp: Control, xf: Transform2D, actor_pos: Vector2, hb: 
 	vp.draw_circle(center_sp, 4.5, col)
 	var rim_sp: Vector2 = xf * (center_w + Vector2(rad, 0.0))
 	vp.draw_rect(Rect2(rim_sp - Vector2(4, 4), Vector2(8, 8)), PFStudioEditorStyle.ROLE_EVENT, true)
-	if show_lbl and fnt != null:
-		vp.draw_string(fnt, center_sp + Vector2(-r_sp, -r_sp - 4), "Hitbox: %s (r=%.0f)" % [hbid, rad], HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, col)
+	if show_lbl:
+		PFStudioEditorStyle.draw_overlay_tag(vp, center_sp + Vector2(-r_sp, -r_sp - 12.0), "Hitbox: %s (r=%.0f)" % [hbid, rad], col, fsize, Rect2(Vector2.ZERO, vp.size))
 
 
 func _draw_hurtbox_overlay(vp: Control, xf: Transform2D, hu: Node2D, fnt: Font, fsize: int, show_lbl: bool) -> void:
@@ -391,8 +419,8 @@ func _draw_hurtbox_overlay(vp: Control, xf: Transform2D, hu: Node2D, fnt: Font, 
 	vp.draw_rect(rect, col, false, 2.0)
 	vp.draw_circle(center_sp, 4.0, col)
 	vp.draw_rect(Rect2(br - Vector2(4, 4), Vector2(8, 8)), PFStudioEditorStyle.ROLE_EVENT, true)
-	if show_lbl and fnt != null:
-		vp.draw_string(fnt, tl + Vector2(0, -4), "Hurtbox: %s" % h_id, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, col)
+	if show_lbl:
+		PFStudioEditorStyle.draw_overlay_tag(vp, tl + Vector2(0.0, -12.0), "Hurtbox: %s" % h_id, col, fsize, Rect2(Vector2.ZERO, vp.size))
 
 
 func _try_begin_bone_drag(screen_pos: Vector2, handles: Array, kind: String, hit_r: float, xf_ov: Variant) -> bool:

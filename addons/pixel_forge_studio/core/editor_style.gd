@@ -72,6 +72,56 @@ static func get_theme_color(color_name: StringName, theme_type: StringName = &"E
 	return fallback
 
 
+## Возвращает чёткий нативный UI-шрифт редактора Godot (без размытого fallback-масштабирования).
+static func get_ui_font(control: Control = null) -> Font:
+	var th: Theme = get_editor_theme()
+	if th != null:
+		if th.has_font(&"main", &"EditorFonts"):
+			return th.get_font(&"main", &"EditorFonts")
+		if th.has_font(&"font", &"Label"):
+			return th.get_font(&"font", &"Label")
+	if control != null and control.has_theme_font(&"font", &"Label"):
+		return control.get_theme_font(&"font", &"Label")
+	return ThemeDB.fallback_font
+
+
+## Рисует чёткий экранный бейдж-подпись с тёмной подложкой, цветным акцентом и защитой от обрезки у краёв.
+static func draw_overlay_tag(
+	canvas: CanvasItem,
+	anchor_pos: Vector2,
+	text: String,
+	accent_col: Color,
+	font_size: int = 0,
+	clamp_bounds: Rect2 = Rect2()
+) -> Rect2:
+	if canvas == null or text == "":
+		return Rect2()
+	var ctrl: Control = canvas as Control
+	var fnt: Font = get_ui_font(ctrl)
+	if fnt == null:
+		return Rect2()
+	var fsz: int = font_size if font_size > 0 else px(11)
+	var text_sz: Vector2 = fnt.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz)
+	var pad_x: float = 6.0 * get_editor_scale()
+	var pad_y: float = 3.0 * get_editor_scale()
+	var accent_w: float = 2.5 * get_editor_scale()
+	var box_sz := Vector2(text_sz.x + pad_x * 2.0 + accent_w, maxf(text_sz.y, float(fsz)) + pad_y * 2.0)
+	var box_pos := Vector2(anchor_pos.x, anchor_pos.y - box_sz.y * 0.5)
+	if clamp_bounds.size.x > 8.0 and clamp_bounds.size.y > 8.0:
+		var m: float = 4.0
+		box_pos.x = clampf(box_pos.x, clamp_bounds.position.x + m, maxf(clamp_bounds.position.x + m, clamp_bounds.end.x - box_sz.x - m))
+		box_pos.y = clampf(box_pos.y, clamp_bounds.position.y + m, maxf(clamp_bounds.position.y + m, clamp_bounds.end.y - box_sz.y - m))
+	var rect := Rect2(box_pos.round(), box_sz.round())
+	canvas.draw_rect(rect, Color(0.07, 0.09, 0.13, 0.90), true)
+	canvas.draw_rect(Rect2(rect.position, Vector2(accent_w, rect.size.y)), accent_col, true)
+	canvas.draw_rect(rect, Color(accent_col.r, accent_col.g, accent_col.b, 0.55), false, 1.0)
+	var text_col: Color = accent_col.lerp(Color.WHITE, 0.42)
+	text_col.a = 1.0
+	var baseline_y: float = rect.position.y + pad_y + fnt.get_ascent(fsz)
+	canvas.draw_string(fnt, Vector2(rect.position.x + accent_w + pad_x, baseline_y), text, HORIZONTAL_ALIGNMENT_LEFT, -1, fsz, text_col)
+	return rect
+
+
 static func get_editor_icon(control: Control, icon_name: StringName) -> Texture2D:
 	if control != null and control.has_theme_icon(icon_name, &"EditorIcons"):
 		return control.get_theme_icon(icon_name, &"EditorIcons")
