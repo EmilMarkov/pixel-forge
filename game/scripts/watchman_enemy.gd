@@ -47,9 +47,21 @@ const DETECT_RANGE := 132.0
 const ATTACK_RANGE := 52.0
 
 var state: State = State.PATROL
-var hp: int = 3
+var _hp_fallback: int = 3
+var hp: int:
+	get:
+		if ability_system != null and ability_system.has_attribute("health"):
+			return int(roundf(ability_system.get_attribute_value("health", float(max_hp))))
+		return _hp_fallback
+	set(v):
+		_hp_fallback = v
+		if ability_system != null and ability_system.has_attribute("health"):
+			ability_system.set_attribute_base_value("health", float(v), "direct_set")
 var velocity_x: float = 0.0
 var art_clips_attached: int = 0
+
+var ability_system: PFAbilitySystemComponent = null
+var cue_manager: PFGameplayCueManager = null
 
 var anim_controller: PFAnimationController2D = null
 var skeleton: PFPixelSkeleton2D = null
@@ -93,6 +105,8 @@ func _bind_scene_rig() -> void:
 	dissolve_ctrl = get_node_or_null("WatchmanDissolve") as PFDissolveController
 	banish_timeline = get_node_or_null("WatchmanBanishTimeline") as PFVfxTimeline
 	weapon_trail = get_node_or_null("WatchmanWeaponTrail") as PFMotionTrail2D
+	cue_manager = get_node_or_null("WatchmanCueManager") as PFGameplayCueManager
+	ability_system = get_node_or_null("WatchmanAbilitySystem") as PFAbilitySystemComponent
 	if skeleton != null:
 		skeleton.preview_idle_in_editor = false
 	if skin != null and skin.profile != null and skin.profile.part_configs.is_empty():
@@ -100,6 +114,15 @@ func _bind_scene_rig() -> void:
 
 
 func _wire_runtime_rig() -> void:
+	if cue_manager == null:
+		cue_manager = PFGameplayCueManager.new()
+		cue_manager.name = "WatchmanCueManager"
+		add_child(cue_manager)
+	if ability_system == null:
+		ability_system = PFAbilitySystemComponent.new()
+		ability_system.name = "WatchmanAbilitySystem"
+		ability_system.simulation_mode = PFAbilitySystemComponent.SimulationMode.PROCESS
+		add_child(ability_system)
 	if animator != null and not animator.frame_event.is_connected(_on_anim_event):
 		animator.frame_event.connect(_on_anim_event)
 	if anim_controller != null:
@@ -122,6 +145,30 @@ func _wire_runtime_rig() -> void:
 			anim_controller.get_authoritative_socket_world.bind("item_tip"),
 			anim_controller.get_authoritative_joint_world.bind("shoulder_n")
 		)
+	_setup_gameplay_ability_system()
+
+
+func _setup_gameplay_ability_system() -> void:
+	if ability_system == null:
+		return
+	ability_system.set_owner_actor(self)
+	ability_system.set_cue_manager(cue_manager)
+	if anim_controller != null:
+		ability_system.set_animation_adapter(PFHybridAnimationAdapter.new(anim_controller))
+	if cue_manager != null:
+		PFStandardAbilityLibrary.register_all_standard_cues(cue_manager)
+		cue_manager.bind_presentation_nodes({
+			"vfx_parent": self,
+			"skin": skin,
+			"trail": weapon_trail,
+		})
+	var defs: Array[PFAttributeDefinition] = PFStandardAbilityLibrary.make_standard_actor_attributes(
+		float(max_hp), 100.0, 20.0, PATROL_SPEED, 1.0, 0.0
+	)
+	ability_system.attributes.initialize_from_definitions(defs)
+	ability_system.tags.add_tag_owned("team.enemy", "watchman_init", "initial", "watchman_init")
+	ability_system.tags.add_tag_owned("state.alive", "watchman_init", "initial", "watchman_init")
+	ability_system.grant_ability(PFStandardAbilityLibrary.make_watchman_heavy_strike_ability(1.0), 1, "watchman_init")
 
 
 func _build_rig_fallback() -> void:
@@ -301,9 +348,25 @@ func is_alive() -> bool:
 
 
 func take_hit(from_x: float, damage: int = 1) -> bool:
-	if state == State.DEFEATED:
+	if state == State.DEFEATED or (ability_system != null and ability_system.has_tag("state.dead")):
 		return false
-	hp = maxi(0, hp - damage)
+	if ability_system != null:
+		var dmg_eff := PFStandardAbilityLibrary.make_damage_effect("ge_watchman_hit_in", float(damage), "damage.resonance", 0.0, 0.0, true)
+		var ctx := PFGameplayContext.make(self, ability_system, self, ability_system, "incoming_hit")
+		ctx.hit_position = global_position + Vector2(0.0, -24.0)
+		ctx.has_hit_position = true
+		ability_system.apply_effect_to_self(dmg_eff, ctx)
+		ability_system.cancel_abilities_with_tags(PackedStringArray(["ability.attack"]), "stagger_interrupt")
+		if hp > 0:
+			var stag_eff := PFGameplayEffect.new()
+			stag_eff.effect_id = "ge_watchman_stagger"
+			stag_eff.duration_policy = PFGameplayEffect.DurationPolicy.DURATION
+			stag_eff.duration_sec = 0.30
+			stag_eff.granted_tags = PackedStringArray(["state.stunned"])
+			stag_eff.stacking_policy = PFGameplayEffect.StackingPolicy.REPLACE_EXISTING
+			ability_system.apply_effect_to_self(stag_eff)
+	else:
+		hp = maxi(0, hp - damage)
 	var kb_dir: float = 1.0 if global_position.x >= from_x else -1.0
 	velocity_x = kb_dir * 78.0
 	if hit_sparks != null and hp > 0:
@@ -364,13 +427,18 @@ func _process(delta: float) -> void:
 		hero_dx = _target_node.global_position.x - global_position.x
 		dist_to_hero = absf(hero_dx)
 
+	var cur_patrol_spd: float = ability_system.get_attribute_value("movement_speed", PATROL_SPEED) if ability_system != null else PATROL_SPEED
+	var is_stunned_gas: bool = ability_system != null and ability_system.has_tag("state.stunned")
+
 	match state:
 		State.PATROL:
 			if anim_controller != null:
 				anim_controller.auto_locomotion_enabled = true
 			if skin != null:
 				skin.set_telegraph(0.0)
-			if dist_to_hero <= ATTACK_RANGE:
+			if is_stunned_gas:
+				velocity_x = move_toward(velocity_x, 0.0, 260.0 * dt)
+			elif dist_to_hero <= ATTACK_RANGE and (ability_system == null or ability_system.can_activate_ability("heavy_strike").success):
 				facing_left = hero_dx < 0.0
 				state = State.WINDUP
 				_state_t = 0.42
@@ -382,14 +450,14 @@ func _process(delta: float) -> void:
 			elif dist_to_hero <= DETECT_RANGE:
 				facing_left = hero_dx < 0.0
 				var chase_dir: float = -1.0 if facing_left else 1.0
-				velocity_x = move_toward(velocity_x, chase_dir * (PATROL_SPEED * 1.28), 220.0 * dt)
+				velocity_x = move_toward(velocity_x, chase_dir * (cur_patrol_spd * 1.28), 220.0 * dt)
 			else:
 				if global_position.x <= patrol_min_x:
 					_patrol_dir = 1.0
 				elif global_position.x >= patrol_max_x:
 					_patrol_dir = -1.0
 				facing_left = _patrol_dir < 0.0
-				velocity_x = move_toward(velocity_x, _patrol_dir * PATROL_SPEED, 180.0 * dt)
+				velocity_x = move_toward(velocity_x, _patrol_dir * cur_patrol_spd, 180.0 * dt)
 
 		State.WINDUP:
 			velocity_x = move_toward(velocity_x, 0.0, 260.0 * dt)

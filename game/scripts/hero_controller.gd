@@ -69,8 +69,22 @@ const MIRA_EVENT_MAP := {
 var velocity: Vector2 = Vector2.ZERO
 var on_floor: bool = true
 var crouching: bool = false
-var hp: int = 3
+var allow_hero_death: bool = false
 var art_clips_attached: int = 0
+
+var ability_system: PFAbilitySystemComponent = null
+var cue_manager: PFGameplayCueManager = null
+
+var _hp_fallback: int = 3
+var hp: int:
+	get:
+		if ability_system != null and ability_system.has_attribute("health"):
+			return int(roundf(ability_system.get_attribute_value("health", float(max_hp))))
+		return _hp_fallback
+	set(v):
+		_hp_fallback = v
+		if ability_system != null and ability_system.has_attribute("health"):
+			ability_system.set_attribute_base_value("health", float(v), "direct_set")
 
 # AI/QA override controls
 var input_override_active: bool = false
@@ -99,15 +113,55 @@ var _terrain_sampler: Callable = Callable()
 var _look_target_provider: Callable = Callable()
 var _coyote_t: float = 0.0
 var _jump_buf_t: float = 0.0
-var _dash_t: float = 0.0
-var _dash_cd: float = 0.0
-var _attack_cd: float = 0.0
+var _dash_t_val: float = 0.0
+var _dash_t: float:
+	get:
+		return _dash_t_val
+	set(v):
+		_dash_t_val = maxf(0.0, v)
+		if _dash_t_val <= 0.0001 and ability_system != null:
+			ability_system.cancel_abilities_with_tags(PackedStringArray(["ability.dash"]), "dash_ended")
+var _attack_cd: float:
+	get:
+		return float(ability_system.get_cooldown_info("cooldown.attack").get("remaining", 0.0)) if ability_system != null else 0.0
+	set(v):
+		if ability_system == null:
+			return
+		if v <= 0.0001:
+			ability_system.reset_cooldown("cooldown.attack")
+		else:
+			_apply_gas_tag_effect("ge_hero_attack_cd", "cooldown.attack", v)
+var _dash_cd: float:
+	get:
+		return float(ability_system.get_cooldown_info("cooldown.dash").get("remaining", 0.0)) if ability_system != null else 0.0
+	set(v):
+		if ability_system == null:
+			return
+		if v <= 0.0001:
+			ability_system.reset_cooldown("cooldown.dash")
+			ability_system.reset_cooldown("cooldown.dash.group")
+		else:
+			_apply_gas_tag_effect("ge_hero_dash_cd", "cooldown.dash", v)
+var _invuln_t: float:
+	get:
+		if ability_system == null:
+			return 0.0
+		for ae in ability_system.get_active_effects():
+			if ae.effect_id == "ge_hero_invuln":
+				return ae.remaining_duration
+		return 0.0
+	set(v):
+		if ability_system == null:
+			return
+		if v <= 0.0001:
+			ability_system.remove_effects_with_tags(PackedStringArray(["state.invulnerable"]), "manual_clear")
+		else:
+			_apply_gas_tag_effect("ge_hero_invuln", "state.invulnerable", v)
 var _active_attack_instance_id: int = 0
 var _last_attack_logical_segment: Dictionary = {}
 var _last_attack_visual_segment: Dictionary = {}
 var _last_attack_event_info: Dictionary = {}
 var _weapon_trail_t: float = 0.0
-var _invuln_t: float = 0.0
 var _was_on_floor: bool = true
 var _step_alt_near: bool = true
 
@@ -137,6 +191,8 @@ func _bind_scene_rig() -> void:
 	dash_afterimage = get_node_or_null("HeroDashAfterimage") as PFAfterimageEmitter2D
 	weapon_trail = get_node_or_null("HeroWeaponTrail") as PFMotionTrail2D
 	footprint_emitter = get_node_or_null("HeroFootprints") as PFFootprintEmitter2D
+	cue_manager = get_node_or_null("HeroCueManager") as PFGameplayCueManager
+	ability_system = get_node_or_null("HeroAbilitySystem") as PFAbilitySystemComponent
 	if skeleton != null:
 		skeleton.preview_idle_in_editor = false
 	if skin != null and skin.profile != null and skin.profile.part_configs.is_empty():
@@ -144,6 +200,19 @@ func _bind_scene_rig() -> void:
 
 
 func _wire_runtime_rig() -> void:
+	if cue_manager == null:
+		cue_manager = PFGameplayCueManager.new()
+		cue_manager.name = "HeroCueManager"
+		cue_manager.is_local_player = true
+		add_child(cue_manager)
+	if ability_system == null:
+		ability_system = PFAbilitySystemComponent.new()
+		ability_system.name = "HeroAbilitySystem"
+		ability_system.simulation_mode = PFAbilitySystemComponent.SimulationMode.PROCESS
+		ability_system.auto_handle_death = allow_hero_death
+		ability_system.is_local_player = true
+		add_child(ability_system)
+
 	if anim_controller != null:
 		anim_controller.rebind_components(animator, skeleton, skin, foot_stepper, head_look, proc_rig)
 		anim_controller.setup_standard_library("agile_tuner")
@@ -176,6 +245,74 @@ func _wire_runtime_rig() -> void:
 			anim_controller.get_visual_socket_world.bind("item_tip"),
 			anim_controller.get_visual_joint_world.bind("shoulder_n")
 		)
+
+	_setup_gameplay_ability_system()
+
+
+func _setup_gameplay_ability_system() -> void:
+	if ability_system == null:
+		return
+	ability_system.set_owner_actor(self)
+	ability_system.set_cue_manager(cue_manager)
+	if anim_controller != null:
+		ability_system.set_animation_adapter(PFHybridAnimationAdapter.new(anim_controller))
+	if cue_manager != null:
+		PFStandardAbilityLibrary.register_all_standard_cues(cue_manager)
+		cue_manager.bind_presentation_nodes({
+			"vfx_parent": self,
+			"skin": skin,
+			"trail": weapon_trail,
+			"afterimage": dash_afterimage,
+		})
+	var defs: Array[PFAttributeDefinition] = PFStandardAbilityLibrary.make_standard_actor_attributes(
+		float(max_hp), 100.0, 50.0, RUN_SPEED, 15.0, 2.0
+	)
+	ability_system.attributes.initialize_from_definitions(defs)
+	ability_system.tags.add_tag_owned("team.player", "hero_init", "initial", "hero_init")
+	ability_system.tags.add_tag_owned("state.alive", "hero_init", "initial", "hero_init")
+	for ab in PFStandardAbilityLibrary.make_all_standard_abilities():
+		ability_system.grant_ability(ab, 1, "hero_init")
+	ability_system.movement_handler = Callable(self, "_on_gas_movement_action")
+	if not ability_system.attributes.attribute_changed.is_connected(_on_gas_attribute_changed):
+		ability_system.attributes.attribute_changed.connect(_on_gas_attribute_changed)
+
+
+func _on_gas_attribute_changed(info: Dictionary) -> void:
+	if String(info.get("attribute_id", "")) == "health":
+		hp_changed.emit(hp, max_hp)
+
+
+func _on_gas_movement_action(action: String, payload: Dictionary) -> void:
+	if action == "impulse_start":
+		if _active_attack_instance_id > 0:
+			cancel_attack("dash_cancel")
+		var dur: float = maxf(0.08, float(payload.get("duration_sec", DASH_DUR)))
+		var spd: float = float(payload.get("speed_px", DASH_SPEED))
+		_dash_t = dur
+		var dir: float = -1.0 if facing_left else 1.0
+		velocity.x = dir * spd
+		velocity.y = 0.0
+		dash_sound_requested.emit()
+		_spawn_dust(global_position + Vector2(-dir * 4.0, -2.0), 7, -dir)
+		if dash_afterimage != null:
+			dash_afterimage.set_emitting(true)
+			dash_afterimage.spawn_ghost()
+	elif action == "impulse_stop":
+		_dash_t = 0.0
+
+
+func _apply_gas_tag_effect(eff_id: String, tag_name: String, dur: float) -> void:
+	if ability_system == null or dur <= 0.0001:
+		return
+	var eff := PFGameplayEffect.new()
+	eff.effect_id = eff_id
+	eff.display_name = eff_id
+	eff.duration_policy = PFGameplayEffect.DurationPolicy.DURATION
+	eff.duration_sec = dur
+	eff.asset_tags = PackedStringArray([tag_name])
+	eff.granted_tags = PackedStringArray([tag_name])
+	eff.stacking_policy = PFGameplayEffect.StackingPolicy.REPLACE_EXISTING
+	ability_system.apply_effect_to_self(eff)
 
 
 func _build_rig_fallback() -> void:
@@ -364,7 +501,11 @@ func set_use_art_sprites(enabled: bool) -> void:
 
 
 func trigger_attack(force_replace: bool = false) -> int:
+	if force_replace and ability_system != null:
+		ability_system.reset_cooldown("cooldown.attack")
 	if not force_replace and _attack_cd > 0.0:
+		return 0
+	if ability_system != null and ability_system.has_tag("state.stunned"):
 		return 0
 	if anim_controller == null:
 		return 0
@@ -377,7 +518,7 @@ func trigger_attack(force_replace: bool = false) -> int:
 	if weapon_trail != null:
 		weapon_trail.set_emitting(true)
 	swing_sound_requested.emit()
-	# Минимальная интеграция под Combat Framework / GAS (v4.2.1):
+	# Минимальная интеграция под Combat Framework / GAS (v4.2.1 + v5.0):
 	# привязываем процедурный оверрайд к конкретному instance_id, чтобы очистка старой атаки не затронула новую!
 	_active_attack_instance_id = new_id
 	anim_controller.set_procedural_override(1.0, 0.35, 0.85, new_id)
@@ -385,6 +526,8 @@ func trigger_attack(force_replace: bool = false) -> int:
 
 
 func cancel_attack(reason: String = "cancelled") -> void:
+	if ability_system != null:
+		ability_system.cancel_abilities_with_tags(PackedStringArray(["ability.attack"]), reason)
 	if _active_attack_instance_id <= 0 or anim_controller == null:
 		return
 	var old_id: int = _active_attack_instance_id
@@ -416,12 +559,16 @@ func trigger_interaction() -> void:
 
 
 func trigger_dash() -> void:
-	if _dash_cd > 0.0 or _dash_t > 0.0:
+	if ability_system != null:
+		var ctx := PFGameplayContext.make(self, ability_system, self, ability_system, "dash")
+		ctx.hit_direction = Vector2.LEFT if facing_left else Vector2.RIGHT
+		ability_system.try_activate_ability("dash", ctx)
+		return
+	if _dash_t > 0.0:
 		return
 	if _active_attack_instance_id > 0:
 		cancel_attack("dash_cancel")
 	_dash_t = DASH_DUR
-	_dash_cd = DASH_COOLDOWN
 	var dir: float = -1.0 if facing_left else 1.0
 	velocity.x = dir * DASH_SPEED
 	velocity.y = 0.0
@@ -432,13 +579,35 @@ func trigger_dash() -> void:
 		dash_afterimage.spawn_ghost()
 
 
+func trigger_fire_dash() -> PFActivationResult:
+	if ability_system == null:
+		return PFActivationResult.fail("fire_dash", PFActivationResult.FailureReason.MISSING_ABILITY)
+	var ctx := PFGameplayContext.make(self, ability_system, self, ability_system, "fire_dash")
+	ctx.hit_direction = Vector2.LEFT if facing_left else Vector2.RIGHT
+	return ability_system.try_activate_ability("fire_dash", ctx)
+
+
 func take_damage(amount: int, from_x: float) -> void:
-	if _invuln_t > 0.0 or _dash_t > 0.0:
+	if _dash_t > 0.0:
+		return
+	if ability_system != null and (ability_system.has_tag("state.invulnerable") or ability_system.has_tag("state.dashing")):
 		return
 	if _active_attack_instance_id > 0:
 		cancel_attack("hurt_interrupt")
-	hp = maxi(1, hp - amount)
-	_invuln_t = 0.85
+	var eff_dmg: float = float(amount)
+	if not allow_hero_death:
+		eff_dmg = minf(eff_dmg, maxf(0.0, float(hp - 1)))
+	if ability_system != null:
+		if eff_dmg > 0.0:
+			var dmg_eff := PFGameplayEffect.new()
+			dmg_eff.effect_id = "ge_hero_damage"
+			dmg_eff.duration_policy = PFGameplayEffect.DurationPolicy.INSTANT
+			dmg_eff.modifiers.append(PFAttributeModifier.make("health", PFAttributeModifier.Operation.ADD, -eff_dmg))
+			ability_system.apply_effect_to_self(dmg_eff)
+		ability_system.send_gameplay_event("event.damage.received", float(amount), {"from_x": from_x})
+		_invuln_t = 0.85
+	else:
+		hp = maxi(1, hp - amount)
 	var kb_dir: float = -1.0 if global_position.x < from_x else 1.0
 	velocity = Vector2(kb_dir * 115.0, -110.0)
 	on_floor = false
@@ -542,9 +711,6 @@ func _process(delta: float) -> void:
 	if dt <= 0.0001:
 		return
 
-	_attack_cd = maxf(0.0, _attack_cd - dt)
-	_dash_cd = maxf(0.0, _dash_cd - dt)
-	_invuln_t = maxf(0.0, _invuln_t - dt)
 	_coyote_t = maxf(0.0, _coyote_t - dt)
 	_jump_buf_t = maxf(0.0, _jump_buf_t - dt)
 
@@ -590,8 +756,10 @@ func _process(delta: float) -> void:
 	if want_dash:
 		trigger_dash()
 
-	# 2. Движение и физика шагов по рельефу комнат
-	var max_spd: float = WALK_SPEED if walk_mod else RUN_SPEED
+	# 2. Движение и физика шагов по рельефу комнат (скорость читается из GAS movement_speed!)
+	var gas_run_spd: float = ability_system.get_attribute_value("movement_speed", RUN_SPEED) if ability_system != null else RUN_SPEED
+	var speed_scale: float = gas_run_spd / RUN_SPEED
+	var max_spd: float = (WALK_SPEED * speed_scale) if walk_mod else gas_run_spd
 	if _dash_t > 0.0:
 		_dash_t = maxf(0.0, _dash_t - dt)
 		velocity.y = 0.0

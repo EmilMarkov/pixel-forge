@@ -36,6 +36,11 @@ const IMPLEMENTED_MODULE_PATHS := [
 	"res://addons/pixel_forge/ui/pixel_ui_module.gd",
 	"res://addons/pixel_forge/audio/spatial_audio_module.gd",
 	"res://addons/pixel_forge/tools/sprite_gen_module.gd",
+	"res://addons/pixel_forge/gameplay/gameplay_core_module.gd",
+	"res://addons/pixel_forge/gameplay/gameplay_effects_module.gd",
+	"res://addons/pixel_forge/gameplay/gameplay_abilities_module.gd",
+	"res://addons/pixel_forge/gameplay/gameplay_targeting_module.gd",
+	"res://addons/pixel_forge/gameplay/gameplay_cues_module.gd",
 ]
 
 var modules: Array[PFSubPlugin] = []

@@ -1,0 +1,297 @@
+@tool
+class_name PFGameplayDebugger
+extends PanelContainer
+## Живой визуальный отладчик Gameplay Foundation & Ability System (Pixel Forge v5.0, §47).
+##
+## Работает как игровой overlay (в Gameplay Systems Lab и «Ниже звона»), так и встроенная панель:
+## - Выбор любого актора с PFAbilitySystemComponent в сцене;
+## - Attributes (Base -> Effective + активные модификаторы и источники);
+## - Active Gameplay Tags (с ref-count и владельцами);
+## - Active Abilities (activation_id, состояние FSM, committed, активные Tasks);
+## - Active Effects (stacks, remaining time, periods, paused);
+## - Cooldowns, Active Cues, Recent Events и последняя причина отказа активации;
+## - Debug Mode: тестовое применение эффектов, активация способностей, сброс кулдаунов, Cues ON/OFF, Pause.
+
+@export var refresh_interval_sec: float = 0.10
+@export var compact_font_size: int = 10
+
+var _target_asc: PFAbilitySystemComponent = null
+var _known_ascs: Array[PFAbilitySystemComponent] = []
+var _refresh_acc: float = 0.0
+
+var _actor_opt: OptionButton = null
+var _status_lbl: Label = null
+var _info_rtl: RichTextLabel = null
+var _cues_btn: Button = null
+var _pause_btn: Button = null
+
+
+func _ready() -> void:
+	_build_ui()
+	if not Engine.is_editor_hint():
+		refresh_actor_list()
+		refresh_view()
+
+
+func _build_ui() -> void:
+	for ch in get_children():
+		ch.queue_free()
+
+	var sb := StyleBoxFlat.new()
+	sb.bg_color = Color(0.05, 0.06, 0.09, 0.90)
+	sb.border_color = Color("#466a88")
+	sb.set_border_width_all(1)
+	sb.set_corner_radius_all(3)
+	sb.set_content_margin_all(6)
+	add_theme_stylebox_override("panel", sb)
+
+	var root_box := VBoxContainer.new()
+	root_box.add_theme_constant_override("separation", 4)
+	add_child(root_box)
+
+	var hdr := HBoxContainer.new()
+	hdr.add_theme_constant_override("separation", 4)
+	root_box.add_child(hdr)
+
+	var title := Label.new()
+	title.text = "PF GAMEPLAY DEBUGGER"
+	title.add_theme_font_size_override("font_size", compact_font_size + 1)
+	title.add_theme_color_override("font_color", Color("#9ee8ff"))
+	hdr.add_child(title)
+
+	_actor_opt = OptionButton.new()
+	_actor_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_actor_opt.add_theme_font_size_override("font_size", compact_font_size)
+	_actor_opt.item_selected.connect(_on_actor_selected)
+	hdr.add_child(_actor_opt)
+
+	var scan_btn := Button.new()
+	scan_btn.text = "Scan"
+	scan_btn.add_theme_font_size_override("font_size", compact_font_size)
+	scan_btn.pressed.connect(refresh_actor_list)
+	hdr.add_child(scan_btn)
+
+	# Debug Action Bar (§47.2)
+	var dbg_bar := HBoxContainer.new()
+	dbg_bar.add_theme_constant_override("separation", 3)
+	root_box.add_child(dbg_bar)
+
+	_add_dbg_btn(dbg_bar, "+Haste", func() -> void:
+		if _is_target_valid():
+			_target_asc.apply_effect_to_self(PFStandardAbilityLibrary.make_haste_effect())
+			refresh_view()
+	)
+	_add_dbg_btn(dbg_bar, "+Poison", func() -> void:
+		if _is_target_valid():
+			_target_asc.apply_effect_to_self(PFStandardAbilityLibrary.make_poison_effect())
+			refresh_view()
+	)
+	_add_dbg_btn(dbg_bar, "+Shield", func() -> void:
+		if _is_target_valid():
+			_target_asc.apply_effect_to_self(PFStandardAbilityLibrary.make_shield_grant_effect())
+			_target_asc.apply_effect_to_self(PFStandardAbilityLibrary.make_shield_effect())
+			refresh_view()
+	)
+	_add_dbg_btn(dbg_bar, "+Wet", func() -> void:
+		if _is_target_valid():
+			_target_asc.apply_effect_to_self(PFStandardAbilityLibrary.make_wet_effect(5.0))
+			refresh_view()
+	)
+	_add_dbg_btn(dbg_bar, "Reset CD", func() -> void:
+		if _is_target_valid():
+			_target_asc.remove_effects_with_tags(PackedStringArray(["cooldown"]), "debug_reset")
+			refresh_view()
+	)
+	_cues_btn = _add_dbg_btn(dbg_bar, "Cues:ON", func() -> void:
+		PFGameplayCueManager.global_cues_enabled = not PFGameplayCueManager.global_cues_enabled
+		_cues_btn.text = "Cues:ON" if PFGameplayCueManager.global_cues_enabled else "Cues:OFF"
+		refresh_view()
+	)
+	_pause_btn = _add_dbg_btn(dbg_bar, "Pause", func() -> void:
+		if _is_target_valid():
+			_target_asc.is_paused = not _target_asc.is_paused
+			_pause_btn.text = "Resume" if _target_asc.is_paused else "Pause"
+			refresh_view()
+	)
+
+	_status_lbl = Label.new()
+	_status_lbl.add_theme_font_size_override("font_size", compact_font_size)
+	_status_lbl.add_theme_color_override("font_color", Color("#ffe39c"))
+	root_box.add_child(_status_lbl)
+
+	_info_rtl = RichTextLabel.new()
+	_info_rtl.bbcode_enabled = true
+	_info_rtl.scroll_active = true
+	_info_rtl.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	_info_rtl.custom_minimum_size = Vector2(204.0, 82.0)
+	_info_rtl.add_theme_font_size_override("normal_font_size", compact_font_size)
+	_info_rtl.add_theme_font_size_override("bold_font_size", compact_font_size)
+	root_box.add_child(_info_rtl)
+
+
+func _add_dbg_btn(parent: HBoxContainer, lbl: String, cb: Callable) -> Button:
+	var b := Button.new()
+	b.text = lbl
+	b.add_theme_font_size_override("font_size", compact_font_size - 1)
+	b.pressed.connect(cb)
+	parent.add_child(b)
+	return b
+
+
+func _process(delta: float) -> void:
+	if Engine.is_editor_hint() or not visible:
+		return
+	_refresh_acc += delta
+	if _refresh_acc >= refresh_interval_sec:
+		_refresh_acc = 0.0
+		refresh_view()
+
+
+func set_target_asc(asc: PFAbilitySystemComponent) -> void:
+	_target_asc = asc
+	if _actor_opt != null and asc != null:
+		var idx: int = _known_ascs.find(asc)
+		if idx < 0:
+			refresh_actor_list()
+			idx = _known_ascs.find(asc)
+		if idx >= 0:
+			_actor_opt.select(idx)
+	refresh_view()
+
+
+func refresh_actor_list() -> void:
+	_known_ascs.clear()
+	if _actor_opt == null:
+		return
+	_actor_opt.clear()
+	if not is_inside_tree():
+		return
+	for n in get_tree().get_nodes_in_group("pf_ability_system"):
+		if n is PFAbilitySystemComponent and is_instance_valid(n):
+			var asc: PFAbilitySystemComponent = n as PFAbilitySystemComponent
+			_known_ascs.append(asc)
+			var owner_n: Node = asc.get_owner_actor()
+			var label: String = "%s (%s)" % [owner_n.name if owner_n != null else asc.name, asc.animation_adapter.get_adapter_kind()]
+			_actor_opt.add_item(label)
+	if _target_asc == null or not is_instance_valid(_target_asc) or not _known_ascs.has(_target_asc):
+		_target_asc = _known_ascs[0] if not _known_ascs.is_empty() else null
+	if _target_asc != null:
+		var i: int = _known_ascs.find(_target_asc)
+		if i >= 0:
+			_actor_opt.select(i)
+	refresh_view()
+
+
+func _on_actor_selected(idx: int) -> void:
+	if idx >= 0 and idx < _known_ascs.size():
+		_target_asc = _known_ascs[idx]
+		refresh_view()
+
+
+func _is_target_valid() -> bool:
+	return _target_asc != null and is_instance_valid(_target_asc)
+
+
+func refresh_view() -> void:
+	if _info_rtl == null:
+		return
+	if not _is_target_valid():
+		if _status_lbl != null:
+			_status_lbl.text = "No PFAbilitySystemComponent selected"
+		_info_rtl.text = "[color=#9aa8b8]Press Scan or attach PFAbilitySystemComponent to an actor.[/color]"
+		return
+
+	var snap: Dictionary = _target_asc.get_debug_snapshot()
+	if _status_lbl != null:
+		_status_lbl.text = "Actor: %s | Tick:%d | t=%.2fs | Anim:%s | %s" % [
+			String(snap["actor_name"]),
+			int(snap["simulation_tick"]),
+			float(snap["game_time"]),
+			String(snap["animation_adapter"]),
+			"PAUSED" if bool(snap["is_paused"]) else "LIVE"
+		]
+	if _pause_btn != null:
+		_pause_btn.text = "Resume" if bool(snap["is_paused"]) else "Pause"
+	if _cues_btn != null:
+		_cues_btn.text = "Cues:ON" if PFGameplayCueManager.global_cues_enabled else "Cues:OFF"
+
+	var lines: Array[String] = []
+
+	# Attributes
+	lines.append("[b][color=#8ee8ff]Attributes:[/color][/b]")
+	var attrs: Array = (snap["attributes"] as Dictionary).get("attributes", []) as Array
+	for a in attrs:
+		var aid: String = String(a["attribute_id"])
+		var bv: float = float(a["base"])
+		var ev: float = float(a["effective"])
+		var mods: Array = a.get("modifiers", []) as Array
+		var mod_s: String = ""
+		if not mods.is_empty():
+			var parts: Array[String] = []
+			for m in mods:
+				parts.append("%s(%.2f)" % [String(m["source_id"]), float(m["magnitude"])])
+			mod_s = " [color=#ffd68a][%s][/color]" % ", ".join(parts)
+		var val_txt: String = "%.1f" % ev if absf(ev - bv) < 0.01 else "%.1f -> %.1f" % [bv, ev]
+		lines.append("  %s: [b]%s[/b]%s" % [aid, val_txt, mod_s])
+
+	# Active Tags
+	var tag_snap: Dictionary = snap["tags"] as Dictionary
+	var tag_arr: Array = tag_snap.get("tags", []) as Array
+	lines.append("[b][color=#9ff59e]Active Tags (%d):[/color][/b]" % tag_arr.size())
+	if tag_arr.is_empty():
+		lines.append("  [color=#778394](none)[/color]")
+	else:
+		for td in tag_arr:
+			lines.append("  %s (x%d) [color=#8ba0b8]<- %s[/color]" % [String(td["tag"]), int(td["count"]), ", ".join(td["sources"])])
+
+	# Active Abilities
+	var ab_arr: Array = snap.get("active_abilities", []) as Array
+	lines.append("[b][color=#ffcf7d]Active Abilities (%d):[/color][/b]" % ab_arr.size())
+	if ab_arr.is_empty():
+		lines.append("  [color=#778394](none)[/color]")
+	else:
+		for ab in ab_arr:
+			var t_str: String = ", ".join(ab["tasks"]) if not (ab["tasks"] as Array).is_empty() else "-"
+			lines.append("  #%d %s [%s] commit=%s tasks=[%s]" % [
+				int(ab["activation_id"]), String(ab["ability_id"]), String(ab["state"]), str(ab["committed"]), t_str
+			])
+
+	# Active Effects
+	var eff_arr: Array = snap.get("active_effects", []) as Array
+	lines.append("[b][color=#d9a6ff]Active Effects (%d):[/color][/b]" % eff_arr.size())
+	if eff_arr.is_empty():
+		lines.append("  [color=#778394](none)[/color]")
+	else:
+		for ef in eff_arr:
+			var rem_s: String = "INF" if bool(ef["is_infinite"]) else "%.2fs" % float(ef["remaining_duration"])
+			var st_s: String = "x%d/%d" % [int(ef["stack_count"]), int(ef["max_stacks"])]
+			var p_s: String = " [PAUSED]" if bool(ef["paused"]) else ""
+			lines.append("  #%d %s %s (%s, ticks=%d)%s" % [int(ef["effect_handle"]), String(ef["effect_id"]), st_s, rem_s, int(ef["period_executions"]), p_s])
+
+	# Cooldowns
+	var cd_arr: Array = snap.get("cooldowns", []) as Array
+	lines.append("[b][color=#ff9898]Cooldowns (%d):[/color][/b]" % cd_arr.size())
+	for cd in cd_arr:
+		lines.append("  %s: %.2fs / %.2fs" % [String(cd["tag"]), float(cd["remaining"]), float(cd["total"])])
+
+	# Cues
+	var cue_snap: Dictionary = snap.get("cues", {}) as Dictionary
+	var cue_arr: Array = cue_snap.get("active_cues", []) as Array
+	lines.append("[b][color=#7de0ff]Active Cues (%d | exec=%d):[/color][/b]" % [cue_arr.size(), int(cue_snap.get("total_executed", 0))])
+	for c in cue_arr:
+		lines.append("  #%d %s (ref=%d, %s)" % [int(c["handle"]), String(c["cue_tag"]), int(c["ref_count"]), String(c["pos_source"])])
+
+	# Last Failure & Recent Events
+	var lf: Dictionary = snap.get("last_activation_failure", {}) as Dictionary
+	if not lf.is_empty():
+		lines.append("[color=#ff7b7b]Last Failure: %s -> %s (%s)[/color]" % [
+			String(lf.get("ability_id", "")), String(lf.get("failure_reason_name", "")), String(lf.get("message", ""))
+		])
+
+	var evs: Array = snap.get("recent_events", []) as Array
+	lines.append("[b][color=#b8c6d8]Recent Events (%d):[/color][/b]" % evs.size())
+	for i in range(maxi(0, evs.size() - 5), evs.size()):
+		var ev: Dictionary = evs[i] as Dictionary
+		lines.append("  t=%.2f %s (mag=%.1f)" % [float(ev.get("event_time", 0.0)), String(ev.get("event_tag", "")), float(ev.get("magnitude", 0.0))])
+
+	_info_rtl.text = "\n".join(lines)

@@ -455,14 +455,15 @@ func play_pose(
 		return int(st.get("instance_id", 0))
 
 	# Если на слое прерывается активный незавершённый экземпляр (даже если time дошёл до dur в этом же тике до flush!) —
-	# фиксируем прерывание и применяем cancel_policy, гарантируя единственный терминальный сигнал!
+	# сначала атомарно фиксируем смену состояния и регистрацию нового экземпляра, и ТОЛЬКО ПОТОМ отправляем сигналы!
+	# Это исключает перезапись нового экземпляра при повторном входе из обработчика clip_interrupted (v5.0 §3.1).
 	var prev_inst: int = int(st.get("instance_id", 0))
 	var prev_clip_nm: String = String(st.get("clip_name", ""))
 	var prev_still_active: bool = prev_inst > 0 and _instance_records.has(prev_inst) and int((_instance_records[prev_inst] as Dictionary)["state"]) == InstanceState.PLAYING
+	var emit_prev_interrupted: bool = false
 	if cur_clip != null and prev_still_active:
 		var prev_pol: String = String(st.get("cancel_policy", "suppress_pending"))
-		if _transition_instance_terminal(prev_inst, InstanceState.INTERRUPTED, "replaced_by:" + clip_name, prev_pol):
-			clip_interrupted.emit(layer_name, prev_clip_nm, prev_inst, "replaced_by:" + clip_name)
+		emit_prev_interrupted = _transition_instance_terminal(prev_inst, InstanceState.INTERRUPTED, "replaced_by:" + clip_name, prev_pol)
 
 	var prev_u: float = 0.0
 	if cur_clip != null:
@@ -507,7 +508,12 @@ func play_pose(
 	st["fade_speed"] = 1.0 / maxf(0.015, fade_sec) if fade_sec > 0.005 else 999.0
 	st["sprite_frame_idx"] = new_clip.sample_sprite_frame_index(start_u) if (start_u > 0.0001 and new_clip.has_sprite_frames()) else -1
 	_register_instance_record(new_inst, layer_name, clip_name, eff_loop, eff_pol)
-	clip_started.emit(layer_name, clip_name, new_inst)
+
+	# Отправляем внешние уведомления только ПОСЛЕ согласованной фиксации нового экземпляра!
+	if emit_prev_interrupted:
+		clip_interrupted.emit(layer_name, prev_clip_nm, prev_inst, "replaced_by:" + clip_name)
+	if int(st.get("instance_id", 0)) == new_inst and _instance_records.has(new_inst) and int((_instance_records[new_inst] as Dictionary)["state"]) == InstanceState.PLAYING:
+		clip_started.emit(layer_name, clip_name, new_inst)
 	return new_inst
 
 
@@ -695,10 +701,12 @@ func _enqueue_anim_event(
 	_next_event_id += 1
 	var eff_sock: String = rel_socket if rel_socket != "" else PFPixelPoseClip.infer_relevant_socket(ev_name, ev_cat)
 	var u_clamped: float = clampf(norm_time, 0.0, 1.0)
+	var l_prio: int = int((_pose_layers[layer_name] as Dictionary).get("priority", 0)) if _pose_layers.has(layer_name) else 0
 	_pending_events.append({
 		"event_id": _next_event_id,
 		"enqueued_seq": _next_event_id,
 		"layer": layer_name,
+		"layer_priority": l_prio,
 		"clip": clip.clip_name if clip != null else "",
 		"playback_instance_id": inst_id,
 		"cycle_index": cycle_idx,
@@ -862,11 +870,13 @@ func _advance_layer_time_and_events(
 		st["sprite_frame_idx"] = (clip.sprite_frames.size() - 1) if finished_now else clip.sample_sprite_frame_index(cur_u_nc)
 	if finished_now:
 		_next_event_id += 1
+		var fin_prio: int = int((_pose_layers[layer_name] as Dictionary).get("priority", 0)) if _pose_layers.has(layer_name) else 0
 		_pending_events.append({
 			"event_id": _next_event_id,
 			"enqueued_seq": _next_event_id,
 			"finished": true,
 			"layer": layer_name,
+			"layer_priority": fin_prio,
 			"clip": clip.clip_name,
 			"playback_instance_id": inst_id,
 			"cycle_index": cyc_nc,
@@ -874,6 +884,7 @@ func _advance_layer_time_and_events(
 			"simulation_tick": _sim_tick,
 			"event_time_in_tick": maxf(0.0, dur - cur_t_nc) / spd_div,
 			"tick_dt": tick_dt_val,
+			"occ_slot": 999999,
 		})
 	return finished_now
 
@@ -1102,11 +1113,13 @@ func evaluate_pose_into(dt: float, out_pose: PFPixelPose, auto_flush_events: boo
 			var spd: float = float(st["fade_speed"])
 			w = move_toward(w, tw, spd * safe_dt)
 			st["weight"] = w
+			# v5.0 §3.3: Вес управляет ТОЛЬКО визуальным вкладом, а не жизненным циклом игрового действия!
+			# Останавливаем визуальный fade-out при достижении 0, но активный playing-слой продолжает идти до естественного конца или Stop/Interrupt.
 			if w <= 0.001 and tw <= 0.001:
-				st["playing"] = false
-				st["visual_fading_out"] = false
-				st["use_fadeout_snapshot"] = false
-				continue
+				if bool(st.get("visual_fading_out", false)) or not bool(st["playing"]):
+					st["visual_fading_out"] = false
+					st["use_fadeout_snapshot"] = false
+					continue
 
 			# Продвигаем таймер crossfade (только для активных не-fadeout слоёв)
 			var xf_dur: float = float(st["xfade_dur"])
@@ -1253,6 +1266,28 @@ func _is_event_suppressed_by_layer_authority(item: Dictionary) -> bool:
 ##   отмена способности из обработчика 1-го события немедленно подавляет остальные события этого экземпляра в batch!
 ## - Гарантирует единственный терминальный сигнал (COMPLETED не смешивается с INTERRUPTED/CANCELLED/STOPPED).
 ## - Автоматически ограничивает размер emitted_keys и кеша завершённых экземпляров.
+## Детерминированный хронологический порядок событий нескольких слоёв внутри тика (v5.0 §3.4):
+## время возникновения -> нетерминальные раньше терминальных -> приоритет слоя (выше=раньше) -> порядок в клипе -> event_id.
+func _compare_pending_events(a: Dictionary, b: Dictionary) -> bool:
+	var ta: float = float(a.get("event_time_in_tick", 0.0))
+	var tb: float = float(b.get("event_time_in_tick", 0.0))
+	if absf(ta - tb) > 0.00001:
+		return ta < tb
+	var term_a: int = 1 if bool(a.get("finished", false)) else 0
+	var term_b: int = 1 if bool(b.get("finished", false)) else 0
+	if term_a != term_b:
+		return term_a < term_b
+	var pa: int = int(a.get("layer_priority", 0))
+	var pb: int = int(b.get("layer_priority", 0))
+	if pa != pb:
+		return pa > pb
+	var oa: int = int(a.get("occ_slot", 0))
+	var ob: int = int(b.get("occ_slot", 0))
+	if oa != ob:
+		return oa < ob
+	return int(a.get("event_id", 0)) < int(b.get("event_id", 0))
+
+
 func flush_pending_events() -> void:
 	if _flushing_events:
 		diag_reentrant_flush_blocked += 1
@@ -1265,6 +1300,8 @@ func flush_pending_events() -> void:
 	_flushing_events = true
 	var batch: Array[Dictionary] = _pending_events.duplicate()
 	_pending_events.clear()
+	if batch.size() > 1:
+		batch.sort_custom(_compare_pending_events)
 	_active_batch_size = batch.size()
 	var seen_batch: Dictionary = {}
 	for item in batch:

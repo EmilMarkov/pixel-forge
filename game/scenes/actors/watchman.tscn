@@ -13,6 +13,8 @@
 [ext_resource type="Script" path="res://addons/pixel_forge/effects/particles/pf_vfx_timeline.gd" id="11_83cbs"]
 [ext_resource type="Script" path="res://addons/pixel_forge/effects/particles/pf_vfx_cue.gd" id="12_0tjt2"]
 [ext_resource type="Script" path="res://addons/pixel_forge/effects/trails/pf_motion_trail_2d.gd" id="13_inok5"]
+[ext_resource type="Script" path="res://addons/pixel_forge/gameplay/abilities/pf_ability_system_component.gd" id="14_wasc"]
+[ext_resource type="Script" path="res://addons/pixel_forge/gameplay/cues/pf_gameplay_cue_manager.gd" id="15_wcue"]
 
 [sub_resource type="Resource" id="Resource_02yv0"]
 script = ExtResource("12_0tjt2")
@@ -191,3 +193,12 @@ color_mid = Color(0.8392157, 0.23137255, 0.29803923, 1)
 color_end = Color(0.22745098, 0.105882354, 0.27058825, 1)
 base_opacity = 0.74
 dissolve_strength = 0.85
+
+[node name="WatchmanCueManager" type="Node" parent="." unique_id=1387402301]
+script = ExtResource("15_wcue")
+skin_node_path = NodePath("../WatchmanSkin")
+trail_node_path = NodePath("../WatchmanWeaponTrail")
+
+[node name="WatchmanAbilitySystem" type="Node" parent="." unique_id=1387402302]
+script = ExtResource("14_wasc")
+simulation_mode = 1

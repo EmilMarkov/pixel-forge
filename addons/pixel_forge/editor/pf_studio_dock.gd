@@ -122,7 +122,7 @@ func _build_ui() -> void:
 	qa_scroll.add_child(_qa_box)
 
 	_status_lbl = Label.new()
-	_status_lbl.text = "Pixel Forge v4.2.1 — модули синхронизированы"
+	_status_lbl.text = "Pixel Forge v5.0 — модули синхронизированы"
 	_status_lbl.add_theme_color_override("font_color", Color("#9bb0c4"))
 	add_child(_status_lbl)
 
@@ -132,7 +132,7 @@ func _update_header_counts() -> void:
 		return
 	var en_cnt: int = _registry.get_enabled_modules().size()
 	var tot_cnt: int = _registry.modules.size()
-	_ver_lbl.text = "v4.2.1 (%d/%d)" % [en_cnt, tot_cnt]
+	_ver_lbl.text = "v5.0 (%d/%d)" % [en_cnt, tot_cnt]
 
 
 func _sync_module_row_visual(mid: String, is_on: bool) -> void:

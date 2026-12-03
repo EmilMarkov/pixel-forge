@@ -9,11 +9,13 @@ const REGISTRY_SCRIPT := preload("res://addons/pixel_forge/core/pf_registry.gd")
 const DOCK_SCRIPT := preload("res://addons/pixel_forge/editor/pf_studio_dock.gd")
 const INSPECTOR_SCRIPT := preload("res://addons/pixel_forge/editor/pf_inspector_plugin.gd")
 const ANIM_DOCK_SCRIPT := preload("res://addons/pixel_forge/editor/pf_animation_timeline_dock.gd")
+const GAMEPLAY_DOCK_SCRIPT := preload("res://addons/pixel_forge/editor/pf_gameplay_editor_dock.gd")
 
 var _registry: PFRegistry = null
 var _dock: PFStudioDock = null
 var _inspector: PFInspectorPlugin = null
 var _anim_dock: PFAnimationTimelineDock = null
+var _gameplay_dock: PFGameplayEditorDock = null
 
 # Состояние интерактивного 2D-редактирования суставов скелета и разметки спрайтов
 var _edit_skeleton: PFPixelSkeleton2D = null
@@ -40,6 +42,9 @@ func _enter_tree() -> void:
 	_anim_dock.set_undo_redo(get_undo_redo())
 	_anim_dock.annotation_changed.connect(update_overlays)
 	add_control_to_bottom_panel(_anim_dock, "PF Animator")
+
+	_gameplay_dock = GAMEPLAY_DOCK_SCRIPT.new()
+	add_control_to_bottom_panel(_gameplay_dock, "PF Gameplay")
 
 	var sel: EditorSelection = get_editor_interface().get_selection()
 	if sel != null and not sel.selection_changed.is_connected(_on_editor_selection_changed):
@@ -250,12 +255,18 @@ func _on_editor_selection_changed() -> void:
 				elif ch is PFPixelSkeleton2D and found_sk == null:
 					found_sk = ch as PFPixelSkeleton2D
 	_anim_dock.bind_selection(found_ctrl, found_anim, found_sk)
+	if _gameplay_dock != null:
+		_gameplay_dock.inspect_selection(nodes)
 
 
 func _exit_tree() -> void:
 	var sel: EditorSelection = get_editor_interface().get_selection()
 	if sel != null and sel.selection_changed.is_connected(_on_editor_selection_changed):
 		sel.selection_changed.disconnect(_on_editor_selection_changed)
+	if _gameplay_dock != null:
+		remove_control_from_bottom_panel(_gameplay_dock)
+		_gameplay_dock.queue_free()
+		_gameplay_dock = null
 	if _anim_dock != null:
 		remove_control_from_bottom_panel(_anim_dock)
 		_anim_dock.queue_free()

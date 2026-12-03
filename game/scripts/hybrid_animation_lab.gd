@@ -2473,6 +2473,105 @@ func _run_lab_qa() -> void:
 		]
 	)
 
+	# ------------------------------------------------------------------ T43: v5.0 §3.1–3.4 ANIMATION API INTEGRATION EDGE CASES
+	ac36.manual_step_mode = true
+	ac36.auto_locomotion_enabled = false
+	ac36.distance_sync_locomotion = false
+	ac36.set_display_mode(PFAnimationController2D.DisplayMode.HYBRID_PARTS)
+
+	# 3.1 Reentrancy via clip_interrupted (A replaced by B -> handler launches C on same layer!)
+	var re31 := {"c_id": 0, "started": [], "interrupted": []}
+	var id_a31: int = ac36.play_oneshot("strike", "upper", 0.0, 1.0, "suppress_pending", true)
+	var cb_int31 := func(ln: String, cn: String, iid: int, _rsn: String) -> void:
+		(re31["interrupted"] as Array).append("%s:%d" % [cn, iid])
+		if iid == id_a31 and ln == "upper" and int(re31["c_id"]) == 0:
+			re31["c_id"] = ac36.play_oneshot("hurt", "upper", 0.0, 1.0, "suppress_pending", true)
+	var cb_st31 := func(_ln: String, cn: String, iid: int) -> void:
+		(re31["started"] as Array).append("%s:%d" % [cn, iid])
+	ac36.clip_interrupted.connect(cb_int31)
+	ac36.clip_started.connect(cb_st31)
+	var id_b31: int = ac36.play_oneshot("interaction", "upper", 0.0, 1.0, "suppress_pending", true)
+	ac36.clip_interrupted.disconnect(cb_int31)
+	ac36.clip_started.disconnect(cb_st31)
+	var id_c31: int = int(re31["c_id"])
+	var active_upper_id: int = int(ac36.get_playback_state("upper").get("instance_id", 0))
+	var ok_31: bool = (
+		id_c31 > 0
+		and active_upper_id == id_c31
+		and String(ac36.get_playback_instance_state(id_a31).get("state_name", "")) == "INTERRUPTED"
+		and String(ac36.get_playback_instance_state(id_b31).get("state_name", "")) == "INTERRUPTED"
+		and String(ac36.get_playback_instance_state(id_c31).get("state_name", "")) == "PLAYING"
+		and not (re31["started"] as Array).has("interaction:%d" % id_b31)
+	)
+	ac36.stop_layer("upper", 0.0)
+
+	# 3.2 Lazy Snapshot Transform Freeze (teleport character +140px AFTER step before reading snapshot!)
+	var saved_pos32: Vector2 = hero.global_position
+	hero.global_position = Vector2(72.0, 224.0)
+	ac36.step_fixed_tick(0.016)
+	var live_pelvis_x32: float = hero.skeleton.get_joint_world("pelvis").x
+	hero.global_position = Vector2(212.0, 224.0)
+	var snap32: Dictionary = ac36.get_final_animation_snapshot()
+	var snap_log_px32: float = ((snap32["logical_joints"] as Dictionary).get("pelvis", Vector2.ZERO) as Vector2).x
+	var snap_vis_px32: float = ((snap32["visual_joints"] as Dictionary).get("pelvis", Vector2.ZERO) as Vector2).x
+	var ok_32: bool = absf(snap_log_px32 - live_pelvis_x32) < 1.0 and absf(snap_vis_px32 - live_pelvis_x32) < 2.0
+	hero.global_position = saved_pos32
+	ac36.step_fixed_tick(0.016)
+
+	# 3.3 Zero-weight layer lifecycle (weight=0 skips visual blend ONLY, action still completes cleanly!)
+	var fin33 := {"done": false}
+	var cb_fin33 := func(ln: String, _cn: String, iid: int) -> void:
+		if ln == "upper":
+			fin33["done"] = true
+			fin33["id"] = iid
+	ac36.clip_finished.connect(cb_fin33)
+	var id_zw33: int = ac36.play_oneshot("hurt", "upper", 0.0, 1.0, "suppress_pending", true)
+	hero.animator.set_pose_layer_weight("upper", 0.0)
+	for _zwf in 40:
+		ac36.step_fixed_tick(0.02)
+	ac36.clip_finished.disconnect(cb_fin33)
+	var ok_33: bool = bool(fin33["done"]) and int(fin33.get("id", 0)) == id_zw33 and String(ac36.get_playback_instance_state(id_zw33).get("state_name", "")) == "COMPLETED"
+
+	# 3.4 Multi-layer chronological event ordering within same physics tick!
+	var cl_b34 := PFPixelPoseClip.new()
+	cl_b34.clip_name = "_qa_order_base"
+	cl_b34.duration = 0.10
+	cl_b34.loop = false
+	cl_b34.add_keyframe(0.0, PFPixelPose.new())
+	cl_b34.add_keyframe(1.0, PFPixelPose.new())
+	cl_b34.add_event(0.15, "base_late", "gameplay") # t = 0.015s
+	var cl_u34 := PFPixelPoseClip.new()
+	cl_u34.clip_name = "_qa_order_upper"
+	cl_u34.duration = 0.10
+	cl_u34.loop = false
+	cl_u34.add_keyframe(0.0, PFPixelPose.new())
+	cl_u34.add_keyframe(1.0, PFPixelPose.new())
+	cl_u34.add_event(0.05, "upper_early", "gameplay") # t = 0.005s
+	hero.animator.register_pose_clip(cl_b34)
+	hero.animator.register_pose_clip(cl_u34)
+	var ord34: Array[String] = []
+	var cb_ev34 := func(ei: Dictionary) -> void:
+		var en: String = String(ei.get("event", ""))
+		if en == "base_late" or en == "upper_early":
+			ord34.append(en)
+	ac36.animation_event.connect(cb_ev34)
+	ac36.play_oneshot("_qa_order_base", "base", 0.0, 1.0, "suppress_pending", true)
+	ac36.play_oneshot("_qa_order_upper", "upper", 0.0, 1.0, "suppress_pending", true)
+	ac36.step_fixed_tick(0.025)
+	ac36.animation_event.disconnect(cb_ev34)
+	var ok_34: bool = ord34 == ["upper_early", "base_late"]
+	ac36.stop_layer("upper", 0.0)
+	ac36.manual_step_mode = false
+	ac36.distance_sync_locomotion = true
+	ac36.auto_locomotion_enabled = true
+	ac36.play_loop("idle", "base", 0.0, 1.0)
+	_qa_check(
+		ok_31 and ok_32 and ok_33 and ok_34,
+		"T43 (v5.0 §3): Reentrant interrupt=%s, LazySnapFreeze=%s (%.1f vs %.1f), ZeroWeightComplete=%s, MultiLayerChronoOrder=%s (%s)" % [
+			str(ok_31), str(ok_32), snap_log_px32, live_pelvis_x32, str(ok_33), str(ok_34), str(ord34)
+		]
+	)
+
 	# ------------------------------------------------------------------ T15: ЧЕСТНЫЙ ПРОФИЛИРОВЩИК (1 ПЕРСОНАЖ + 10 ПЕРСОНАЖЕЙ ОДНОВРЕМЕННО!)
 	_apply_lab_preset(LabPreset.HYBRID_PARTS)
 	hero.anim_controller.reset_profiler()

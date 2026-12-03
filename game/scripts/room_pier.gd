@@ -46,6 +46,8 @@ var _gate_light: PFLight2D = null
 var _hero_ref: Node2D = null
 var _exit_triggered: bool = false
 var _scene_bound: bool = false
+var _wet_env_acc: float = 0.0
+var _wet_effect_res: PFGameplayEffect = null
 
 
 static func sample_terrain_y(_wx: float) -> float:
@@ -215,7 +217,18 @@ func _on_pier_bell_rung(_id: String, _wpos: Vector2) -> void:
 	pier_bell_rung.emit()
 
 
-func _process(_delta: float) -> void:
+func _process(delta: float) -> void:
+	# Экологическое взаимодействие мира (v5.0 §49.4): дождь накладывает Gameplay Effect `status.wet` на Миру!
+	if weather != null and weather.rain_intensity > 0.15 and _hero_ref != null and is_instance_valid(_hero_ref):
+		_wet_env_acc += delta
+		if _wet_env_acc >= 0.45:
+			_wet_env_acc = 0.0
+			var h_asc: Node = PFTargetingQuery2D.resolve_asc_for_node(_hero_ref)
+			if h_asc != null and h_asc.has_method("apply_effect_to_self"):
+				if _wet_effect_res == null:
+					_wet_effect_res = PFStandardAbilityLibrary.make_wet_effect(2.6)
+				h_asc.call("apply_effect_to_self", _wet_effect_res)
+
 	if gate_open and not _exit_triggered and _hero_ref != null and is_instance_valid(_hero_ref):
 		if _hero_ref.global_position.x >= exit_x:
 			_exit_triggered = true

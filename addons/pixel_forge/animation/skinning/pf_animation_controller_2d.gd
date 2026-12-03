@@ -146,6 +146,10 @@ var _completed_header: Dictionary = {}
 var _completed_snapshot: Dictionary = {}
 var _completed_snapshot_dirty: bool = true
 var _completed_snapshot_pass_id: int = 0
+var _completed_skel_xform: Transform2D = Transform2D.IDENTITY
+var _completed_skin_xform: Transform2D = Transform2D.IDENTITY
+var _completed_has_skel_xform: bool = false
+var _completed_has_skin_xform: bool = false
 var _sim_time: float = 0.0
 var _pass_counter: int = 0
 var _prev_world_pos: Vector2 = Vector2.ZERO
@@ -1130,6 +1134,10 @@ func _capture_completed_snapshot() -> void:
 	}
 	_completed_snapshot_dirty = true
 	_completed_snapshot_pass_id = _pass_counter
+	_completed_has_skel_xform = (skeleton != null and skeleton.is_inside_tree())
+	_completed_skel_xform = skeleton.global_transform if _completed_has_skel_xform else Transform2D.IDENTITY
+	_completed_has_skin_xform = (skin != null and skin.is_inside_tree())
+	_completed_skin_xform = skin.global_transform if _completed_has_skin_xform else Transform2D.IDENTITY
 	_final_snapshot["pass_id"] = _pass_counter
 	_final_snapshot["sim_time"] = _sim_time
 	_final_snapshot["clip_id"] = top_clip
@@ -1139,25 +1147,67 @@ func _capture_completed_snapshot() -> void:
 func _materialize_completed_snapshot() -> void:
 	if _completed_header.is_empty():
 		_capture_completed_snapshot()
+	var sk_corr: Transform2D = Transform2D.IDENTITY
+	var apply_sk_corr: bool = false
+	if _completed_has_skel_xform and skeleton != null and skeleton.is_inside_tree():
+		var cur_sk_xf: Transform2D = skeleton.global_transform
+		if not cur_sk_xf.is_equal_approx(_completed_skel_xform):
+			sk_corr = _completed_skel_xform * cur_sk_xf.affine_inverse()
+			apply_sk_corr = true
+	var skin_corr: Transform2D = Transform2D.IDENTITY
+	var apply_skin_corr: bool = false
+	if _completed_has_skin_xform and skin != null and skin.is_inside_tree():
+		var cur_skin_xf: Transform2D = skin.global_transform
+		if not cur_skin_xf.is_equal_approx(_completed_skin_xform):
+			skin_corr = _completed_skin_xform * cur_skin_xf.affine_inverse()
+			apply_skin_corr = true
+
 	var logical_joints_w: Dictionary = {}
 	var logical_sockets_w: Dictionary = {}
 	if skeleton != null and not skeleton.joints.is_empty():
 		for jn in ["pelvis", "upper_pelvis", "neck", "shoulder_n", "elbow_n", "hand_n", "shoulder_f", "elbow_f", "hand_f", "hip_n", "knee_n", "ankle_n", "heel_n", "sole_n", "toe_n", "hip_f", "knee_f", "ankle_f", "heel_f", "sole_f", "toe_f"]:
 			if skeleton.joints.has(jn):
-				logical_joints_w[jn] = skeleton.get_joint_world(jn)
+				var jw: Vector2 = skeleton.get_joint_world(jn)
+				logical_joints_w[jn] = (sk_corr * jw) if apply_sk_corr else jw
 		for sn in ["item_root", "item_tip", "weapon_fx", "grip", "trail_start", "trail_end"]:
-			logical_sockets_w[sn] = get_logical_socket_world(sn)
+			var sw: Vector2 = get_logical_socket_world(sn)
+			logical_sockets_w[sn] = (sk_corr * sw) if apply_sk_corr else sw
 	var rp: Dictionary = skin.get_rendered_pose_snapshot() if skin != null else {}
+	var vis_joints_w: Dictionary = _remap_vec2_dict(rp.get("visual_joints_world", {}) as Dictionary, skin_corr, apply_skin_corr)
+	var vis_sockets_w: Dictionary = _remap_vec2_dict(rp.get("visual_sockets_world", {}) as Dictionary, skin_corr, apply_skin_corr)
+	var vis_contacts_w: Dictionary = _remap_vec2_dict(rp.get("visual_contacts_world", {}) as Dictionary, skin_corr, apply_skin_corr)
+	var part_xforms: Dictionary = (rp.get("part_transforms", {}) as Dictionary).duplicate(true)
+	if apply_skin_corr:
+		for pk in part_xforms.keys():
+			var pt: Variant = part_xforms[pk]
+			if pt is Dictionary and (pt as Dictionary).has("world_pos") and (pt as Dictionary)["world_pos"] is Vector2:
+				(pt as Dictionary)["world_pos"] = skin_corr * ((pt as Dictionary)["world_pos"] as Vector2)
+
 	_completed_snapshot = _completed_header.duplicate(true)
 	_completed_snapshot["logical_joints"] = logical_joints_w
 	_completed_snapshot["logical_sockets"] = logical_sockets_w
-	_completed_snapshot["visual_joints"] = rp.get("visual_joints_world", {})
-	_completed_snapshot["visual_sockets"] = rp.get("visual_sockets_world", {})
-	_completed_snapshot["visual_contacts"] = rp.get("visual_contacts_world", {})
+	_completed_snapshot["visual_joints"] = vis_joints_w
+	_completed_snapshot["visual_sockets"] = vis_sockets_w
+	_completed_snapshot["visual_contacts"] = vis_contacts_w
 	_completed_snapshot["socket_validity"] = rp.get("socket_validity", {})
 	_completed_snapshot["selected_textures"] = rp.get("selected_textures", {})
-	_completed_snapshot["part_transforms"] = rp.get("part_transforms", {})
+	_completed_snapshot["part_transforms"] = part_xforms
 	_completed_snapshot_dirty = false
+
+
+func _remap_vec2_dict(src: Dictionary, xf: Transform2D, apply_xf: bool) -> Dictionary:
+	if not apply_xf:
+		return src.duplicate(true)
+	var out: Dictionary = {}
+	for k in src.keys():
+		var v: Variant = src[k]
+		if v is Vector2:
+			out[k] = xf * (v as Vector2)
+		elif v is Dictionary:
+			out[k] = _remap_vec2_dict(v as Dictionary, xf, true)
+		else:
+			out[k] = v
+	return out
 
 
 ## Возвращает безопасную неизменяемую копию снимка последнего завершённого вычислительного прохода.

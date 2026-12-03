@@ -20,6 +20,8 @@ const ROOM_HEIGHT := 272.0
 var great_bell: BellMechanism = null
 var curtain: PFClothCurtain2D = null
 var spider: PFMultiLegCreature2D = null
+var spider_asc: PFAbilitySystemComponent = null
+var spider_cue_manager: PFGameplayCueManager = null
 var decal_manager: PFDecalManager2D = null
 var altar_fluid: PFGridFluid2D = null
 var altar_cam_zone: PFCameraZone2D = null
@@ -83,6 +85,19 @@ func _bind_scene_nodes() -> void:
 
 	if spider != null:
 		spider.set_ground_sampler(Callable(RoomBellHall, "sample_terrain_y"))
+		spider_asc = spider.get_node_or_null("SpiderAbilitySystem") as PFAbilitySystemComponent
+		spider_cue_manager = spider.get_node_or_null("SpiderCueManager") as PFGameplayCueManager
+		if spider_asc != null:
+			spider_asc.set_owner_actor(spider)
+			spider_asc.set_cue_manager(spider_cue_manager)
+			if spider_cue_manager != null:
+				PFStandardAbilityLibrary.register_all_standard_cues(spider_cue_manager)
+				spider_cue_manager.bind_presentation_nodes({"vfx_parent": self, "skin": spider})
+			var sp_defs: Array[PFAttributeDefinition] = PFStandardAbilityLibrary.make_standard_actor_attributes(60.0, 40.0, 0.0, 1.0, 8.0, 1.0)
+			spider_asc.attributes.initialize_from_definitions(sp_defs)
+			spider_asc.tags.add_tag_owned("team.enemy", "spider_init", "initial", "spider_init")
+			spider_asc.tags.add_tag_owned("target.creature", "spider_init", "initial", "spider_init")
+			spider_asc.tags.add_tag_owned("state.alive", "spider_init", "initial", "spider_init")
 
 	if tile_decorator != null and tile_layer != null:
 		if tile_decorator.tilemap_layer_path == NodePath(""):
@@ -191,10 +206,16 @@ func _on_great_bell_rung(_id: String, _wpos: Vector2) -> void:
 
 func _process(delta: float) -> void:
 	var dt: float = minf(delta, 0.033)
-	_spider_t += dt
 
-	# Паук с Tripod IK плавно переступает через каменный подиум мастерской (без 16px телепортации по Y!)
+	# Паук с Tripod IK управляется скоростью из GAS (Haste/Stunned/Dead влияют на процедурное существо без гуманоидного рига!)
 	if spider != null:
+		var spd_mult: float = 1.0
+		var spider_frozen: bool = false
+		if spider_asc != null:
+			spd_mult = spider_asc.get_attribute_value("movement_speed", 1.0)
+			spider_frozen = spider_asc.has_tag("state.stunned") or spider_asc.has_tag("state.dead")
+		if not spider_frozen:
+			_spider_t += dt * spd_mult
 		var sx: float = spider_patrol_center_x + sin(_spider_t * spider_patrol_speed) * spider_patrol_radius_x
 		var target_sy: float = sample_terrain_y(sx) - 10.0
 		var smooth_sy: float = PFGrid.damp_float(spider.global_position.y, target_sy, 8.5, dt)

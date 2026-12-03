@@ -14,6 +14,8 @@
 [ext_resource type="Script" path="res://addons/pixel_forge/effects/trails/pf_afterimage_emitter_2d.gd" id="12_e1sfm"]
 [ext_resource type="Script" path="res://addons/pixel_forge/effects/trails/pf_motion_trail_2d.gd" id="13_2amev"]
 [ext_resource type="Script" path="res://addons/pixel_forge/effects/distortion/pf_footprint_emitter_2d.gd" id="14_p08iq"]
+[ext_resource type="Script" path="res://addons/pixel_forge/gameplay/abilities/pf_ability_system_component.gd" id="15_gasc"]
+[ext_resource type="Script" path="res://addons/pixel_forge/gameplay/cues/pf_gameplay_cue_manager.gd" id="16_gcue"]
 
 [sub_resource type="CanvasItemMaterial" id="CanvasItemMaterial_cxnwd"]
 light_mode = 1
@@ -191,3 +193,16 @@ dissolve_strength = 0.82
 [node name="HeroFootprints" type="Node2D" parent="." unique_id=2041273794]
 script = ExtResource("14_p08iq")
 auto_distance_mode = false
+
+[node name="HeroCueManager" type="Node" parent="." unique_id=2041273801]
+script = ExtResource("16_gcue")
+is_local_player = true
+skin_node_path = NodePath("../HeroSkin")
+trail_node_path = NodePath("../HeroWeaponTrail")
+afterimage_node_path = NodePath("../HeroDashAfterimage")
+
+[node name="HeroAbilitySystem" type="Node" parent="." unique_id=2041273802]
+script = ExtResource("15_gasc")
+simulation_mode = 1
+auto_handle_death = false
+is_local_player = true

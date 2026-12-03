@@ -39,6 +39,8 @@
 [ext_resource type="Script" path="res://addons/pixel_forge/camera/pf_camera_zone_2d.gd" id="37_aud8j"]
 [ext_resource type="Script" path="res://addons/pixel_forge/audio/pf_acoustic_zone_2d.gd" id="38_16qpx"]
 [ext_resource type="Script" path="res://addons/pixel_forge/audio/pf_occluded_audio_2d.gd" id="39_pvmqm"]
+[ext_resource type="Script" path="res://addons/pixel_forge/gameplay/abilities/pf_ability_system_component.gd" id="40_sasc"]
+[ext_resource type="Script" path="res://addons/pixel_forge/gameplay/cues/pf_gameplay_cue_manager.gd" id="41_scue"]
 
 [node name="RoomBellHall" type="Node2D" unique_id=429683146]
 texture_filter = 1
@@ -500,6 +502,15 @@ body_color = Color(0.22745098, 0.19607843, 0.1764706, 1)
 limb_color = Color(0.69803923, 0.5647059, 0.3764706, 1)
 outline_color = Color(0.07058824, 0.05490196, 0.07058824, 1)
 eye_color = Color(0.49803922, 0.9411765, 0.9019608, 1)
+
+[node name="SpiderCueManager" type="Node" parent="ClockworkSpider" unique_id=2054928901]
+script = ExtResource("41_scue")
+skin_node_path = NodePath("..")
+
+[node name="SpiderAbilitySystem" type="Node" parent="ClockworkSpider" unique_id=2054928902]
+script = ExtResource("40_sasc")
+simulation_mode = 1
+auto_bind_animation = false
 
 [node name="AltarResonanceFluid" type="Node2D" parent="." unique_id=1377890847]
 modulate = Color(1, 1, 1, 0.44)
