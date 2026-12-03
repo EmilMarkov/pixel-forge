@@ -24,6 +24,57 @@ var _owner_handles: Dictionary = {}      # owner_key: String -> Array[int]
 var _next_handle: int = 1
 var _version: int = 0
 
+var _batch_depth: int = 0
+var _deferred_events: Array[Dictionary] = []
+var _batch_dirty: bool = false
+const MAX_DEFERRED_TAG_EVENTS := 512
+var deferred_event_overflows: int = 0
+
+
+func begin_batch() -> void:
+	_batch_depth += 1
+
+
+func commit_batch() -> void:
+	if _batch_depth <= 0:
+		return
+	_batch_depth -= 1
+	if _batch_depth > 0:
+		return
+	if _deferred_events.is_empty() and not _batch_dirty:
+		return
+	var events: Array[Dictionary] = _deferred_events.duplicate()
+	var had_dirty: bool = _batch_dirty
+	_deferred_events.clear()
+	_batch_dirty = false
+	for ev in events:
+		var kind: String = String(ev["kind"])
+		var tag: String = String(ev["tag"])
+		if kind == "added":
+			# Не шлём устаревшее tag_added, если тег успели снять ещё внутри той же транзакции!
+			if int(_exact_counts.get(tag, 0)) > 0:
+				tag_added.emit(tag, int(ev["new_count"]), String(ev["source_id"]))
+		elif kind == "removed":
+			# Не шлём ложный tag_removed, если другой источник удерживает или перевыдал тег!
+			if int(_exact_counts.get(tag, 0)) == 0:
+				tag_removed.emit(tag, String(ev["source_id"]))
+		elif kind == "count":
+			tag_count_changed.emit(tag, int(ev["old_count"]), int(ev["new_count"]))
+	if had_dirty:
+		tags_changed.emit()
+
+
+func get_pending_notification_count() -> int:
+	return _deferred_events.size() + (1 if _batch_dirty else 0)
+
+
+func _enqueue_tag_event(ev: Dictionary) -> void:
+	if _deferred_events.size() >= MAX_DEFERRED_TAG_EVENTS:
+		deferred_event_overflows += 1
+		push_warning("PFGameplayTagContainer: deferred tag event limit (%d) exceeded." % MAX_DEFERRED_TAG_EVENTS)
+		return
+	_deferred_events.append(ev)
+
 
 static func normalize_tag(raw_tag: String) -> String:
 	return raw_tag.strip_edges().to_lower()
@@ -132,7 +183,13 @@ func add_tag_owned(
 
 	_version += 1
 
-	# Сигналы отправляются ТОЛЬКО после полной фиксации состояния.
+	# Сигналы отправляются ТОЛЬКО после полной фиксации состояния (или откладываются до конца транзакции).
+	if _batch_depth > 0:
+		if old_count == 0:
+			_enqueue_tag_event({"kind": "added", "tag": tag, "new_count": new_count, "source_id": source_id})
+		_enqueue_tag_event({"kind": "count", "tag": tag, "old_count": old_count, "new_count": new_count})
+		_batch_dirty = true
+		return handle
 	if old_count == 0:
 		tag_added.emit(tag, new_count, source_id)
 	tag_count_changed.emit(tag, old_count, new_count)
@@ -188,6 +245,12 @@ func remove_tag_handle(handle: int) -> bool:
 
 	_version += 1
 
+	if _batch_depth > 0:
+		if old_count > 0 and new_count == 0:
+			_enqueue_tag_event({"kind": "removed", "tag": tag, "source_id": source_id})
+		_enqueue_tag_event({"kind": "count", "tag": tag, "old_count": old_count, "new_count": new_count})
+		_batch_dirty = true
+		return true
 	if old_count > 0 and new_count == 0:
 		tag_removed.emit(tag, source_id)
 	tag_count_changed.emit(tag, old_count, new_count)
@@ -196,11 +259,15 @@ func remove_tag_handle(handle: int) -> bool:
 
 
 func remove_tag_handles(handles: Array) -> int:
+	if handles.is_empty():
+		return 0
 	var removed: int = 0
 	var copy_list: Array = handles.duplicate()
+	begin_batch()
 	for h in copy_list:
 		if remove_tag_handle(int(h)):
 			removed += 1
+	commit_batch()
 	return removed
 
 
@@ -251,6 +318,31 @@ func has_tag_exact(raw_tag: String) -> bool:
 	if tag.is_empty():
 		return false
 	return int(_exact_counts.get(tag, 0)) > 0
+
+
+## Проверяет наличие тега (с иерархией), предоставленного НЕ указанным владельцем (для deferred Commit без самоблокировки, v5.0.1 §19).
+func has_tag_from_other_owner(raw_tag: String, excluded_owner_handle: Variant, exact: bool = false) -> bool:
+	var tag: String = normalize_tag(raw_tag)
+	if tag.is_empty():
+		return false
+	var excl_key: String = _make_owner_key(excluded_owner_handle)
+	for h in _handles.keys():
+		var rec: Dictionary = _handles[h] as Dictionary
+		if excl_key != "" and String(rec["owner_key"]) == excl_key:
+			continue
+		var rtag: String = String(rec["tag"])
+		var matched: bool = (rtag == tag) if exact else tag_matches_hierarchy(rtag, tag)
+		if matched:
+			return true
+	return false
+
+
+func get_matching_tags_from_other_owner(query_tags: PackedStringArray, excluded_owner_handle: Variant, exact: bool = false) -> PackedStringArray:
+	var matched_tags := PackedStringArray()
+	for t in query_tags:
+		if has_tag_from_other_owner(String(t), excluded_owner_handle, exact):
+			matched_tags.append(normalize_tag(String(t)))
+	return matched_tags
 
 
 func has_any(tags: PackedStringArray, exact: bool = false) -> bool:

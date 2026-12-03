@@ -15,6 +15,10 @@ enum Operation {
 	CLAMP_MAX = 6,
 }
 
+const OPERATION_NAMES: Array[String] = [
+	"ADD", "PERCENT_ADD", "MULTIPLY", "DIVIDE", "OVERRIDE", "CLAMP_MIN", "CLAMP_MAX"
+]
+
 @export var attribute_id: String = ""
 @export var operation: Operation = Operation.ADD
 @export var magnitude: float = 0.0

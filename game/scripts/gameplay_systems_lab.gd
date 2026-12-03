@@ -13,6 +13,7 @@ extends Node2D
 
 const HERO_SCENE := preload("res://game/scenes/actors/hero.tscn")
 const WATCHMAN_SCENE := preload("res://game/scenes/actors/watchman.tscn")
+const V501_QA := preload("res://game/scripts/gameplay_v501_qa_suite.gd")
 
 var hero: HeroController = null
 var watchman: WatchmanEnemy = null
@@ -490,6 +491,7 @@ func _make_isolated_asc(actor_name: String, max_hp: float = 100.0) -> Dictionary
 	add_child(n)
 	var asc := PFAbilitySystemComponent.new()
 	asc.name = actor_name + "_ASC"
+	asc.stable_actor_id = actor_name
 	asc.auto_bind_animation = false
 	asc.simulation_mode = PFAbilitySystemComponent.SimulationMode.MANUAL
 	n.add_child(asc)
@@ -515,6 +517,7 @@ func _run_full_gameplay_qa() -> void:
 	_qa_g11_multi_hz_and_clock()
 	_qa_g12_long_run_memory_stress()
 	_qa_g13_scalability_profiler()
+	V501_QA.run_all(self)
 
 	# Живая визуализация для скриншотов отладчика и всех акторов
 	hero.ability_system.try_activate_ability("haste")
@@ -524,6 +527,7 @@ func _run_full_gameplay_qa() -> void:
 	spider_asc.apply_effect_to_self(PFStandardAbilityLibrary.make_wet_effect(5.0))
 	_debugger.refresh_actor_list()
 	_debugger.set_target_asc(hero.ability_system)
+	_debugger.set_advanced_mode(true)
 	_debugger.refresh_view()
 	await _wait_frames(4)
 	await _capture_shot("02_lab_debugger_active_state.png")

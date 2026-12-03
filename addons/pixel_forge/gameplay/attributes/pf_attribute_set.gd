@@ -37,6 +37,9 @@ var _tag_container: PFGameplayTagContainer = null
 
 var _batch_depth: int = 0
 var _batch_snapshots: Dictionary = {}   # attr_id -> {old_base, old_eff, source_id}
+var _batch_deferred_signals: Array[Dictionary] = []
+const MAX_BATCH_DEFERRED_SIGNALS := 512
+var batch_signal_overflows: int = 0
 
 var has_dependency_cycle: bool = false
 var cycle_attributes: Array[String] = []
@@ -163,6 +166,38 @@ func get_min_value(attr_id: String) -> float:
 	return -INF
 
 
+## Эффективный нижний предел с учётом активных CLAMP_MIN модификаторов (v5.0.1 §9).
+func get_effective_min_value(attr_id: String) -> float:
+	var lo: float = get_min_value(attr_id)
+	var handles: Array = _attr_modifiers.get(attr_id, []) as Array
+	if handles.is_empty():
+		return lo
+	for h in handles:
+		if not _modifiers.has(h):
+			continue
+		var rec: Dictionary = _modifiers[h] as Dictionary
+		if int(rec["operation"]) == PFAttributeModifier.Operation.CLAMP_MIN and _is_modifier_active(rec):
+			var mag: float = float(rec["magnitude"])
+			lo = maxf(lo, mag) if lo > -INF else mag
+	return lo
+
+
+## Эффективный верхний предел с учётом активных CLAMP_MAX модификаторов (v5.0.1 §9).
+func get_effective_max_value(attr_id: String) -> float:
+	var hi: float = get_max_value(attr_id)
+	var handles: Array = _attr_modifiers.get(attr_id, []) as Array
+	if handles.is_empty():
+		return hi
+	for h in handles:
+		if not _modifiers.has(h):
+			continue
+		var rec: Dictionary = _modifiers[h] as Dictionary
+		if int(rec["operation"]) == PFAttributeModifier.Operation.CLAMP_MAX and _is_modifier_active(rec):
+			var mag: float = float(rec["magnitude"])
+			hi = minf(hi, mag) if hi < INF else mag
+	return hi
+
+
 func _rebuild_dependency_order() -> void:
 	_eval_order.clear()
 	_dependents.clear()
@@ -227,6 +262,9 @@ func commit_batch() -> void:
 		return
 	var snaps: Dictionary = _batch_snapshots.duplicate(true)
 	_batch_snapshots.clear()
+	var deferred: Array[Dictionary] = _batch_deferred_signals.duplicate()
+	_batch_deferred_signals.clear()
+
 	for aid in _eval_order:
 		if not snaps.has(aid):
 			continue
@@ -237,6 +275,36 @@ func commit_batch() -> void:
 			float(s["old_eff"]),
 			String(s["source_id"])
 		)
+
+	for ev in deferred:
+		_dispatch_deferred_signal(ev)
+
+
+func _queue_or_emit_signal(ev: Dictionary) -> void:
+	if _batch_depth > 0:
+		if _batch_deferred_signals.size() >= MAX_BATCH_DEFERRED_SIGNALS:
+			batch_signal_overflows += 1
+			push_warning("PFAttributeSet: deferred batch signal limit (%d) exceeded." % MAX_BATCH_DEFERRED_SIGNALS)
+			return
+		_batch_deferred_signals.append(ev)
+	else:
+		_dispatch_deferred_signal(ev)
+
+
+func _dispatch_deferred_signal(ev: Dictionary) -> void:
+	match String(ev.get("kind", "")):
+		"resource_spent":
+			resource_spent.emit(String(ev["attr"]), float(ev["amount"]), float(ev["remaining"]), String(ev["source_id"]))
+		"resource_restored":
+			resource_restored.emit(String(ev["attr"]), float(ev["amount"]), float(ev["current"]), String(ev["source_id"]))
+		"modifier_added":
+			modifier_added.emit(int(ev["handle"]), String(ev["attr"]), String(ev["source_id"]))
+		"modifier_removed":
+			modifier_removed.emit(int(ev["handle"]), String(ev["attr"]), String(ev["source_id"]))
+
+
+func get_pending_notification_count() -> int:
+	return _batch_snapshots.size() + _batch_deferred_signals.size()
 
 
 func set_base_value(attr_id: String, new_base: float, source_id: String = "manual") -> float:
@@ -268,41 +336,165 @@ func modify_base_value(attr_id: String, delta: float, source_id: String = "manua
 
 func can_afford(costs: Dictionary) -> Dictionary:
 	var missing: Dictionary = {}
+	var config_errors: Dictionary = {}
 	for k in costs.keys():
 		var aid: String = String(k)
-		var req: float = maxf(0.0, float(costs[k]))
+		var raw_v: Variant = costs[k]
+		if typeof(raw_v) != TYPE_FLOAT and typeof(raw_v) != TYPE_INT:
+			config_errors[aid] = "non_numeric_cost"
+			continue
+		var req: float = float(raw_v)
+		if is_nan(req) or is_inf(req) or req < 0.0:
+			config_errors[aid] = "invalid_cost_value"
+			continue
 		if req <= 0.0:
 			continue
 		if not _definitions.has(aid):
+			config_errors[aid] = "undefined_attribute"
 			missing[aid] = {"required": req, "available": 0.0, "deficit": req}
 			continue
-		var avail: float = float(_effective_values[aid])
-		if avail + 0.00001 < req:
-			missing[aid] = {"required": req, "available": avail, "deficit": req - avail}
-	return {"ok": missing.is_empty(), "missing": missing}
+		var def: PFAttributeDefinition = _definitions[aid] as PFAttributeDefinition
+		var eps: float = maxf(0.00001, def.precision_epsilon)
+		if not def.is_spendable_resource():
+			config_errors[aid] = "non_spendable_attribute"
+			continue
+		var lo: float = get_effective_min_value(aid)
+		var hi: float = get_effective_max_value(aid)
+		if lo > -INF and hi < INF and lo > hi + eps:
+			config_errors[aid] = "inconsistent_bounds"
+			continue
+		var cur_val: float = float(_effective_values[aid])
+		var spendable: float = (cur_val - lo) if lo > -INF else cur_val
+		spendable = maxf(0.0, spendable)
+		if spendable + eps < req:
+			missing[aid] = {
+				"required": req,
+				"available": spendable,
+				"current": cur_val,
+				"min_bound": lo,
+				"deficit": req - spendable,
+			}
+	return {
+		"ok": missing.is_empty() and config_errors.is_empty(),
+		"missing": missing,
+		"config_errors": config_errors,
+		"has_config_error": not config_errors.is_empty(),
+	}
+
+
+## Атомарное списание нескольких расходуемых ресурсов с точным журналом spent_records и откатом при нехватке (v5.0.1 §§7-10).
+func try_spend_resources_ex(costs: Dictionary, source_id: String = "ability", commit_id: int = 0) -> Dictionary:
+	var check: Dictionary = can_afford(costs)
+	if not bool(check["ok"]):
+		return {
+			"ok": false,
+			"has_config_error": bool(check["has_config_error"]),
+			"config_errors": (check["config_errors"] as Dictionary).duplicate(true),
+			"missing": (check["missing"] as Dictionary).duplicate(true),
+			"spent_records": [],
+			"spent_map": {},
+			"reason": "invalid_resource_configuration" if bool(check["has_config_error"]) else "insufficient_resources",
+		}
+	if costs.is_empty():
+		return {
+			"ok": true,
+			"has_config_error": false,
+			"config_errors": {},
+			"missing": {},
+			"spent_records": [],
+			"spent_map": {},
+			"reason": "",
+		}
+
+	# Сохраняем контрольную точку на случай, если взаимозависимые ресурсы/границы вызовут частичную недоплату!
+	var snap_base: Dictionary = _base_values.duplicate()
+	var snap_eff: Dictionary = _effective_values.duplicate()
+	var snap_max: Dictionary = _last_max_values.duplicate()
+	var snap_batch: Dictionary = _batch_snapshots.duplicate(true)
+	var snap_def_len: int = _batch_deferred_signals.size()
+
+	var sorted_keys: Array = costs.keys()
+	sorted_keys.sort()
+
+	begin_batch()
+	var spent_records: Array[Dictionary] = []
+	var spent_map: Dictionary = {}
+	var shortfall_missing: Dictionary = {}
+	var failed_atomic: bool = false
+
+	for k in sorted_keys:
+		var aid: String = String(k)
+		var req: float = float(costs[k])
+		if req <= 0.0:
+			continue
+		var def: PFAttributeDefinition = _definitions[aid] as PFAttributeDefinition
+		var eps: float = maxf(0.00001, def.precision_epsilon)
+		var prev_val: float = float(_effective_values[aid])
+		var lo: float = get_effective_min_value(aid)
+		var avail_now: float = maxf(0.0, (prev_val - lo) if lo > -INF else prev_val)
+		if avail_now + eps < req:
+			shortfall_missing[aid] = {"required": req, "available": avail_now, "current": prev_val, "min_bound": lo, "deficit": req - avail_now}
+			failed_atomic = true
+			break
+		var new_val: float = modify_base_value(aid, -req, source_id)
+		var actual_spent: float = prev_val - new_val
+		if actual_spent + eps < req:
+			shortfall_missing[aid] = {"required": req, "available": actual_spent, "current": prev_val, "min_bound": lo, "deficit": req - actual_spent}
+			failed_atomic = true
+			break
+		spent_records.append({
+			"attribute_id": aid,
+			"requested_cost": req,
+			"actual_spent": actual_spent,
+			"previous_value": prev_val,
+			"new_value": new_val,
+			"commit_id": commit_id,
+			"source_id": source_id,
+		})
+		spent_map[aid] = actual_spent
+
+	if failed_atomic:
+		# Полный атомарный откат — ZERO частичного списания и ZERO сигналов!
+		_base_values = snap_base
+		_effective_values = snap_eff
+		_last_max_values = snap_max
+		_batch_snapshots = snap_batch
+		_batch_deferred_signals.resize(snap_def_len)
+		_batch_depth = maxi(0, _batch_depth - 1)
+		return {
+			"ok": false,
+			"has_config_error": false,
+			"config_errors": {},
+			"missing": shortfall_missing,
+			"spent_records": [],
+			"spent_map": {},
+			"reason": "atomic_spend_shortfall",
+		}
+
+	for rec in spent_records:
+		_queue_or_emit_signal({
+			"kind": "resource_spent",
+			"attr": String(rec["attribute_id"]),
+			"amount": float(rec["actual_spent"]),
+			"remaining": float(rec["new_value"]),
+			"source_id": source_id,
+		})
+	commit_batch()
+
+	return {
+		"ok": true,
+		"has_config_error": false,
+		"config_errors": {},
+		"missing": {},
+		"spent_records": spent_records,
+		"spent_map": spent_map,
+		"reason": "",
+	}
 
 
 func try_spend_resources(costs: Dictionary, source_id: String = "ability") -> bool:
-	var check: Dictionary = can_afford(costs)
-	if not bool(check["ok"]):
-		return false
-	if costs.is_empty():
-		return true
-
-	begin_batch()
-	var spent_events: Array[Dictionary] = []
-	for k in costs.keys():
-		var aid: String = String(k)
-		var amount: float = maxf(0.0, float(costs[k]))
-		if amount <= 0.0:
-			continue
-		var new_val: float = modify_base_value(aid, -amount, source_id)
-		spent_events.append({"attr": aid, "amount": amount, "remaining": new_val})
-	commit_batch()
-
-	for ev in spent_events:
-		resource_spent.emit(String(ev["attr"]), float(ev["amount"]), float(ev["remaining"]), source_id)
-	return true
+	var res: Dictionary = try_spend_resources_ex(costs, source_id, 0)
+	return bool(res["ok"])
 
 
 func restore_resources(amounts: Dictionary, source_id: String = "restore") -> Dictionary:
@@ -310,23 +502,44 @@ func restore_resources(amounts: Dictionary, source_id: String = "restore") -> Di
 	if amounts.is_empty():
 		return actual_restored
 	begin_batch()
-	var restored_events: Array[Dictionary] = []
-	for k in amounts.keys():
+	var sorted_keys: Array = amounts.keys()
+	sorted_keys.sort()
+	for k in sorted_keys:
 		var aid: String = String(k)
-		var req: float = maxf(0.0, float(amounts[k]))
-		if req <= 0.0 or not _definitions.has(aid):
+		var raw_v: Variant = amounts[k]
+		if typeof(raw_v) != TYPE_FLOAT and typeof(raw_v) != TYPE_INT:
+			continue
+		var req: float = float(raw_v)
+		if is_nan(req) or is_inf(req) or req <= 0.0 or not _definitions.has(aid):
 			continue
 		var before: float = get_value(aid)
 		var after: float = modify_base_value(aid, req, source_id)
 		var gained: float = maxf(0.0, after - before)
 		actual_restored[aid] = gained
 		if gained > 0.00001:
-			restored_events.append({"attr": aid, "amount": gained, "current": after})
+			_queue_or_emit_signal({
+				"kind": "resource_restored",
+				"attr": aid,
+				"amount": gained,
+				"current": after,
+				"source_id": source_id,
+			})
 	commit_batch()
-
-	for ev in restored_events:
-		resource_restored.emit(String(ev["attr"]), float(ev["amount"]), float(ev["current"]), source_id)
 	return actual_restored
+
+
+## Точный возврат ресурсов по фактическим spent_records с учётом текущих ограничений (v5.0.1 §7).
+func restore_from_spent_records(spent_records: Array[Dictionary], source_id: String = "refund", ratio: float = 1.0) -> Dictionary:
+	var clamped_ratio: float = clampf(ratio, 0.0, 1.0)
+	if clamped_ratio <= 0.000001 or spent_records.is_empty():
+		return {}
+	var amounts: Dictionary = {}
+	for rec in spent_records:
+		var aid: String = String(rec.get("attribute_id", ""))
+		var spent: float = float(rec.get("actual_spent", 0.0)) * clamped_ratio
+		if aid != "" and spent > 0.000001:
+			amounts[aid] = float(amounts.get(aid, 0.0)) + spent
+	return restore_resources(amounts, source_id)
 
 
 static func _make_owner_key(owner_handle: Variant) -> String:
@@ -349,6 +562,18 @@ func add_modifier(
 		return 0
 	var aid: String = mod.attribute_id.strip_edges()
 	if not _definitions.has(aid):
+		return 0
+	var def: PFAttributeDefinition = _definitions[aid] as PFAttributeDefinition
+	# Защита семантики расходуемых ресурсов (v5.0.1 §8):
+	# Прямые не-ограничивающие модификаторы (ADD/PERCENT_ADD/MULTIPLY/DIVIDE/OVERRIDE) запрещены на RESOURCE,
+	# чтобы списание/восстановление/refund всегда были математически точны (1:1).
+	if def.is_spendable_resource() and mod.operation != PFAttributeModifier.Operation.CLAMP_MIN and mod.operation != PFAttributeModifier.Operation.CLAMP_MAX:
+		last_error = "Direct %s modifier rejected on consumable RESOURCE '%s'. Modify its CAPACITY ('%s') or apply an Instant/Periodic effect." % [
+			PFAttributeModifier.OPERATION_NAMES[clampi(int(mod.operation), 0, PFAttributeModifier.OPERATION_NAMES.size() - 1)],
+			aid,
+			def.max_attribute_id if def.max_attribute_id != "" else "max_" + aid
+		]
+		push_warning("PFAttributeSet: " + last_error)
 		return 0
 	var mag: float = float(magnitude_override) if magnitude_override != null else mod.magnitude
 	if is_nan(mag) or is_inf(mag):
@@ -379,7 +604,7 @@ func add_modifier(
 		(_owner_modifiers[owner_key] as Array).append(handle)
 
 	_recalculate_subgraph(aid, source_id, true)
-	modifier_added.emit(handle, aid, source_id)
+	_queue_or_emit_signal({"kind": "modifier_added", "handle": handle, "attr": aid, "source_id": source_id})
 	return handle
 
 
@@ -436,7 +661,7 @@ func remove_modifier(handle: int) -> bool:
 			_owner_modifiers.erase(owner_key)
 
 	_recalculate_subgraph(aid, src, true)
-	modifier_removed.emit(handle, aid, src)
+	_queue_or_emit_signal({"kind": "modifier_removed", "handle": handle, "attr": aid, "source_id": src})
 	return true
 
 
@@ -688,10 +913,12 @@ func get_debug_snapshot() -> Dictionary:
 		attrs.append({
 			"attribute_id": aid,
 			"display_name": def.display_name,
+			"role": def.get_role_name(),
+			"is_spendable": def.is_spendable_resource(),
 			"base": float(_base_values[aid]),
 			"effective": float(_effective_values[aid]),
-			"min": get_min_value(aid),
-			"max": get_max_value(aid),
+			"min": get_effective_min_value(aid),
+			"max": get_effective_max_value(aid),
 			"modifiers": get_modifiers_for_attribute(aid),
 		})
 	return {

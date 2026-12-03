@@ -29,6 +29,7 @@ var state: TaskState = TaskState.IDLE
 var ability_instance: RefCounted = null
 var asc: Node = null
 var elapsed_time: float = 0.0
+var leftover_dt: float = 0.0
 var last_result: Dictionary = {}
 var last_reason: String = ""
 
@@ -75,6 +76,7 @@ func start(p_instance: RefCounted, p_asc: Node, p_task_id: int = 0) -> void:
 		task_id = p_task_id
 	state = TaskState.RUNNING
 	elapsed_time = 0.0
+	leftover_dt = 0.0
 	_cleaned_up = false
 	_on_start()
 

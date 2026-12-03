@@ -92,6 +92,17 @@ func execute(
 					cm = default_crit_multiplier
 				raw_amount *= cm
 
+	var src_actor_name: String = ""
+	if source_asc != null and is_instance_valid(source_asc) and source_asc.has_method("get_owner_actor"):
+		var sn: Node = source_asc.call("get_owner_actor") as Node
+		if sn != null:
+			src_actor_name = sn.name
+	var tgt_actor_name: String = ""
+	if target_asc != null and is_instance_valid(target_asc) and target_asc.has_method("get_owner_actor"):
+		var tn: Node = target_asc.call("get_owner_actor") as Node
+		if tn != null:
+			tgt_actor_name = tn.name
+
 	var results: Array[Dictionary] = []
 
 	match mode:
@@ -99,9 +110,18 @@ func execute(
 			results.append({
 				"attribute_id": target_attribute,
 				"delta": raw_amount,
+				"requested_damage": absf(raw_amount),
+				"calculated_damage": absf(raw_amount),
+				"actual_health_delta": 0.0,
+				"shield_absorbed": 0.0,
+				"was_immune": false,
+				"was_blocked": false,
 				"is_crit": is_crit,
 				"bonus_triggered": bonus_triggered,
 				"damage_type": damage_type_tag,
+				"source_name": src_actor_name,
+				"target_name": tgt_actor_name,
+				"failure_reason": "",
 				"target_event_tag": emit_target_event_tag,
 				"source_event_tag": emit_source_event_tag,
 				"extra_effect": bonus_tag_extra_effect if bonus_triggered else null,
@@ -112,9 +132,20 @@ func execute(
 			results.append({
 				"attribute_id": target_attribute,
 				"delta": heal_amt,
+				"requested_damage": 0.0,
+				"calculated_damage": 0.0,
+				"requested_heal": raw_amount,
+				"calculated_heal": heal_amt,
+				"actual_health_delta": 0.0,
+				"shield_absorbed": 0.0,
+				"was_immune": false,
+				"was_blocked": false,
 				"is_crit": is_crit,
 				"bonus_triggered": bonus_triggered,
 				"damage_type": damage_type_tag,
+				"source_name": src_actor_name,
+				"target_name": tgt_actor_name,
+				"failure_reason": "",
 				"target_event_tag": emit_target_event_tag,
 				"source_event_tag": emit_source_event_tag,
 				"extra_effect": bonus_tag_extra_effect if bonus_triggered else null,
@@ -123,7 +154,29 @@ func execute(
 		ExecutionMode.DAMAGE_FORMULA:
 			if respect_invulnerable_tag != "" and target_asc != null and target_asc.has_method("has_tag"):
 				if bool(target_asc.call("has_tag", respect_invulnerable_tag)):
-					return []
+					results.append({
+						"attribute_id": target_attribute,
+						"delta": 0.0,
+						"requested_damage": raw_amount,
+						"calculated_damage": 0.0,
+						"total_damage": 0.0,
+						"health_damage": 0.0,
+						"actual_health_delta": 0.0,
+						"shield_absorbed": 0.0,
+						"absorbed_by_shield": 0.0,
+						"was_immune": true,
+						"was_blocked": true,
+						"is_crit": false,
+						"bonus_triggered": bonus_triggered,
+						"damage_type": damage_type_tag,
+						"source_name": src_actor_name,
+						"target_name": tgt_actor_name,
+						"failure_reason": "target_invulnerable",
+						"target_event_tag": "",
+						"source_event_tag": "",
+						"extra_effect": null,
+					})
+					return results
 			var def_val: float = 0.0
 			if defense_attribute != "" and absf(defense_factor) > 0.00001:
 				def_val = _read_attr_from_spec_or_asc(spec, target_asc, defense_attribute, false) * defense_factor
@@ -140,10 +193,19 @@ func execute(
 						results.append({
 							"attribute_id": shield_attribute,
 							"delta": -absorbed,
+							"requested_damage": raw_amount,
+							"calculated_damage": final_dmg,
+							"actual_health_delta": 0.0,
+							"shield_absorbed": absorbed,
+							"absorbed_by_shield": absorbed,
+							"was_immune": false,
+							"was_blocked": false,
 							"is_crit": is_crit,
 							"bonus_triggered": bonus_triggered,
 							"damage_type": damage_type_tag,
-							"absorbed_by_shield": absorbed,
+							"source_name": src_actor_name,
+							"target_name": tgt_actor_name,
+							"failure_reason": "",
 							"target_event_tag": "",
 							"source_event_tag": "",
 							"extra_effect": null,
@@ -154,12 +216,21 @@ func execute(
 			results.append({
 				"attribute_id": target_attribute,
 				"delta": -remaining_dmg,
+				"requested_damage": raw_amount,
+				"calculated_damage": final_dmg,
 				"total_damage": final_dmg,
 				"health_damage": remaining_dmg,
+				"actual_health_delta": 0.0,
+				"shield_absorbed": absorbed,
 				"absorbed_by_shield": absorbed,
+				"was_immune": false,
+				"was_blocked": false,
 				"is_crit": is_crit,
 				"bonus_triggered": bonus_triggered,
 				"damage_type": damage_type_tag,
+				"source_name": src_actor_name,
+				"target_name": tgt_actor_name,
+				"failure_reason": "",
 				"target_event_tag": t_ev,
 				"source_event_tag": s_ev,
 				"extra_effect": bonus_tag_extra_effect if bonus_triggered else null,

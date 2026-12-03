@@ -64,6 +64,10 @@ enum RefundPolicy {
 @export var costs: Dictionary = {}
 @export var commit_policy: CommitPolicy = CommitPolicy.ON_ACTIVATION
 @export var refund_policy: RefundPolicy = RefundPolicy.NO_REFUND
+## Отдельная политика возврата Cooldown при отмене после Commit (не смешивается с Resource Refund! v5.0.1 §6-7).
+@export var refund_cooldown_on_cancel: bool = false
+## Повторная проверка required/blocked тегов при отложенном Commit (EXPLICIT_TASK / ON_EVENT, v5.0.1 §19).
+@export var revalidate_tags_on_deferred_commit: bool = true
 @export_range(0.0, 600.0, 0.05) var cooldown_sec: float = 0.0
 @export var cooldown_tags: PackedStringArray = PackedStringArray()
 @export_range(0.0, 600.0, 0.05) var cooldown_group_sec: float = 0.0
@@ -158,31 +162,48 @@ func _can_activate_custom(_asc: Node, _context: PFGameplayContext, _target_data:
 
 ## Стандартная декларативная реализация активации (переопределяется в подклассах при необходимости).
 func _on_activate(instance: RefCounted, asc: Node) -> void:
+	if not bool(instance.call("is_active")):
+		return
 	# 1. Мгновенные эффекты на себя и длительные эффекты, привязанные к жизни способности
 	for eff in self_effects_on_activate:
+		if not bool(instance.call("is_active")):
+			return
 		if eff != null:
 			var sp: PFGameplayEffectSpec = asc.call("make_effect_spec", eff, instance.get("context")) as PFGameplayEffectSpec
 			sp.owner_ability_activation_id = int(instance.get("activation_id"))
 			sp.bound_to_ability_lifetime = false
-			asc.call("apply_effect_spec_to_self", sp)
+			asc.call("apply_effect_spec_to_self_ex", sp)
 
 	for eff_w in self_effects_while_active:
+		if not bool(instance.call("is_active")):
+			return
 		if eff_w != null:
 			var sp_w: PFGameplayEffectSpec = asc.call("make_effect_spec", eff_w, instance.get("context")) as PFGameplayEffectSpec
 			sp_w.owner_ability_activation_id = int(instance.get("activation_id"))
 			sp_w.bound_to_ability_lifetime = true
-			var h: int = int(asc.call("apply_effect_spec_to_self", sp_w))
-			if h > 0:
-				instance.call("register_owned_effect", h, asc)
+			var res_w: Dictionary = asc.call("apply_effect_spec_to_self_ex", sp_w) as Dictionary
+			var active_h: int = int(res_w.get("active_effect_handle", 0))
+			var lease_id: int = int(res_w.get("lease_id", 0))
+			# Instant-эффекты имеют active_effect_handle == 0 и НИКОГДА не регистрируются как owned active effect (§18)!
+			if bool(res_w.get("success", false)) and active_h > 0:
+				instance.call("register_owned_effect", active_h, asc, lease_id)
+
+	if not bool(instance.call("is_active")):
+		return
 
 	# 2. Cues при активации и на время действия
 	var ctx: PFGameplayContext = instance.get("context") as PFGameplayContext
 	if cue_on_activate != null or cue_tag_on_activate != "":
 		asc.call("execute_gameplay_cue", cue_on_activate if cue_on_activate != null else cue_tag_on_activate, ctx, {})
+	if not bool(instance.call("is_active")):
+		return
 	if cue_while_active != null or cue_tag_while_active != "":
 		var ch: int = int(asc.call("add_gameplay_cue", cue_while_active if cue_while_active != null else cue_tag_while_active, ctx, "ability:%d" % int(instance.get("activation_id")), {}))
 		if ch > 0:
 			instance.call("register_owned_cue", ch)
+
+	if not bool(instance.call("is_active")):
+		return
 
 	# 3. Movement impulse hook (например, Dash / Fire Dash)
 	if absf(movement_impulse_speed_px) > 0.01:
@@ -194,6 +215,9 @@ func _on_activate(instance: RefCounted, asc: Node) -> void:
 			"tag": movement_impulse_tag,
 			"direction": ctx.hit_direction if ctx != null else Vector2.RIGHT,
 		})
+
+	if not bool(instance.call("is_active")):
+		return
 
 	# 4. Пассивная способность остаётся активной до явной отмены или отзыва
 	if activation_policy == ActivationPolicy.PASSIVE_ON_GRANTED:
@@ -210,17 +234,31 @@ func _on_activate(instance: RefCounted, asc: Node) -> void:
 		)
 		var wait_ev := PFAbilityTasks.wait_animation_event(animation_event_name, 0)
 		var trigger_act := PFAbilityTasks.call_action(func(inst_r: RefCounted, asc_r: Node) -> bool:
+			if not bool(inst_r.call("is_active")):
+				return false
 			var ev_info: Dictionary = wait_ev.last_result.get("event_info", {}) as Dictionary
 			var inst_ctx: PFGameplayContext = inst_r.get("context") as PFGameplayContext
 			if inst_ctx != null and not ev_info.is_empty():
 				inst_ctx.animation_instance_id = int(ev_info.get("playback_instance_id", 0))
-				if ev_info.has("socket_world_visual"):
-					inst_ctx.hit_position = ev_info["socket_world_visual"] as Vector2
+				# Строгое разделение Event-time Logical (геймплей) и Event-time Visual (презентация Cues) (v5.0.1 §33)!
+				if ev_info.has("event_socket_world_logical"):
+					inst_ctx.hit_position = ev_info["event_socket_world_logical"] as Vector2
 					inst_ctx.has_hit_position = true
+					inst_ctx.metadata["event_socket_world_logical"] = ev_info["event_socket_world_logical"]
+				elif ev_info.has("socket_world_logical"):
+					inst_ctx.hit_position = ev_info["socket_world_logical"] as Vector2
+					inst_ctx.has_hit_position = true
+					inst_ctx.metadata["event_socket_world_logical"] = ev_info["socket_world_logical"]
+				if ev_info.has("event_socket_world_visual"):
+					inst_ctx.metadata["event_socket_world_visual"] = ev_info["event_socket_world_visual"]
+				elif ev_info.has("socket_world_visual"):
+					inst_ctx.metadata["event_socket_world_visual"] = ev_info["socket_world_visual"]
 				inst_ctx.metadata["animation_event"] = ev_info
 			if commit_policy == CommitPolicy.ON_EVENT or commit_policy == CommitPolicy.EXPLICIT_TASK:
 				if not bool(inst_r.call("commit")):
 					return false
+			if not bool(inst_r.call("is_active")):
+				return false
 			_execute_declarative_trigger(inst_r, asc_r, ev_info)
 			return true
 		, "AnimEventTrigger")
@@ -234,6 +272,8 @@ func _on_activate(instance: RefCounted, asc: Node) -> void:
 	if has_anim and duration_sec <= 0.0001:
 		# Проигрываем анимацию и ждём её завершения (эффект срабатывает сразу)
 		_execute_declarative_trigger(instance, asc, {})
+		if not bool(instance.call("is_active")):
+			return
 		var play_wait := PFAbilityTasks.play_animation(
 			animation_clip, animation_layer, animation_loop, animation_fade_sec,
 			animation_speed_scale, animation_cancel_policy, animation_allow_mode_override, true
@@ -249,6 +289,8 @@ func _on_activate(instance: RefCounted, asc: Node) -> void:
 			animation_speed_scale, animation_cancel_policy, animation_allow_mode_override, false
 		)
 		instance.call("start_task", fire_anim)
+		if not bool(instance.call("is_active")):
+			return
 
 	# 6. Ветка с длительностью (например, Dash / Fire Dash / Channel)
 	if duration_sec > 0.0001:
@@ -256,7 +298,11 @@ func _on_activate(instance: RefCounted, asc: Node) -> void:
 			_execute_declarative_trigger(instance, asc, {})
 		else:
 			instance.set_runtime_var("poll_acc", periodic_target_poll_sec)
+			instance.set_runtime_var("poll_count", 0)
+			instance.set_runtime_var("poll_skipped_intervals", 0)
 			instance.set_runtime_var("hit_entities", {})
+		if not bool(instance.call("is_active")):
+			return
 		var dur_t := PFAbilityTasks.wait_delay(duration_sec)
 		dur_t.on_complete(func(_r: Dictionary) -> void: instance.call("end_ability", "duration_completed"))
 		instance.call("start_task", dur_t)
@@ -265,38 +311,66 @@ func _on_activate(instance: RefCounted, asc: Node) -> void:
 	# 7. Мгновенная декларативная способность (Heal / Haste / Poison / Shield)
 	if commit_policy == CommitPolicy.EXPLICIT_TASK or commit_policy == CommitPolicy.ON_EVENT:
 		if not bool(instance.call("commit")):
-			instance.call("cancel_ability", "commit_failed")
+			if bool(instance.call("is_active")):
+				instance.call("cancel_ability", "commit_failed")
 			return
+	if not bool(instance.call("is_active")):
+		return
 	_execute_declarative_trigger(instance, asc, {})
-	instance.call("end_ability", "completed")
+	if bool(instance.call("is_active")):
+		instance.call("end_ability", "completed")
 
 
 func _execute_declarative_trigger(instance: RefCounted, asc: Node, ev_info: Dictionary) -> void:
+	if not bool(instance.call("is_active")):
+		return
 	var ctx: PFGameplayContext = instance.get("context") as PFGameplayContext
+	var owner_n: Node = asc.call("get_owner_actor") as Node
+	var owner_pos: Variant = (owner_n as Node2D).global_position if (owner_n is Node2D and is_instance_valid(owner_n)) else null
+
 	if targeting_query != null and (instance.get("target_data") == null or not acquire_target_on_activate):
-		var owner_n: Node = asc.call("get_owner_actor") as Node
 		var ov: Dictionary = {}
 		if ctx != null and ctx.metadata.has("targeting_overrides") and ctx.metadata["targeting_overrides"] is Dictionary:
 			ov = (ctx.metadata["targeting_overrides"] as Dictionary).duplicate(true)
-		if ev_info.has("socket_world_logical"):
+		# Геймплейный origin берётся СТРОГО из Event-time Logical Geometry (никогда не из визуальной координаты! §33).
+		if ev_info.has("event_socket_world_logical"):
+			ov["origin"] = ev_info["event_socket_world_logical"] as Vector2
+		elif ev_info.has("socket_world_logical"):
 			ov["origin"] = ev_info["socket_world_logical"] as Vector2
 		var td: PFTargetData2D = targeting_query.execute(owner_n, asc, ov)
+		if not target_required_tags.is_empty() or not target_blocked_tags.is_empty():
+			td.revalidate(targeting_query.max_distance_px if targeting_query.max_distance_px > 0.0 else -1.0, owner_pos, target_required_tags, target_blocked_tags)
 		instance.set("target_data", td)
 		if ctx != null:
 			ctx.target_data = td
+	elif instance.get("target_data") != null:
+		# Повторная проверка предварительно сохранённой цели перед применением эффекта (v5.0.1 §31)!
+		var prev_td: PFTargetData2D = instance.get("target_data") as PFTargetData2D
+		var max_d: float = targeting_query.max_distance_px if (targeting_query != null and targeting_query.max_distance_px > 0.0) else -1.0
+		prev_td.revalidate(max_d, owner_pos, target_required_tags, target_blocked_tags)
 
 	var td_cur: PFTargetData2D = instance.get("target_data") as PFTargetData2D
 	if cue_on_trigger != null or cue_tag_on_trigger != "":
 		asc.call("execute_gameplay_cue", cue_on_trigger if cue_on_trigger != null else cue_tag_on_trigger, ctx, {})
 
-	if target_effects_on_trigger.is_empty():
+	if target_effects_on_trigger.is_empty() or not bool(instance.call("is_active")):
 		return
 	var target_ascs: Array[Node] = []
 	if td_cur != null:
 		target_ascs = td_cur.get_ascs()
 	if target_ascs.is_empty() and ctx != null and ctx.get_valid_target_asc() != null:
-		target_ascs.append(ctx.get_valid_target_asc())
+		var fb_asc: Node = ctx.get_valid_target_asc()
+		var fb_ok: bool = true
+		if not target_required_tags.is_empty() and (not fb_asc.has_method("has_all_tags") or not bool(fb_asc.call("has_all_tags", target_required_tags))):
+			fb_ok = false
+		if fb_ok and not target_blocked_tags.is_empty() and fb_asc.has_method("has_any_tag") and bool(fb_asc.call("has_any_tag", target_blocked_tags)):
+			fb_ok = false
+		if fb_ok:
+			target_ascs.append(fb_asc)
+
 	for t_asc in target_ascs:
+		if not is_instance_valid(t_asc):
+			continue
 		for eff in target_effects_on_trigger:
 			if eff == null:
 				continue
@@ -306,14 +380,20 @@ func _execute_declarative_trigger(instance: RefCounted, asc: Node, ev_info: Dict
 			var sp: PFGameplayEffectSpec = asc.call("make_effect_spec", eff, t_ctx) as PFGameplayEffectSpec
 			sp.owner_ability_activation_id = int(instance.get("activation_id"))
 			sp.bound_to_ability_lifetime = false # Эффект на цели независим от жизни способности!
-			asc.call("apply_effect_spec_to_target", sp, t_asc)
+			asc.call("apply_effect_spec_to_target_ex", sp, t_asc)
 
 
 func _on_tick(instance: RefCounted, asc: Node, dt: float) -> void:
 	if periodic_target_poll_sec > 0.0001 and targeting_query != null and not target_effects_on_trigger.is_empty():
 		var acc: float = float(instance.get_runtime_var("poll_acc", 0.0)) + dt
 		if acc >= periodic_target_poll_sec:
-			acc -= periodic_target_poll_sec
+			# Явная диагностируемая политика периодического Targeting (v5.0.1 §26):
+			# выполняется 1 авторитетный пространственный запрос в текущей позиции; пропущенные интервалы учитываются в диагностике.
+			var intervals: int = int(floorf(acc / periodic_target_poll_sec))
+			acc = fmod(acc, periodic_target_poll_sec)
+			instance.set_runtime_var("poll_count", int(instance.get_runtime_var("poll_count", 0)) + 1)
+			if intervals > 1:
+				instance.set_runtime_var("poll_skipped_intervals", int(instance.get_runtime_var("poll_skipped_intervals", 0)) + (intervals - 1))
 			var owner_n: Node = asc.call("get_owner_actor") as Node
 			var ctx: PFGameplayContext = instance.get("context") as PFGameplayContext
 			var ov: Dictionary = {}
@@ -322,6 +402,8 @@ func _on_tick(instance: RefCounted, asc: Node, dt: float) -> void:
 			var td: PFTargetData2D = targeting_query.execute(owner_n, asc, ov)
 			var hit_map: Dictionary = instance.get_runtime_var("hit_entities", {}) as Dictionary
 			for entry in td.entries:
+				if not bool(instance.call("is_active")):
+					break
 				var eid: int = int(entry.get("entity_id", 0))
 				if eid <= 0 or hit_map.has(eid):
 					continue
@@ -340,7 +422,7 @@ func _on_tick(instance: RefCounted, asc: Node, dt: float) -> void:
 					var sp: PFGameplayEffectSpec = asc.call("make_effect_spec", eff, t_ctx) as PFGameplayEffectSpec
 					sp.owner_ability_activation_id = int(instance.get("activation_id"))
 					sp.bound_to_ability_lifetime = false
-					asc.call("apply_effect_spec_to_target", sp, t_asc)
+					asc.call("apply_effect_spec_to_target_ex", sp, t_asc)
 			instance.set_runtime_var("hit_entities", hit_map)
 		instance.set_runtime_var("poll_acc", acc)
 
@@ -349,21 +431,17 @@ func _on_event(_instance: RefCounted, _asc: Node, _event: PFGameplayEvent) -> vo
 	pass
 
 
-func _on_cancel(instance: RefCounted, asc: Node, _reason: String) -> void:
+## _on_cancel НЕ дублирует impulse_stop — остановка импульса выполняется ровно ОДИН раз в _on_end (v5.0.1 §14, §35)!
+func _on_cancel(_instance: RefCounted, _asc: Node, _reason: String) -> void:
+	pass
+
+
+func _on_end(instance: RefCounted, asc: Node, ended_normally: bool) -> void:
 	if absf(movement_impulse_speed_px) > 0.01:
 		asc.call("notify_movement_action", "impulse_stop", {
 			"ability_id": ability_id,
 			"activation_id": int(instance.get("activation_id")),
-			"cancelled": true,
-		})
-
-
-func _on_end(instance: RefCounted, asc: Node, _ended_normally: bool) -> void:
-	if absf(movement_impulse_speed_px) > 0.01:
-		asc.call("notify_movement_action", "impulse_stop", {
-			"ability_id": ability_id,
-			"activation_id": int(instance.get("activation_id")),
-			"cancelled": false,
+			"cancelled": not ended_normally,
 		})
 
 

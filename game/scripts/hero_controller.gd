@@ -114,13 +114,16 @@ var _look_target_provider: Callable = Callable()
 var _coyote_t: float = 0.0
 var _jump_buf_t: float = 0.0
 var _dash_t_val: float = 0.0
+var _active_dash_activation_id: int = 0
 var _dash_t: float:
 	get:
 		return _dash_t_val
 	set(v):
 		_dash_t_val = maxf(0.0, v)
-		if _dash_t_val <= 0.0001 and ability_system != null:
-			ability_system.cancel_abilities_with_tags(PackedStringArray(["ability.dash"]), "dash_ended")
+		if _dash_t_val <= 0.0001:
+			_active_dash_activation_id = 0
+			if ability_system != null:
+				ability_system.cancel_abilities_with_tags(PackedStringArray(["ability.dash"]), "dash_ended")
 var _attack_cd: float:
 	get:
 		return float(ability_system.get_cooldown_info("cooldown.attack").get("remaining", 0.0)) if ability_system != null else 0.0
@@ -283,12 +286,14 @@ func _on_gas_attribute_changed(info: Dictionary) -> void:
 
 
 func _on_gas_movement_action(action: String, payload: Dictionary) -> void:
+	var aid: int = int(payload.get("activation_id", 0))
 	if action == "impulse_start":
 		if _active_attack_instance_id > 0:
 			cancel_attack("dash_cancel")
 		var dur: float = maxf(0.08, float(payload.get("duration_sec", DASH_DUR)))
 		var spd: float = float(payload.get("speed_px", DASH_SPEED))
-		_dash_t = dur
+		_active_dash_activation_id = aid
+		_dash_t_val = dur
 		var dir: float = -1.0 if facing_left else 1.0
 		velocity.x = dir * spd
 		velocity.y = 0.0
@@ -298,7 +303,11 @@ func _on_gas_movement_action(action: String, payload: Dictionary) -> void:
 			dash_afterimage.set_emitting(true)
 			dash_afterimage.spawn_ghost()
 	elif action == "impulse_stop":
-		_dash_t = 0.0
+		# Защита владения движением (v5.0.1 §35): очистка старого Dash A НИКОГДА не останавливает активный Dash B!
+		if aid > 0 and _active_dash_activation_id > 0 and aid != _active_dash_activation_id:
+			return
+		_dash_t_val = 0.0
+		_active_dash_activation_id = 0
 
 
 func _apply_gas_tag_effect(eff_id: String, tag_name: String, dur: float) -> void:
@@ -500,12 +509,30 @@ func set_use_art_sprites(enabled: bool) -> void:
 	)
 
 
+func _has_active_gas_attack() -> bool:
+	if ability_system == null:
+		return false
+	for inst in ability_system.get_active_ability_instances():
+		if inst != null and inst.is_active() and inst.definition != null:
+			for at in inst.definition.ability_tags:
+				if PFGameplayTagContainer.tag_matches_hierarchy(String(at), "ability.attack"):
+					return true
+	return false
+
+
+## LEGACY SHOWCASE COMBAT (будет полностью заменено Combat Framework v5.1):
+## Гарантирует взаимное исключение с GAS-атаками (`resonance_strike`), не допуская двойного удара и двойного расхода (v5.0.1 §36).
 func trigger_attack(force_replace: bool = false) -> int:
+	if _has_active_gas_attack():
+		if force_replace and ability_system != null:
+			ability_system.cancel_abilities_with_tags(PackedStringArray(["ability.attack"]), "replaced_by_legacy_attack")
+		else:
+			return 0
 	if force_replace and ability_system != null:
 		ability_system.reset_cooldown("cooldown.attack")
 	if not force_replace and _attack_cd > 0.0:
 		return 0
-	if ability_system != null and ability_system.has_tag("state.stunned"):
+	if ability_system != null and (ability_system.has_tag("state.stunned") or ability_system.has_tag("state.dead")):
 		return 0
 	if anim_controller == null:
 		return 0
@@ -523,6 +550,20 @@ func trigger_attack(force_replace: bool = false) -> int:
 	_active_attack_instance_id = new_id
 	anim_controller.set_procedural_override(1.0, 0.35, 0.85, new_id)
 	return _active_attack_instance_id
+
+
+## Эталонный путь атаки полностью через GAS (`resonance_strike`, v5.0.1 §36):
+## не допускает одновременного выполнения с Legacy Showcase Combat.
+func trigger_resonance_strike(targeting_overrides: Dictionary = {}) -> PFActivationResult:
+	if ability_system == null:
+		return PFActivationResult.fail("resonance_strike", PFActivationResult.FailureReason.MISSING_ABILITY)
+	if _active_attack_instance_id > 0:
+		cancel_attack("replaced_by_gas_strike")
+	var ctx := PFGameplayContext.make(self, ability_system, null, null, "resonance_strike")
+	ctx.hit_direction = Vector2.LEFT if facing_left else Vector2.RIGHT
+	if not targeting_overrides.is_empty():
+		ctx.metadata["targeting_overrides"] = targeting_overrides.duplicate(true)
+	return ability_system.try_activate_ability("resonance_strike", ctx)
 
 
 func cancel_attack(reason: String = "cancelled") -> void:
@@ -544,7 +585,7 @@ func get_active_attack_instance_id() -> int:
 
 
 func is_attacking() -> bool:
-	return _active_attack_instance_id > 0
+	return _active_attack_instance_id > 0 or _has_active_gas_attack()
 
 
 func can_cancel_attack() -> bool:

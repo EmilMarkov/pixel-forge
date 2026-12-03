@@ -20,6 +20,7 @@ var owner_ability_activation_id: int = 0
 var bound_to_ability_lifetime: bool = false
 var use_seeded_rng: bool = false
 var rng_seed: int = 0
+var rng_stream_id: int = 0
 
 
 func is_valid() -> bool:
@@ -171,6 +172,7 @@ func duplicate_spec() -> PFGameplayEffectSpec:
 	s.bound_to_ability_lifetime = bound_to_ability_lifetime
 	s.use_seeded_rng = use_seeded_rng
 	s.rng_seed = rng_seed
+	s.rng_stream_id = rng_stream_id
 	return s
 
 

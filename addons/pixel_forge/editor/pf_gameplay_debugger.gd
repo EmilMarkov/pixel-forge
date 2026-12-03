@@ -24,6 +24,15 @@ var _status_lbl: Label = null
 var _info_rtl: RichTextLabel = null
 var _cues_btn: Button = null
 var _pause_btn: Button = null
+var _adv_btn: Button = null
+var _advanced_mode: bool = false
+
+
+func set_advanced_mode(enabled: bool) -> void:
+	_advanced_mode = enabled
+	if _adv_btn != null:
+		_adv_btn.text = "Adv:ON" if _advanced_mode else "Adv"
+	refresh_view()
 
 
 func _ready() -> void:
@@ -128,7 +137,7 @@ func _build_ui() -> void:
 	)
 	_add_dbg_btn(dbg_bar, "ResetCD", func() -> void:
 		if _is_target_valid():
-			_target_asc.remove_effects_with_tags(PackedStringArray(["cooldown"]), "debug_reset")
+			_target_asc.reset_cooldown("cooldown")
 			refresh_view()
 	)
 	_cues_btn = _add_dbg_btn(dbg_bar, "Cues:ON", func() -> void:
@@ -141,6 +150,9 @@ func _build_ui() -> void:
 			_target_asc.is_paused = not _target_asc.is_paused
 			_pause_btn.text = "Resume" if _target_asc.is_paused else "Pause"
 			refresh_view()
+	)
+	_adv_btn = _add_dbg_btn(dbg_bar, "Adv", func() -> void:
+		set_advanced_mode(not _advanced_mode)
 	)
 
 	_status_lbl = Label.new()
@@ -293,8 +305,15 @@ func refresh_view() -> void:
 	else:
 		for ab in ab_arr:
 			var t_str: String = ", ".join(ab["tasks"]) if not (ab["tasks"] as Array).is_empty() else "-"
-			lines.append("  #%d %s [%s] commit=%s tasks=[%s]" % [
-				int(ab["activation_id"]), String(ab["ability_id"]), String(ab["state"]), str(ab["committed"]), t_str
+			var cs_str: String = String(ab.get("commit_state", "COMMITTED" if bool(ab.get("committed", false)) else "NOT_COMMITTED"))
+			var extra_ab: String = ""
+			if _advanced_mode:
+				extra_ab = " cid=%d spent=%s ref=%s own(t:%d e:%d c:%d)" % [
+					int(ab.get("commit_id", 0)), str(ab.get("spent_costs", {})), str(ab.get("refunded", false)),
+					int(ab.get("owned_tags", 0)), int(ab.get("owned_effects", 0)), int(ab.get("owned_cues", 0))
+				]
+			lines.append("  #%d %s [%s | %s] tasks=[%s]%s" % [
+				int(ab["activation_id"]), String(ab["ability_id"]), String(ab["state"]), cs_str, t_str, extra_ab
 			])
 
 	# Active Effects
@@ -307,13 +326,21 @@ func refresh_view() -> void:
 			var rem_s: String = "INF" if bool(ef["is_infinite"]) else "%.2fs" % float(ef["remaining_duration"])
 			var st_s: String = "x%d/%d" % [int(ef["stack_count"]), int(ef["max_stacks"])]
 			var p_s: String = " [PAUSED]" if bool(ef["paused"]) else ""
-			lines.append("  #%d %s %s (%s, ticks=%d)%s" % [int(ef["effect_handle"]), String(ef["effect_id"]), st_s, rem_s, int(ef["period_executions"]), p_s])
+			var adv_ef: String = ""
+			if _advanced_mode:
+				adv_ef = " [%s leases=%d debt=%.2fs pend=%d drop=%d ov=%d]" % [
+					String(ef.get("lifecycle_state", "ACTIVE")), int(ef.get("owner_leases_count", 0)),
+					float(ef.get("remaining_time_debt", 0.0)), int(ef.get("pending_periods", 0)),
+					int(ef.get("dropped_periods", 0)), int(ef.get("period_overflow_count", 0))
+				]
+			lines.append("  #%d %s %s (%s, ticks=%d)%s%s" % [int(ef["effect_handle"]), String(ef["effect_id"]), st_s, rem_s, int(ef["period_executions"]), p_s, adv_ef])
 
 	# Cooldowns
 	var cd_arr: Array = snap.get("cooldowns", []) as Array
 	lines.append("[b][color=#ff9898]Cooldowns (%d):[/color][/b]" % cd_arr.size())
 	for cd in cd_arr:
-		lines.append("  %s: %.2fs / %.2fs" % [String(cd["tag"]), float(cd["remaining"]), float(cd["total"])])
+		var src_txt: String = " [#%d %s]" % [int(cd.get("effect_handle", 0)), String(cd.get("kind", ""))] if _advanced_mode else ""
+		lines.append("  %s: %.2fs / %.2fs%s" % [String(cd["tag"]), float(cd["remaining"]), float(cd["total"]), src_txt])
 
 	# Cues
 	var cue_snap: Dictionary = snap.get("cues", {}) as Dictionary
@@ -321,6 +348,35 @@ func refresh_view() -> void:
 	lines.append("[b][color=#7de0ff]Active Cues (%d | exec=%d):[/color][/b]" % [cue_arr.size(), int(cue_snap.get("total_executed", 0))])
 	for c in cue_arr:
 		lines.append("  #%d %s (ref=%d, %s)" % [int(c["handle"]), String(c["cue_tag"]), int(c["ref_count"]), String(c["pos_source"])])
+
+	# Расширенная диагностика транзакций, реактивных цепочек и инвариантов (v5.0.1 §51 — только в режиме Adv!)
+	if _advanced_mode:
+		var tx: Dictionary = snap.get("transactions", {}) as Dictionary
+		var rc: Dictionary = snap.get("reactive_chain", {}) as Dictionary
+		var tm: Dictionary = snap.get("timing", {}) as Dictionary
+		lines.append("[b][color=#9be8d8]Transactions & Reactive (v5.0.1):[/color][/b]")
+		lines.append("  TxDepth=%d (max=%d) | PendNotif=%d PendCmd=%d | Ov(n:%d c:%d)" % [
+			int(tx.get("tx_depth", 0)), int(tx.get("tx_max_depth_seen", 0)),
+			int(tx.get("pending_notifications", 0)), int(tx.get("pending_commands", 0)),
+			int(tx.get("notification_overflows", 0)), int(tx.get("command_overflows", 0))
+		])
+		lines.append("  ChainID=%d (last=%d) Depth=%d (max=%d) | ChainOv=%d TagOv=%d PostCleanBlk=%d" % [
+			int(rc.get("current_chain_id", 0)), int(rc.get("last_chain_id", 0)),
+			int(rc.get("current_chain_depth", 0)), int(rc.get("max_depth_seen", 0)),
+			int(rc.get("reactive_overflows", 0)), int(rc.get("tag_reaction_overflows", 0)),
+			int(rc.get("post_cleanup_blocks", 0))
+		])
+		lines.append("  TimeDebt=%.3fs | PeriodOv=%d Dropped=%d" % [
+			float(tm.get("total_time_debt", 0.0)), int(tm.get("total_period_overflows", 0)), int(tm.get("total_dropped_periods", 0))
+		])
+		var lfo: Dictionary = snap.get("last_failed_operation", {}) as Dictionary
+		if not lfo.is_empty():
+			lines.append("[color=#ffb37b]  LastFailedOp: %s -> %s (%s)[/color]" % [
+				String(lfo.get("operation", "")), String(lfo.get("reason", "")), String(lfo.get("message", ""))
+			])
+		var inv: String = String(snap.get("last_invariant_violation", ""))
+		if inv != "":
+			lines.append("[color=#ff6e6e]  Invariant: %s[/color]" % inv)
 
 	# Last Failure & Recent Events
 	var lf: Dictionary = snap.get("last_activation_failure", {}) as Dictionary

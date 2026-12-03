@@ -34,6 +34,27 @@ func get_valid_target() -> Node:
 	return target if (target != null and is_instance_valid(target)) else null
 
 
+## Создаёт изолированную копию снимка события с независимым payload и контекстом для каждого подписчика (v5.0.1 §30).
+func duplicate_snapshot() -> PFGameplayEvent:
+	var c := PFGameplayEvent.new()
+	c.event_id = event_id
+	c.event_tag = event_tag
+	c.source = source
+	c.target = target
+	c.simulation_tick = simulation_tick
+	c.event_time = event_time
+	c.ability_instance_id = ability_instance_id
+	c.effect_handle = effect_handle
+	c.animation_instance_id = animation_instance_id
+	c.position = position
+	c.direction = direction
+	c.magnitude = magnitude
+	c.target_data = target_data
+	c.payload = payload.duplicate(true)
+	c.context = context.duplicate_context() if context != null else null
+	return c
+
+
 func to_dict() -> Dictionary:
 	var src_n: Node = get_valid_source()
 	var tgt_n: Node = get_valid_target()

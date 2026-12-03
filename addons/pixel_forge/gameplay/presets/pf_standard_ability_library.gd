@@ -16,19 +16,19 @@ static func make_standard_actor_attributes(
 	health_max_policy: PFAttributeDefinition.MaxChangePolicy = PFAttributeDefinition.MaxChangePolicy.PRESERVE_CURRENT
 ) -> Array[PFAttributeDefinition]:
 	return [
-		PFAttributeDefinition.make("max_health", max_hp, 1.0, 9999.0, true, "", false, PFAttributeDefinition.MaxChangePolicy.CLAMP_ONLY, "Max Health"),
-		PFAttributeDefinition.make("health", max_hp, 0.0, max_hp, true, "max_health", true, health_max_policy, "Health"),
-		PFAttributeDefinition.make("max_stamina", max_stamina, 1.0, 9999.0, true, "", false, PFAttributeDefinition.MaxChangePolicy.CLAMP_ONLY, "Max Stamina"),
-		PFAttributeDefinition.make("stamina", max_stamina, 0.0, max_stamina, true, "max_stamina", true, PFAttributeDefinition.MaxChangePolicy.CLAMP_ONLY, "Stamina"),
-		PFAttributeDefinition.make("max_mana", max_mana, 0.0, 9999.0, true, "", false, PFAttributeDefinition.MaxChangePolicy.CLAMP_ONLY, "Max Mana"),
-		PFAttributeDefinition.make("mana", max_mana, 0.0, max_mana, true, "max_mana", true, PFAttributeDefinition.MaxChangePolicy.CLAMP_ONLY, "Mana"),
-		PFAttributeDefinition.make("movement_speed", move_speed, 0.0, 600.0, true, "", false, PFAttributeDefinition.MaxChangePolicy.CLAMP_ONLY, "Move Speed"),
-		PFAttributeDefinition.make("attack_power", attack_power, 0.0, 9999.0, true, "", false, PFAttributeDefinition.MaxChangePolicy.CLAMP_ONLY, "Attack Power"),
-		PFAttributeDefinition.make("defense", defense, 0.0, 999.0, true, "", false, PFAttributeDefinition.MaxChangePolicy.CLAMP_ONLY, "Defense"),
-		PFAttributeDefinition.make("shield", 0.0, 0.0, 9999.0, true, "", true, PFAttributeDefinition.MaxChangePolicy.CLAMP_ONLY, "Shield"),
-		PFAttributeDefinition.make("crit_chance", 0.10, 0.0, 1.0, true, "", false, PFAttributeDefinition.MaxChangePolicy.CLAMP_ONLY, "Crit Chance"),
-		PFAttributeDefinition.make("crit_multiplier", 1.5, 1.0, 5.0, true, "", false, PFAttributeDefinition.MaxChangePolicy.CLAMP_ONLY, "Crit Mult"),
-		PFAttributeDefinition.make("cooldown_multiplier", 1.0, 0.05, 5.0, true, "", false, PFAttributeDefinition.MaxChangePolicy.CLAMP_ONLY, "Cooldown Mult"),
+		PFAttributeDefinition.make("max_health", max_hp, 1.0, 9999.0, true, "", false, PFAttributeDefinition.MaxChangePolicy.CLAMP_ONLY, "Max Health", PFAttributeDefinition.AttributeRole.CAPACITY),
+		PFAttributeDefinition.make("health", max_hp, 0.0, max_hp, true, "max_health", true, health_max_policy, "Health", PFAttributeDefinition.AttributeRole.RESOURCE),
+		PFAttributeDefinition.make("max_stamina", max_stamina, 1.0, 9999.0, true, "", false, PFAttributeDefinition.MaxChangePolicy.CLAMP_ONLY, "Max Stamina", PFAttributeDefinition.AttributeRole.CAPACITY),
+		PFAttributeDefinition.make("stamina", max_stamina, 0.0, max_stamina, true, "max_stamina", true, PFAttributeDefinition.MaxChangePolicy.CLAMP_ONLY, "Stamina", PFAttributeDefinition.AttributeRole.RESOURCE),
+		PFAttributeDefinition.make("max_mana", max_mana, 0.0, 9999.0, true, "", false, PFAttributeDefinition.MaxChangePolicy.CLAMP_ONLY, "Max Mana", PFAttributeDefinition.AttributeRole.CAPACITY),
+		PFAttributeDefinition.make("mana", max_mana, 0.0, max_mana, true, "max_mana", true, PFAttributeDefinition.MaxChangePolicy.CLAMP_ONLY, "Mana", PFAttributeDefinition.AttributeRole.RESOURCE),
+		PFAttributeDefinition.make("movement_speed", move_speed, 0.0, 600.0, true, "", false, PFAttributeDefinition.MaxChangePolicy.CLAMP_ONLY, "Move Speed", PFAttributeDefinition.AttributeRole.STATISTIC),
+		PFAttributeDefinition.make("attack_power", attack_power, 0.0, 9999.0, true, "", false, PFAttributeDefinition.MaxChangePolicy.CLAMP_ONLY, "Attack Power", PFAttributeDefinition.AttributeRole.STATISTIC),
+		PFAttributeDefinition.make("defense", defense, 0.0, 999.0, true, "", false, PFAttributeDefinition.MaxChangePolicy.CLAMP_ONLY, "Defense", PFAttributeDefinition.AttributeRole.STATISTIC),
+		PFAttributeDefinition.make("shield", 0.0, 0.0, 9999.0, true, "", true, PFAttributeDefinition.MaxChangePolicy.CLAMP_ONLY, "Shield", PFAttributeDefinition.AttributeRole.RESOURCE),
+		PFAttributeDefinition.make("crit_chance", 0.10, 0.0, 1.0, true, "", false, PFAttributeDefinition.MaxChangePolicy.CLAMP_ONLY, "Crit Chance", PFAttributeDefinition.AttributeRole.STATISTIC),
+		PFAttributeDefinition.make("crit_multiplier", 1.5, 1.0, 5.0, true, "", false, PFAttributeDefinition.MaxChangePolicy.CLAMP_ONLY, "Crit Mult", PFAttributeDefinition.AttributeRole.STATISTIC),
+		PFAttributeDefinition.make("cooldown_multiplier", 1.0, 0.05, 5.0, true, "", false, PFAttributeDefinition.MaxChangePolicy.CLAMP_ONLY, "Cooldown Mult", PFAttributeDefinition.AttributeRole.STATISTIC),
 	]
 
 

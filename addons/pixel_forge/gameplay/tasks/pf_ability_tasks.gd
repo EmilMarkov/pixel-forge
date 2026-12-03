@@ -29,7 +29,8 @@ class WaitDelayTask extends PFAbilityTask:
 
 	func _on_tick(_dt: float) -> void:
 		if elapsed_time + 0.00001 >= delay_sec:
-			complete({"elapsed": elapsed_time})
+			leftover_dt = maxf(0.0, elapsed_time - delay_sec)
+			complete({"elapsed": delay_sec, "leftover_dt": leftover_dt})
 
 
 class WaitNextTickTask extends PFAbilityTask:
@@ -64,7 +65,8 @@ class WaitDurationTask extends PFAbilityTask:
 		if on_progress_cb.is_valid():
 			on_progress_cb.call(prog, dt)
 		if elapsed_time + 0.00001 >= duration_sec:
-			complete({"progress": 1.0, "elapsed": elapsed_time})
+			leftover_dt = maxf(0.0, elapsed_time - duration_sec)
+			complete({"progress": 1.0, "elapsed": duration_sec, "leftover_dt": leftover_dt})
 
 
 class WaitUntilTask extends PFAbilityTask:
@@ -144,8 +146,27 @@ class PlayAnimationTask extends PFAbilityTask:
 			fail("play_failed:" + clip_name)
 			return
 
-		if ability_instance != null and ability_instance.has_method("register_owned_animation"):
-			ability_instance.call("register_owned_animation", playback_instance_id, layer_name, cancel_policy)
+		# Защита от синхронной отмены способности/задачи прямо внутри play_oneshot()/play_loop() (v5.0.1 §11, §33)!
+		if state != TaskState.RUNNING or ability_instance == null or not bool(ability_instance.call("is_active")):
+			if _adapter != null and _adapter.is_valid() and _adapter.is_instance_active(playback_instance_id):
+				_adapter.interrupt_instance(playback_instance_id, layer_name, "cancelled_during_anim_start", 0.03, cancel_policy)
+			return
+
+		if ability_instance.has_method("register_owned_animation"):
+			var reg_ok: bool = bool(ability_instance.call("register_owned_animation", playback_instance_id, layer_name, cancel_policy))
+			if not reg_ok:
+				# Способность была отменена синхронно во время запуска анимации — компенсационная остановка уже выполнена!
+				cancel("owner_terminated_during_anim_start")
+				return
+
+		# Защита от синхронного завершения/прерывания клипа прямо внутри play_oneshot() (v5.0.1 §33)!
+		if not loop_mode and not _adapter.is_instance_active(playback_instance_id):
+			var st: Dictionary = _adapter.get_instance_state(playback_instance_id)
+			if bool(st.get("is_completed", false)) or not wait_for_finish:
+				complete({"playback_instance_id": playback_instance_id, "clip": clip_name, "layer": layer_name, "completed": bool(st.get("is_completed", false)), "synchronous": true})
+			else:
+				fail("animation_terminated_synchronously:" + String(st.get("state_name", "")))
+			return
 
 		if not wait_for_finish or loop_mode:
 			complete({"playback_instance_id": playback_instance_id, "clip": clip_name, "layer": layer_name})
@@ -379,6 +400,9 @@ class ApplyEffectTask extends PFAbilityTask:
 		if effect == null or asc == null:
 			fail("invalid_effect_or_asc")
 			return
+		if ability_instance != null and not bool(ability_instance.call("is_active")):
+			cancel("ability_not_active")
+			return
 		var handles: Array[int] = []
 		var act_id: int = int(ability_instance.get("activation_id")) if ability_instance != null else 0
 		var base_ctx: PFGameplayContext = ability_instance.get("context") as PFGameplayContext if ability_instance != null else null
@@ -386,28 +410,35 @@ class ApplyEffectTask extends PFAbilityTask:
 			var td: PFTargetData2D = ability_instance.get("target_data") as PFTargetData2D if ability_instance != null else null
 			if td != null:
 				for t_asc in td.get_ascs():
+					if state != TaskState.RUNNING or (ability_instance != null and not bool(ability_instance.call("is_active"))):
+						return
 					var spec: PFGameplayEffectSpec = asc.call("make_effect_spec", effect, base_ctx) as PFGameplayEffectSpec
 					spec.owner_ability_activation_id = act_id
 					spec.bound_to_ability_lifetime = bind_to_ability_lifetime
 					for k in set_by_caller.keys():
 						spec.set_magnitude(String(k), float(set_by_caller[k]))
-					var h: int = int(asc.call("apply_effect_spec_to_target", spec, t_asc))
-					if h > 0:
-						handles.append(h)
+					var res: Dictionary = asc.call("apply_effect_spec_to_target_ex", spec, t_asc) as Dictionary
+					var ah: int = int(res.get("active_effect_handle", 0))
+					var lid: int = int(res.get("lease_id", 0))
+					if bool(res.get("success", false)) and ah > 0:
+						handles.append(ah)
 						if bind_to_ability_lifetime and ability_instance != null and ability_instance.has_method("register_owned_effect"):
-							ability_instance.call("register_owned_effect", h, t_asc)
+							ability_instance.call("register_owned_effect", ah, t_asc, lid)
 		else:
 			var spec: PFGameplayEffectSpec = asc.call("make_effect_spec", effect, base_ctx) as PFGameplayEffectSpec
 			spec.owner_ability_activation_id = act_id
 			spec.bound_to_ability_lifetime = bind_to_ability_lifetime
 			for k in set_by_caller.keys():
 				spec.set_magnitude(String(k), float(set_by_caller[k]))
-			var h: int = int(asc.call("apply_effect_spec_to_self", spec))
-			if h > 0:
-				handles.append(h)
+			var res: Dictionary = asc.call("apply_effect_spec_to_self_ex", spec) as Dictionary
+			var ah: int = int(res.get("active_effect_handle", 0))
+			var lid: int = int(res.get("lease_id", 0))
+			if bool(res.get("success", false)) and ah > 0:
+				handles.append(ah)
 				if bind_to_ability_lifetime and ability_instance != null and ability_instance.has_method("register_owned_effect"):
-					ability_instance.call("register_owned_effect", h, asc)
-		complete({"handles": handles, "count": handles.size()})
+					ability_instance.call("register_owned_effect", ah, asc, lid)
+		if state == TaskState.RUNNING:
+			complete({"handles": handles, "count": handles.size()})
 
 
 class RemoveEffectTask extends PFAbilityTask:
@@ -810,8 +841,22 @@ class SequenceTask extends PFAbilityTask:
 			complete({"results": _results})
 
 	func _on_tick(dt: float) -> void:
-		if _current != null and _current.is_running():
-			_current.tick(dt)
+		var rem_dt: float = dt
+		var step_guard: int = 0
+		while state == TaskState.RUNNING and _current != null and _current.is_running() and rem_dt > 0.00001 and step_guard < 32:
+			step_guard += 1
+			var cur_ref: PFAbilityTask = _current
+			cur_ref.tick(rem_dt)
+			# Перенос остатка времени между последовательными задачами без искусственной задержки на лишний кадр (v5.0.1 §25)!
+			if cur_ref.state == TaskState.COMPLETED and cur_ref.leftover_dt > 0.00001:
+				rem_dt = cur_ref.leftover_dt
+				cur_ref.leftover_dt = 0.0
+				if state == TaskState.COMPLETED:
+					leftover_dt = rem_dt
+					break
+			else:
+				rem_dt = 0.0
+				break
 
 	func _detach_current() -> void:
 		if _current != null:

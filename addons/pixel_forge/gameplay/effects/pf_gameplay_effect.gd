@@ -44,6 +44,11 @@ enum StackOverflowPolicy {
 	APPLY_OVERFLOW_EFFECT = 2,
 }
 
+enum PeriodOverflowPolicy {
+	CARRY_TIME_DEBT = 0,
+	DROP_EXCESS = 1,
+}
+
 @export var effect_id: String = ""
 @export var display_name: String = ""
 
@@ -53,7 +58,10 @@ enum StackOverflowPolicy {
 @export var duration_set_by_caller_key: String = ""
 @export_range(0.0, 600.0, 0.05) var period_sec: float = 0.0
 @export var execute_periodic_on_apply: bool = false
+@export var execute_periodic_at_expiration_boundary: bool = true
 @export var execute_on_expire: bool = false
+@export var suppress_expire_if_periodic_at_boundary: bool = false
+@export var period_overflow_policy: PeriodOverflowPolicy = PeriodOverflowPolicy.CARRY_TIME_DEBT
 @export var capture_source_attributes_on_spec: bool = false
 
 @export_group("Attribute Modifiers & Execution")

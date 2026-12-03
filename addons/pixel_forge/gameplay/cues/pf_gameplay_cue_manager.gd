@@ -412,12 +412,17 @@ func _resolve_cue_position(cue: PFGameplayCue, ctx: PFGameplayContext) -> Dictio
 			PFGameplayCue.SocketFallbackPolicy.ACTOR_ORIGIN:
 				return {"valid": true, "pos": ctx.get_target_world_position() + offset, "source": "actor_origin_fallback"}
 			PFGameplayCue.SocketFallbackPolicy.EVENT_POSITION:
+				if ctx.metadata.has("event_socket_world_visual") and ctx.metadata["event_socket_world_visual"] is Vector2:
+					return {"valid": true, "pos": (ctx.metadata["event_socket_world_visual"] as Vector2) + offset, "source": "event_visual_socket_fallback"}
 				return {"valid": true, "pos": (ctx.hit_position if ctx.has_hit_position else ctx.get_target_world_position()) + offset, "source": "event_position_fallback"}
 			PFGameplayCue.SocketFallbackPolicy.SKIP_CUE:
 				return {"valid": false, "pos": Vector2.ZERO, "source": "skipped_missing_socket"}
 
-	if cue.attachment_mode == PFGameplayCue.AttachmentMode.SPAWN_AT_WORLD and ctx.has_hit_position:
-		return {"valid": true, "pos": ctx.hit_position + offset, "source": "world_hit_position"}
+	if cue.attachment_mode == PFGameplayCue.AttachmentMode.SPAWN_AT_WORLD:
+		if ctx.metadata.has("event_socket_world_visual") and ctx.metadata["event_socket_world_visual"] is Vector2:
+			return {"valid": true, "pos": (ctx.metadata["event_socket_world_visual"] as Vector2) + offset, "source": "event_visual_world_position"}
+		if ctx.has_hit_position:
+			return {"valid": true, "pos": ctx.hit_position + offset, "source": "world_hit_position"}
 	return {"valid": true, "pos": ctx.get_target_world_position() + offset, "source": "target_origin"}
 
 
