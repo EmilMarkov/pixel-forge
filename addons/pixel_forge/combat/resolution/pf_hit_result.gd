@@ -1,8 +1,9 @@
 @tool
 class_name PFHitResult
 extends RefCounted
-## Структурированный, согласованный результат боевого попадания (Pixel Forge v5.1, §28).
-## Разделяет категорию исхода (`outcome`) и независимые флаги (`critical_hit`, `staggered`, `guard_broken`, `killed_target`).
+## Структурированный, согласованный результат боевого попадания (Pixel Forge v5.1.1, §§28, 45, 67).
+## Разделяет категорию исхода (`outcome`), диагностический код отказа (`rejection_code`),
+## отдельные числовые метрики урона и независимые флаги (`critical_hit`, `staggered`, `guard_broken`, `killed_target`).
 
 enum HitOutcome {
 	HIT = 0,
@@ -25,6 +26,7 @@ const OUTCOME_NAMES: Array[String] = [
 var hit_id: int = 0
 var attack_instance_id: int = 0
 var ability_activation_id: int = 0
+var window_occurrence_id: int = 0
 var source: Node = null
 var target: Node = null
 var source_name: String = ""
@@ -39,7 +41,14 @@ var contact_position: Vector2 = Vector2.ZERO
 var contact_normal: Vector2 = Vector2.LEFT
 var attack_direction: Vector2 = Vector2.RIGHT
 
-# Точные числовые метрики урона (согласованы с GAS §4.3 & §33!)
+# Точные числовые метрики урона (§§45, 48):
+# - requested_damage:        урон до защиты/брони/сопротивлений
+# - calculated_damage:       итоговый урон после защиты/брони/сопротивлений
+# - shield_absorbed:         количество ВХОДЯЩЕГО урона, поглощённого щитом (= actual_shield_damage / shield_damage_multiplier!)
+# - actual_shield_damage:    фактический расход ресурса `shield` (= -actual_shield_delta)
+# - actual_health_damage:    фактический расход ресурса `health` (= -actual_health_delta)
+# - actual_total_damage:     фактически применённый входящий урон по цели (= shield_absorbed + actual_health_damage)
+# - combined_resource_damage:суммарное уменьшение ресурсов цели (= actual_shield_damage + actual_health_damage)
 var requested_damage: float = 0.0
 var calculated_damage: float = 0.0
 var mitigated_damage: float = 0.0
@@ -51,6 +60,7 @@ var actual_health_delta: float = 0.0
 var actual_health_damage: float = 0.0
 var actual_shield_damage: float = 0.0
 var actual_total_damage: float = 0.0
+var combined_resource_damage: float = 0.0
 var overkill: float = 0.0
 
 var poise_damage: float = 0.0
@@ -69,6 +79,7 @@ var immune: bool = false
 var guard_broken: bool = false
 var staggered: bool = false
 var killed_target: bool = false
+var killed_by_on_hit_effect: bool = false
 
 var reaction_type: String = ""
 var knockback_vector: Vector2 = Vector2.ZERO
@@ -76,12 +87,19 @@ var damage_types: PackedStringArray = PackedStringArray()
 var damage_breakdown: Array[Dictionary] = []
 var applied_effect_handles: Array[int] = []
 var failure_reason: String = ""
+var rejection_code: String = "" ## Стандартизированный код диагностики (§67)
 
 var geometry_source: String = "logical_pose"
 var geometry_accuracy: String = "exact_discrete"
 var sweep_sample_count: int = 1
 var estimated_geom_error_px: float = 0.0
+var guaranteed_coverage: bool = true
+var geometry_errors: Dictionary = {}
 var simulation_tick: int = 0
+var detection_time: float = 0.0
+var estimated_contact_time: float = 0.0
+var resolution_time: float = 0.0
+var contact_time_accuracy: String = ""
 var event_time: float = 0.0
 
 
@@ -102,6 +120,7 @@ func to_dict() -> Dictionary:
 		"hit_id": hit_id,
 		"attack_instance_id": attack_instance_id,
 		"ability_activation_id": ability_activation_id,
+		"window_occurrence_id": window_occurrence_id,
 		"source_name": source_name,
 		"target_name": target_name,
 		"hitbox_id": hitbox_id,
@@ -122,6 +141,7 @@ func to_dict() -> Dictionary:
 		"actual_health_damage": actual_health_damage,
 		"actual_shield_damage": actual_shield_damage,
 		"actual_total_damage": actual_total_damage,
+		"combined_resource_damage": combined_resource_damage,
 		"overkill": overkill,
 		"poise_damage": poise_damage,
 		"actual_poise_delta": actual_poise_delta,
@@ -137,15 +157,24 @@ func to_dict() -> Dictionary:
 		"guard_broken": guard_broken,
 		"staggered": staggered,
 		"killed_target": killed_target,
+		"killed_by_on_hit_effect": killed_by_on_hit_effect,
 		"reaction_type": reaction_type,
 		"knockback_vector": knockback_vector,
 		"damage_types": damage_types,
+		"damage_breakdown": damage_breakdown.duplicate(true),
 		"applied_effect_handles": applied_effect_handles.duplicate(),
 		"failure_reason": failure_reason,
+		"rejection_code": rejection_code,
 		"geometry_source": geometry_source,
 		"geometry_accuracy": geometry_accuracy,
 		"sweep_sample_count": sweep_sample_count,
 		"estimated_geom_error_px": estimated_geom_error_px,
+		"guaranteed_coverage": guaranteed_coverage,
+		"geometry_errors": geometry_errors.duplicate(true),
 		"simulation_tick": simulation_tick,
+		"detection_time": detection_time,
+		"estimated_contact_time": estimated_contact_time,
+		"resolution_time": resolution_time,
+		"contact_time_accuracy": contact_time_accuracy,
 		"event_time": event_time,
 	}

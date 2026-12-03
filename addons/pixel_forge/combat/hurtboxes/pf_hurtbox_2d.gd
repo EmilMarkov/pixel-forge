@@ -38,6 +38,25 @@ extends Area2D
 var _owner_entity: Node = null
 var _asc: Node = null
 var _combat: Node = null
+var _discontinuity_pending: bool = false
+var _discontinuity_reason: String = ""
+var discontinuity_seq: int = 0
+var last_discontinuity_reason: String = ""
+
+
+## Сообщает системе относительного движения о разрыве (телепортация, принудительная смена позы, разворот, §11).
+func notify_discontinuity(reason: String = "explicit_teleport") -> void:
+	_discontinuity_pending = true
+	_discontinuity_reason = reason
+	discontinuity_seq += 1
+	last_discontinuity_reason = reason
+
+
+func consume_discontinuity_flag() -> bool:
+	var was: bool = _discontinuity_pending
+	_discontinuity_pending = false
+	_discontinuity_reason = ""
+	return was
 
 
 func _ready() -> void:

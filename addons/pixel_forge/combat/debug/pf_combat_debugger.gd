@@ -256,18 +256,36 @@ func _render_snapshot(snap: Dictionary) -> void:
 		buf_a.size(), int(snap.get("active_projectiles", 0))
 	])
 
-	# Last Hit Result (§82)
+	# Last Hit Result (§§66-67, 82)
 	var lhr: Dictionary = snap.get("last_hit_result", {}) as Dictionary
 	if not lhr.is_empty():
-		lines.append("[color=#ffe366]LAST HIT #%d (%s):[/color] %s -> %s [%s]" % [
+		var rej_code: String = String(lhr.get("rejection_code", ""))
+		var rej_str: String = (" [color=#ff7a7a]Code:%s[/color]" % rej_code) if rej_code != "" else ""
+		lines.append("[color=#ffe366]LAST HIT #%d (%s):[/color] %s -> %s [%s]%s" % [
 			int(lhr.get("hit_id", 0)), String(lhr.get("outcome", "")),
-			String(lhr.get("source_name", "")), String(lhr.get("target_name", "")), String(lhr.get("body_region", ""))
+			String(lhr.get("source_name", "")), String(lhr.get("target_name", "")),
+			String(lhr.get("body_region", "")), rej_str
 		])
-		lines.append("  Calc:%.1f ShAbs:%.1f ActHP:%.1f Over:%.1f Poise:%.1f Acc:%s(S=%d)" % [
+		lines.append("  Calc:%.1f ShAbs:%.1f ActHP:%.1f Over:%.1f Poise:%.1f tC=%.3fs" % [
 			float(lhr.get("calculated_damage", 0.0)), float(lhr.get("shield_absorbed", 0.0)),
 			float(lhr.get("actual_health_damage", 0.0)), float(lhr.get("overkill", 0.0)),
-			float(lhr.get("poise_damage", 0.0)), String(lhr.get("geometry_accuracy", "")),
-			int(lhr.get("sweep_sample_count", 1))
+			float(lhr.get("poise_damage", 0.0)), float(lhr.get("estimated_contact_time", 0.0))
 		])
+		lines.append("  Acc:%s(S=%d) Guar:%s Err:%.2fpx" % [
+			String(lhr.get("geometry_accuracy", "")), int(lhr.get("sweep_sample_count", 1)),
+			"YES" if bool(lhr.get("guaranteed_coverage", true)) else "NO",
+			float(lhr.get("estimated_geom_error_px", 0.0))
+		])
+
+	# Chronological Tick Trace (§66)
+	var tevs: Array = snap.get("tick_events", []) as Array
+	if not tevs.is_empty():
+		lines.append("[color=#9ee8ff]TICK TRACE (%d):[/color]" % tevs.size())
+		var start_i: int = maxi(0, tevs.size() - 5)
+		for i in range(start_i, tevs.size()):
+			var ev: Dictionary = tevs[i] as Dictionary
+			lines.append("  %.3fs [%s] %s" % [
+				float(ev.get("time", 0.0)), String(ev.get("kind", "")), String(ev.get("detail", ""))
+			])
 
 	_info_rtl.text = "\n".join(lines)

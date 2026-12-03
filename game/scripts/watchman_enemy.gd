@@ -452,6 +452,8 @@ func _handle_damage_presentation_and_state(kb_dir: float, is_dead: bool) -> void
 	if is_dead:
 		state = State.DEFEATED
 		_state_t = 0.0
+		if combat_component != null:
+			combat_component.interrupt_attack(0, "watchman_defeated")
 		if skin != null:
 			skin.set_telegraph(0.0)
 		if weapon_trail != null:
@@ -463,16 +465,21 @@ func _handle_damage_presentation_and_state(kb_dir: float, is_dead: bool) -> void
 			banish_timeline.play(global_position, kb_dir)
 		defeated.emit(global_position)
 	else:
-		state = State.STAGGER
-		_state_t = 0.30
-		if skin != null:
-			skin.set_telegraph(0.0)
-		if weapon_trail != null:
-			weapon_trail.set_emitting(false)
-		if anim_controller != null:
-			anim_controller.auto_locomotion_enabled = false
-			anim_controller.force_base_clip("stagger", 0.03)
-			anim_controller.trigger_additive("add_hurt_flinch", 0.9)
+		# Уважаем hyper_armor активной атаки Дозорного (не сбиваем замах, если в GAS активен state.hyper_armor!)
+		var has_ha: bool = ability_system != null and ability_system.has_tag("state.hyper_armor")
+		if not has_ha:
+			if combat_component != null:
+				combat_component.interrupt_attack(0, "watchman_staggered")
+			state = State.STAGGER
+			_state_t = 0.30
+			if skin != null:
+				skin.set_telegraph(0.0)
+			if weapon_trail != null:
+				weapon_trail.set_emitting(false)
+			if anim_controller != null:
+				anim_controller.auto_locomotion_enabled = false
+				anim_controller.force_base_clip("stagger", 0.03)
+				anim_controller.trigger_additive("add_hurt_flinch", 0.9)
 
 
 func force_telegraph_pose() -> void:
@@ -500,7 +507,9 @@ func _process(delta: float) -> void:
 		dist_to_hero = absf(hero_dx)
 
 	var cur_patrol_spd: float = ability_system.get_attribute_value("movement_speed", PATROL_SPEED) if ability_system != null else PATROL_SPEED
-	var is_stunned_gas: bool = ability_system != null and ability_system.has_tag("state.stunned")
+	var is_stunned_gas: bool = ability_system != null and (ability_system.has_tag("state.stunned") or ability_system.has_tag("state.staggered"))
+	if combat_component != null:
+		combat_component.set_facing_direction(Vector2(-1.0 if facing_left else 1.0, 0.0))
 
 	match state:
 		State.PATROL:
@@ -510,8 +519,12 @@ func _process(delta: float) -> void:
 				skin.set_telegraph(0.0)
 			if is_stunned_gas:
 				velocity_x = move_toward(velocity_x, 0.0, 260.0 * dt)
-			elif dist_to_hero <= ATTACK_RANGE and (ability_system == null or ability_system.can_activate_ability("heavy_strike").success):
+			elif dist_to_hero <= ATTACK_RANGE and (combat_component == null or combat_component.can_start_attack("watchman_mace_sweep").success):
 				facing_left = hero_dx < 0.0
+				if combat_component != null:
+					combat_component.set_facing_direction(Vector2(-1.0 if facing_left else 1.0, 0.0))
+					# Единый боевой конвейер v5.1.1 (§62): урон Дозорного идёт строго через PFCombatComponent -> PFHitResolver!
+					combat_component.try_start_attack("watchman_mace_sweep")
 				state = State.WINDUP
 				_state_t = 0.42
 				_hit_emitted = false

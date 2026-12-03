@@ -39,10 +39,29 @@ var _gameplay_time: float = 0.0
 var _animation_time: float = 0.0
 var _presentation_time: float = 0.0
 var _combat_tick: int = 0
+var _last_tick_start_time: float = 0.0
+var _last_tick_duration: float = 0.0
 
 
 func is_hitstop_active() -> bool:
 	return _hitstop_remaining > 0.00001
+
+
+## Возвращает true, если домен игрового времени заморожен (Pause или ACTOR_COMBAT_FREEZE / FULL_ACTOR_FREEZE, §57).
+func is_gameplay_frozen() -> bool:
+	if is_paused or time_scale <= 0.00001:
+		return true
+	if is_hitstop_active() and (_hitstop_active_policy == FreezePolicy.ACTOR_COMBAT_FREEZE or _hitstop_active_policy == FreezePolicy.FULL_ACTOR_FREEZE):
+		return _hitstop_intensity >= 0.999
+	return false
+
+
+func get_last_tick_start_time() -> float:
+	return _last_tick_start_time
+
+
+func get_last_tick_duration() -> float:
+	return _last_tick_duration
 
 
 func get_hitstop_remaining() -> float:
@@ -155,10 +174,13 @@ func step(raw_dt: float) -> Dictionary:
 				anim_dt = frozen_slice * slow_factor + free_slice
 				phys_dt = frozen_slice * slow_factor + free_slice
 
+	var tick_start: float = _gameplay_time
 	_gameplay_time += gp_dt
 	_animation_time += anim_dt
 	if gp_dt > 0.0:
 		_combat_tick += 1
+		_last_tick_start_time = tick_start
+		_last_tick_duration = gp_dt
 
 	return {
 		"raw_dt": raw_dt,
@@ -168,6 +190,8 @@ func step(raw_dt: float) -> Dictionary:
 		"physics_dt": phys_dt,
 		"hitstop_active": hs_active,
 		"combat_tick": _combat_tick,
+		"tick_start_time": tick_start,
+		"tick_end_time": _gameplay_time,
 	}
 
 

@@ -273,13 +273,10 @@ func _on_hero_strike(hit_world: Vector2, facing_dir: float, reach_px: float) -> 
 			audio.play("great_bell", 0.01, -3.0)
 
 
-func _on_watchman_attack(hit_world: Vector2, _facing_dir: float, reach_px: float) -> void:
-	if hero == null:
-		return
-	var hcenter: Vector2 = hero.global_position + Vector2(0.0, -22.0)
-	if hit_world.distance_to(hcenter) <= reach_px:
-		audio.play("hurt", 0.05, -6.0)
-		hero.take_damage(1, hit_world.x)
+func _on_watchman_attack(_hit_world: Vector2, _facing_dir: float, _reach_px: float) -> void:
+	# Устаревший обходной путь hero.take_damage удалён в v5.1.1 (§62):
+	# Атаки Дозорного проходят СТРОГО через WatchmanCombat (PFCombatComponent -> PFSweptHitbox2D -> PFHitResolver -> PFDefenseController)!
+	pass
 
 
 func _refresh_hud() -> void:

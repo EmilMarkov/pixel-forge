@@ -95,6 +95,7 @@ static func make_mira_light_3() -> PFAttackDefinition:
 	a.display_name = "Resonance Finisher III"
 	a.attack_tags = PackedStringArray(["ability.attack", "attack.melee", "attack.light", "attack.finisher"])
 	a.animation_speed = 1.0
+	a.end_on_animation_complete = false # Finisher длится 0.46s (дольше базового клипа strike) — не обрезаем Recovery (§60)!
 	a.startup_duration = 0.08
 	a.active_duration = 0.14
 	a.recovery_duration = 0.24
@@ -313,8 +314,9 @@ static func make_watchman_mace_sweep() -> PFAttackDefinition:
 	a.display_name = "Cathedral Mace Sweep"
 	a.weapon_id = "heavy_mace"
 	a.attack_tags = PackedStringArray(["ability.attack", "ability.attack.heavy", "attack.melee"])
-	a.animation_clip = "attack_action"
+	a.animation_clip = "" # Трёхфазный клип Дозорного (attack_anticipation -> attack_action -> attack_recovery) управляется его ригом!
 	a.animation_layer = "base"
+	a.end_on_animation_complete = false
 	a.startup_duration = 0.42 # Читаемый длительный замах!
 	a.active_duration = 0.16
 	a.recovery_duration = 0.48

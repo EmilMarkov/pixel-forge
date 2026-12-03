@@ -68,13 +68,23 @@ func _on_activate(instance: RefCounted, asc_node: Node) -> void:
 	inst.start_task(seq)
 
 
-func _on_cancel(instance: RefCounted, _asc: Node, _reason: String) -> void:
+func _on_cancel(instance: RefCounted, _asc: Node, reason: String) -> void:
+	_despawn_bound_projectile_if_needed(instance, "ability_cancelled:" + reason)
+
+
+func _on_end(instance: RefCounted, _asc: Node, ended_normally: bool) -> void:
+	# Связанный снаряд (`projectile_bound_to_ability == true`) обязан завершаться и при нормальном конце способности (§55)!
+	# Независимый снаряд (`projectile_bound_to_ability == false`) продолжает жить в мире!
+	_despawn_bound_projectile_if_needed(instance, "ability_ended" if ended_normally else "ability_terminated")
+
+
+func _despawn_bound_projectile_if_needed(instance: RefCounted, reason: String) -> void:
 	var inst := instance as PFAbilityInstance
 	if inst == null or not projectile_bound_to_ability:
 		return
 	var proj: Variant = inst.get_runtime_var("spawned_projectile", null)
 	if proj is PFProjectile2D and is_instance_valid(proj):
-		(proj as PFProjectile2D).despawn("ability_cancelled")
+		(proj as PFProjectile2D).despawn(reason)
 
 
 func _execute_ranged_release(inst: PFAbilityInstance, asc: PFAbilitySystemComponent, context: PFGameplayContext) -> void:
@@ -119,6 +129,12 @@ func _execute_ranged_release(inst: PFAbilityInstance, asc: PFAbilitySystemCompon
 			inst.set_runtime_var("spawned_projectile", proj)
 			if combat != null and combat.has_method("register_spawned_projectile"):
 				combat.call("register_spawned_projectile", proj)
+			# Если боевой компонент управляется PFCombatCoordinator2D — регистрируем снаряд в координаторе (§56)!
+			if combat is PFCombatComponent and (combat as PFCombatComponent).simulation_mode == PFCombatComponent.CombatSimulationMode.COORDINATED and owner_n.is_inside_tree():
+				for cn in owner_n.get_tree().get_nodes_in_group("pf_combat_coordinator"):
+					if cn is PFCombatCoordinator2D and is_instance_valid(cn):
+						(cn as PFCombatCoordinator2D).register_projectile(proj)
+						break
 
 		RangedMode.HITSCAN, RangedMode.BEAM:
 			var space: PhysicsDirectSpaceState2D = owner_n.get_world_2d().direct_space_state if owner_n.is_inside_tree() else null

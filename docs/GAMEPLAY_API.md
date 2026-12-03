@@ -351,3 +351,13 @@ func _on_activate(inst: PFAbilityInstance, asc: PFAbilitySystemComponent, contex
 ### Честные ограничения GAS
 1. **Внешний пользовательский код:** GAS не откатывает произвольные мутации сцены Godot, выполненные пользовательским кодом внутри сигналов и кастомных хуков.
 2. **Область детерминизма:** детерминизм доказан для таймеров GAS/Combat, задач и seeded RNG при одинаковой последовательности операций — он **не** охватывает физический солвер `PhysicsServer2D`, сетевую репликацию или Rollback/Prediction.
+
+---
+
+## Интеграционные расширения v5.1.1 (Combat Accuracy & Lifecycle Hardening)
+
+Для единой транзакционной интеграции с Combat Framework 2D в `PFAbilitySystemComponent` добавлены два публичных метода:
+- `apply_resolved_damage(plan: Dictionary) -> Dictionary` — единая атомарная транзакция применения `guard_damage`, `shield_damage`, `health_damage` (с учётом Overkill и `allow_negative_damage_as_heal`) и `poise_damage` через авторитетный GAS.
+- `can_activate_ability_replacing(ability_id: String, replaced_activation_id: int, context: PFGameplayContext = null, failure_out: Dictionary = {}) -> bool` — проверка возможности активации замещающей способности (комбо/отмена) с учётом тегов, которые освободятся при завершении `replaced_activation_id`, без преждевременной отмены активной атаки при нехватке ресурсов или активном кулдауне.
+
+Подробные контракты боевого конвейера, `PFCombatCoordinator2D`, `PFHitRegistry` и коды отказов см. в **[docs/COMBAT_API.md](COMBAT_API.md)**.

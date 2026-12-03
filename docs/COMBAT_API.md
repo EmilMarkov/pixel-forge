@@ -1,6 +1,6 @@
-# Pixel Forge v5.1 — Advanced Combat Framework 2D API & Architecture Guide
+# Pixel Forge v5.1.1 — Advanced Combat Framework 2D API & Architecture Guide
 
-> Модульный боевой фреймворк поверх **Pixel Forge Gameplay Foundation & Ability System (GAS v5.0.1)** и **Unified Hybrid Animation System (v4.2.1)** для Godot 4.x.
+> Стабилизированный модульный боевой фреймворк (**Combat Accuracy & Lifecycle Hardening v5.1.1**) поверх **Pixel Forge Gameplay Foundation & Ability System (GAS v5.0.1+)** и **Unified Hybrid Animation System (v4.2.1)** для Godot 4.x.
 
 ---
 
@@ -10,59 +10,134 @@ Pixel Forge Combat Framework 2D **не создаёт вторую систем�
 
 | Слой | Авторитетный владелец | Ответственность |
 |---|---|---|
-| **GAS (`addons/pixel_forge/gameplay/`)** | `PFAbilitySystemComponent` | `Health`, `Stamina`, `Mana`, `Poise`, `Shield`, Gameplay Tags (`state.*`, `damage.*`, `team.*`), Cooldowns, Costs, Commit/Refund, Gameplay Effects, Events, Cues |
-| **Combat Framework (`addons/pixel_forge/combat/`)** | `PFCombatComponent` + `PFHitResolver` | Фазы атак (`Startup -> Active -> Recovery`), окна (`Hitbox`, `Combo`, `Cancel`, `Parry`, `Armor`), Discrete & Adaptive Swept Hitboxes, региональные Hurtboxes, Hit Registry, защита (`Block`/`Parry`/`Dodge`/`Guard Break`), Poise/Hit Reactions, Combo Graph, Input Buffer, Projectiles/Hitscan/Beam/Area |
-| **Animation System (`addons/pixel_forge/animation/`)** | `PFAnimationController2D` / `AnimationPlayer` / `AnimatedSprite2D` / `PFMultiLegCreature2D` | Логическая поза (`get_logical_socket_world`), визуальные сокеты (`get_visual_socket_world`), решённые пост-IK координаты конечностей, события клипов |
-| **Physics (`PhysicsServer2D`)** | `PhysicsDirectSpaceState2D` | Прямые синхронные запросы `intersect_shape` / `intersect_ray` (без отложенных сигналов `Area2D.area_entered`!) |
-| **Movement (`PFCombatMovementAdapter`)** | Узкий адаптер к контроллеру движения | Запросы импульсов (`knockback`, `lunge`) с владением по `owner_id`, приоритетами и поддержкой будущего **Advanced Character Controller v5.2** |
+| **GAS (`addons/pixel_forge/gameplay/`)** | `PFAbilitySystemComponent` | `Health`, `Stamina`, `Mana`, `Poise`, `Shield`, Gameplay Tags (`state.*`, `damage.*`, `team.*`), Cooldowns, Costs, Commit/Refund, `apply_resolved_damage()` (единая атомарная транзакция), `can_activate_ability_replacing()`, Gameplay Effects, Events, Cues |
+| **Combat Framework (`addons/pixel_forge/combat/`)** | `PFCombatComponent` + `PFHitResolver` + опциональный `PFCombatCoordinator2D` | Фазы атак (`Startup -> Active -> Recovery`), окна (`Hitbox`, `Combo`, `Cancel`, `Parry`, `Armor`), Discrete & Adaptive Swept Hitboxes (с относительным движением `PFHurtboxSnapshot`), региональные Hurtboxes, резервирующий `PFHitRegistry`, защита с историей окон `[start, end)`, Poise/Hit Reactions, Combo Graph, реентрантно-безопасный Input Buffer, Projectiles/Hitscan/Beam/Area |
+| **Animation System (`addons/pixel_forge/animation/`)** | `PFAnimationController2D` / `AnimationPlayer` / `AnimatedSprite2D` / `PFMultiLegCreature2D` | Логическая поза (`get_logical_socket_world`), визуальные сокеты (`get_visual_socket_world`), решённые пост-IK координаты конечностей, события клипов со строгим `playback_instance_id` |
+| **Physics (`PhysicsServer2D`)** | `PhysicsDirectSpaceState2D` | Прямые синхронные запросы `intersect_shape` / `intersect_ray` (без отложенных сигналов `Area2D.area_entered`) + аналитические проверки `Weapon(t) vs Hurtbox(t)` по `PFHurtboxSnapshot` |
+| **Movement (`PFCombatMovementAdapter`)** | Узкий адаптер к контроллеру движения | Запросы импульсов (`knockback`, `lunge`) с композитными `owner_token`, приоритетами, уведомлениями о разрывах (`notify_discontinuity`) и готовностью к **Advanced Character Controller v5.2** |
+| **Editor & Studio (`addons/pixel_forge/editor/`)** | `PFCombatTimelineContract` + `PFCombatEditorPanel` + `PFCombatEditorDock` | Чистый безпобочный preview таймлайна поверх существующих `Resource`, decoupled панель для Godot Dock и будущего **Pixel Forge Studio v1.0** |
 
 ---
 
 ## 2. Основные классы и модули (`addons/pixel_forge/combat/`)
 
-- **Core (`core/`):** `PFCombatComponent`, `PFCombatContext`, `PFCombatTime` (локальные домены времени `PRESENTATION_ONLY` / `ACTOR_COMBAT_FREEZE` / `GAMEPLAY_LOCAL_FREEZE` — никогда не трогает глобальный `Engine.time_scale`!).
-- **Attacks (`attacks/`):** `PFAttackDefinition` (неизменяемый `Resource`), `PFAttackInstance` (изолированный runtime-экземпляр), `PFCombatAbility` (`extends PFGameplayAbility`), `PFAttackWindow` (`TIME_DRIVEN` / `ANIMATION_EVENT_DRIVEN` / `HYBRID_DRIVEN`).
-- **Hitboxes & Hurtboxes (`hitboxes/`, `hurtboxes/`):** `PFHitboxDefinition`, `PFHitbox2D`, `PFSweptHitbox2D`, `PFHurtbox2D` (рекомендуемый физический слой hurtbox: **Layer 5 / bit 16**).
-- **Detection & Resolution (`detection/`, `resolution/`):** `PFHitCandidate`, `PFHitRegistry`, `PFDamageProfile`, `PFHitRequest`, `PFHitResult`, `PFHitResolver`.
-- **Defense & Reactions (`defense/`, `reactions/`):** `PFDefenseProfile`, `PFDefenseController`, `PFHitReactionProfile`, `PFHitReactionController`.
-- **Input, Combos & Ranged (`input/`, `combos/`, `projectiles/`):** `PFCombatInputBuffer`, `PFComboDefinition`, `PFComboController`, `PFProjectile2D`, `PFRangedCombatAbility`.
-- **Integration, Presets & Debug (`integration/`, `presets/`, `debug/`):** `PFCombatAnimationAdapter`, `PFCombatMovementAdapter`, `PFCombatPresentationProfile`, `PFStandardCombatLibrary`, `PFCombatFrameInspector`, `PFCombatDebugDraw2D`, `PFCombatDebugger`.
-- **Editor Tool (`addons/pixel_forge/editor/pf_combat_editor_dock.gd`):** нижняя панель **`PF Combat`** (Combat Timeline Editor с Onion Skin и Undo/Redo без игровых побочных эффектов, Hurtbox Editor, Combo Validator).
+- **Core (`core/`):** `PFCombatComponent`, `PFCombatCoordinator2D` (опциональный сценовый пофазный координатор), `PFCombatContext`, `PFCombatTime` (локальные домены времени `PRESENTATION_ONLY` / `ACTOR_COMBAT_FREEZE` / `GAMEPLAY_LOCAL_FREEZE` + `is_gameplay_frozen()`, `get_last_tick_start_time()`, `get_last_tick_duration()` — никогда не трогает глобальный `Engine.time_scale`).
+- **Attacks (`attacks/`):** `PFAttackDefinition` (неизменяемый `Resource`), `PFAttackInstance` (изолированный runtime-экземпляр с композитным `owner_token`, журналом переходов окон `window_transitions`, счётчиком `window_occurrence_counter`, отложенным естественным завершением `pending_natural_completion`), `PFCombatAbility` (`extends PFGameplayAbility`), `PFAttackWindow` (`TIME_DRIVEN` / `ANIMATION_EVENT_DRIVEN` / `HYBRID_DRIVEN`), `PFCombatTimelineContract`.
+- **Hitboxes & Hurtboxes (`hitboxes/`, `hurtboxes/`):** `PFHitboxDefinition`, `PFHitbox2D`, `PFSweptHitbox2D`, `PFHurtbox2D` (слой **Layer 5 / bit 16**, неразрушающий монотонный счётчик `discontinuity_seq` + `notify_discontinuity(reason)`), `PFHurtboxSnapshot` (компактный снимок `prev_transform -> curr_transform` для `Circle`, `Capsule`, `Rectangle`, `Segment`).
+- **Detection & Resolution (`detection/`, `resolution/`):** `PFHitCandidate`, `PFHitRegistry` (`AVAILABLE -> RESERVED -> CONSUMED`), `PFDamageProfile` (`CustomCalculatorMode.FORMULA_ONLY` / `FULL_OVERRIDE_EXPLICIT`), `PFHitRequest` (одноразовый `operation_token` + `valid_until_tick`), `PFHitResult` (стандартизованный `rejection_code`, `actual_shield_damage`, `shield_absorbed`, `actual_total_damage`, `combined_resource_damage`, `killed_by_on_hit_effect`), `PFHitResolver`.
+- **Defense & Reactions (`defense/`, `reactions/`):** `PFDefenseProfile`, `PFDefenseController` (ограниченная история защитных окон `[start, end)` + чистое планирование `evaluate_defense_plan` / `commit_defense_side_effects`), `PFHitReactionProfile`, `PFHitReactionController`.
+- **Input, Combos & Ranged (`input/`, `combos/`, `projectiles/`):** `PFCombatInputBuffer` (`AVAILABLE -> PROCESSING -> CONSUMED / REJECTED / EXPIRED`), `PFComboDefinition`, `PFComboController`, `PFProjectile2D` (стена-до-цели, движущийся hurtbox, участие в `PFCombatCoordinator2D`), `PFRangedCombatAbility`.
+- **Integration, Presets & Debug (`integration/`, `presets/`, `debug/`):** `PFCombatAnimationAdapter`, `PFCombatMovementAdapter`, `PFCombatPresentationProfile`, `PFStandardCombatLibrary`, `PFCombatFrameInspector` (хронологический лог событий тика), `PFCombatDebugDraw2D` (Broad Phase AABB + относительное движение + бейджи точности), `PFCombatDebugger`.
+- **Editor & Studio Tools (`addons/pixel_forge/editor/`):** `PFCombatEditorPanel` (переиспользуемый модуль интерфейса без зависимости от `EditorPlugin`) и тонкая обёртка `PFCombatEditorDock` (нижняя панель **`PF Combat`**).
 
 ---
 
-## 3. Геометрическая точность Swept Hitboxes и честные ограничения (§20, §88, §118)
+## 3. Геометрическая точность Swept Hitboxes, Broad Phase и относительное движение (v5.1.1 §§1–11)
 
-`PFSweptHitbox2D` использует **адаптивную аппроксимацию непрерывного sweep последовательностью капсул**:
-1. **Вырезание активного подинтервала `[sub_t0, sub_t1]`**: траектория оружия интерполируется строго внутри активного окна — участки `Startup` и `Recovery` не порождают ложных попаданий.
-2. **Учёт линейного и углового движения (SLERP направления + LERP длины)**: число промежуточных сэмплов рассчитывается адаптивно по линейному смещению, длине дуги `L * Δθ` и сагитте хорды `L * (1 - cos(Δθ / 2N)) <= max_geometric_error_px`.
-3. **Broad-Phase AABB Pre-Filter**: если широкий AABB всей траектории пуст, все узкие `intersect_shape` запросы пропускаются (`broad_skipped = true`).
-4. **Защита от разрывов**:
-   - Скачок дальше `teleport_guard_distance_px` -> `accuracy = "teleport_guard_current_only"` (проверяется только текущая поза, 0 ложных попаданий по траектории телепорта).
-   - Мгновенный разворот `facing_flipped` -> `accuracy = "facing_flip_current_only"`.
-   - Скачок художественного кадра `frame_swapped` -> `accuracy = "swept_adaptive_frame_bridged"`.
-5. **Ограничение бюджета (`max_sweep_substeps`)**: при превышении лимита радиус капсулы консервативно расширяется, а `PFHitResult.geometry_accuracy` честно фиксирует `"swept_capped_conservative"` и расчётную погрешность `estimated_geom_error_px`.
+### 3.1. Консервативный Broad Phase для вращающихся дуг (§§1–4)
+`PFSweptHitbox2D.compute_broad_phase_aabb()` и `compute_piecewise_broad_phase_aabb()` **не строят AABB только по конечным точкам** `(root0, tip0, root1, tip1)` — при больших углах поворота (`120°–175°`) промежуточная вершина дуги выходит далеко за прямоугольник концов. Вместо этого:
+- Дуга поворота разбивается аналитически (для углов `> 90°` — на 2 поддуги) с расчётом консервативного радиального/углового охвата относительно движущейся базы `root(t)` + радиуса капсулы + запаса сагитты.
+- При угловом скачке `>= 162°` (около `180°`, где кратчайшая дуга SLERP становится неоднозначной) возвращается честный статус `"swept_nonlinear_approx"`, `guaranteed_coverage = false` и увеличенный `guaranteed_error_bound_px`.
 
-**Честные ограничения:**
-- Алгоритм является **адаптивной капсульной аппроксимацией** sweep, а не точным аналитическим continuous collision detection (CCD) произвольных вогнутых полигонов.
-- При экстремальной скорости цели + оружия в противоположных направлениях, превышающей `max_sweep_substeps`, точность ограничивается консервативным расширением радиуса.
-- Разделение **Logical Pose** vs **Visual Pose**: Hitbox всегда читает логическую позу (`LOGICAL_POSE`) или явно выбранный автором трек (`ART_AUTHORED_TRACK`) / решённую IK-конечность (`PROCEDURAL_SOLVED_IK`). Декоративная пиксельная квантизация, Angle Atlas и вторичное движение не влияют на попадания.
+### 3.2. Честная семантика интервалов и бюджет сэмплинга (§§5–7)
+В v5.1.1 полностью устранено искусственное раздувание радиуса капсулы при превышении лимита сэмплов:
+- `requested_intervals` — сколько интервалов требовалось для целевой ошибки `max_geometric_error_px`.
+- `actual_intervals = min(requested_intervals, sampling_budget)` — фактическое число интервалов; `sample_count = actual_intervals + 1` (конечные точки всегда включены).
+- При `requested_intervals > sampling_budget`:
+  - **Радиус капсулы НЕ раздувается** (`effective_radius == radius_px`), чтобы не порождать ложных попаданий за пределами оружия.
+  - `accuracy = "swept_budget_limited"`, `guaranteed_coverage = false`, `sampling_budget_exceeded = true`.
+  - В поле `errors` (`PFHitCandidate.geometry_errors` / `PFHitResult`) честно разделены 5 компонент: `sagitta_px`, `linear_step_px`, `relative_motion_px`, `broad_phase_margin_px`, `total_bound_px`.
 
----
-
-## 4. Готовность к v5.2 Advanced Character Controller 2D (§63)
-
-`PFCombatMovementAdapter` намеренно реализует узкий контракт без встраивания полного платформенного контроллера:
-- `request_attack_lunge(owner_id, vel, duration, priority)`
-- `request_knockback(owner_id, vel, duration, decel, resistance, priority)`
-- `clear_owner(owner_id)` (при отмене/прерывании старая реакция никогда не сбрасывает импульс новой!)
-- `is_airborne()` / `is_grounded()` (через тег `state.airborne` или `CharacterBody2D.is_on_floor()`).
-
-Любой будущий контроллер v5.2 подключается одним адаптером без изменения `PFCombatComponent` и `PFHitResolver`.
+### 3.3. Относительное движение и движущиеся Hurtboxes (`PFHurtboxSnapshot`, §§8–11)
+- Перед проверкой столкновений захватываются компактные снимки `PFHurtboxSnapshot` (`prev_transform -> curr_transform`, `prev_bounds -> curr_bounds`) без копирования ресурсов и без перемещения реальных `CollisionObject2D` в физическом мире Godot.
+- Для поддерживаемых форм (`Circle`, `Capsule`, `Rectangle`, `Segment`) `PFSweptHitbox2D` проверяет аналитическое пересечение **`Weapon(t)` против `Hurtbox(t)`** на каждом подшаге `t ∈ [0, 1]`, предотвращая туннелирование встречного движения и ложные попадания по точке, которую цель уже покинула.
+- **Разрывы hurtbox (`PFHurtbox2D.notify_discontinuity(reason)`):** телепорт, смена формы/родителя, резкий масштаб (`SCALE_DISCONTINUITY_EPS`) или смена зеркалирования увеличивают монотонный счётчик `discontinuity_seq` (безопасен для нескольких наблюдателей — не теряется при чтении). На тике разрыва проверяется только текущая поза (`curr_transform`).
+- Для неподдерживаемых форм (произвольный `ConvexPolygonShape2D` или несколько `CollisionShape2D` на одном `PFHurtbox2D`) выполняется автоматический fallback на прямой `PhysicsDirectSpaceState2D.intersect_shape`.
 
 ---
 
-## 5. Десять минимальных рабочих примеров GDScript (§117)
+## 4. Жизненный цикл атак, окон событий и владение ресурсами (v5.1.1 §§12–25)
+
+1. **Финализация атак и короткие атаки за 1 тик (§§12–15):**
+   - `PFAttackInstance.attack_instance_id` и композитный `owner_token` (`"attack:<id>:<actor_key>:<gen>"`) назначаются **до** любых внешних событий и выдачи тегов/импульсов.
+   - При естественном завершении (`elapsed >= total_duration`) атака помечается `pending_natural_completion = true` и завершается в фазе `finalize_combat_tick()` **после** разрешения всех `PFHitRequest`, собранных в этом тике (включая однотиковые атаки `active_duration < dt` и финальный тик активного окна).
+   - Если атака создана в середине тика (например, через комбо-переход или буфер), `created_mid_tick = true` защищает её от лишнего двойного шага `dt` в том же тике.
+2. **Анимационно-управляемые окна и строгий `Playback Instance ID` (§§16–20):**
+   - Каждое `ANIMATION_EVENT_DRIVEN` / `HYBRID_DRIVEN` окно ведёт упорядоченный журнал переходов `window_transitions` — множественные пары `OPEN -> CLOSE -> OPEN -> CLOSE` внутри одного тика реконструируются как отдельные активные интервалы с уникальным `window_occurrence_id` (не сливаются!).
+   - Сигналы `animation_event` и `clip_finished` принимаются только при точном совпадении ненулевого `playback_instance_id` с текущим экземпляром атаки (`playback_instance_id <= 0` и события старых клипов отклоняются).
+   - При активном Hit Stop с заморозкой логики (`combat_time.is_gameplay_frozen()`) завершение атаки по окончанию клипа откладывается (`pending_animation_complete`) до разморозки.
+3. **Владение тегами, хитбоксами и безопасная замена действий (§§21–25, §§49–53):**
+   - При реентрантной отмене атаки прямо из события открытия окна `open_attack_window()` все теги, выданные на этом шаге, гарантированно откатываются.
+   - Перекрывающиеся окна одного хитбокса используют подсчёт ссылок `active_hitbox_owners` — закрытие одного окна не выключает хитбокс, пока активно другое.
+   - Перед отменой текущей атаки ради комбо/отмены вызывается `asc.can_activate_ability_replacing(next_id, replaced_activation_id)` — если на следующую способность не хватает Stamina или она на Cooldown, **текущая атака не прерывается**.
+   - Реакции, окна и импульсы используют композитные `owner_token`, поэтому отложенное снятие старой реакции никогда не заденет новую.
+
+---
+
+## 5. Время контакта, защита, опциональный координатор и идемпотентность (v5.1.1 §§26–48)
+
+### 5.1. Единый контактный момент и история защитных окон (§§26–29)
+- Каждый `PFHitRequest` несёт `tick_start_time`, `tick_duration`, `detection_time`, `estimated_contact_time`, `resolution_time` и `contact_time_accuracy`.
+- `PFDefenseController` хранит ограниченную историю интервалов (`MAX_HISTORY_INTERVALS = 32`) с полуоткрытой семантикой **`[start, end)`** (`t >= start and t < end`) для Block, Parry, Perfect Parry и Dodge i-frames.
+- Оценка защиты выполняется строго в момент **`req.estimated_contact_time`**: если parry/block/dodge закрылся или ещё не открылся к фактическому моменту касания внутри тика, результат честный (даже на низком FPS `30 Гц`).
+- Dodge i-frames различают собственный тег `"defense:dodge_iframe"` и внешнюю неуязвимость `state.invulnerable` через `has_tag_from_other_owner` — истечение уклонения никогда не снимает внешний бафф неуязвимости.
+
+### 5.2. Опциональный `PFCombatCoordinator2D` (§§30–35)
+- `PFCombatCoordinator2D` — **опциональный сценовый узел** (не глобальный singleton). При локальной работе `PFCombatComponent` (`PHYSICS_PROCESS` или `MANUAL`) использует те же 4 фазы (`begin_combat_tick -> advance_attacks_and_collect_candidates -> resolve_pending_requests -> finalize_combat_tick`).
+- При подключении акторов (`register_combat_component`) и снарядов (`register_projectile`) координатор гарантирует **независимость исхода от порядка узлов в Scene Tree** за счёт единой детерминированной сортировки всех операций тика:
+  1. `estimated_contact_time` (ASC)
+  2. `attack_priority` (DESC)
+  3. `hitbox_priority` (DESC)
+  4. `hurtbox_priority` (DESC)
+  5. `source_stable_id` (ASC) -> `target_stable_id` (ASC) -> `attack_instance_id` (ASC) -> `window_occurrence_id` (ASC) -> `candidate_id` (ASC)
+
+### 5.3. Идемпотентность, резервирование `PFHitRegistry` и транзакция урона (§§36–48)
+- **Одноразовый `PFHitRequest`:** защищён флагом `_processed_once`, `operation_token`, кольцевым буфером обработанных `hit_id` и сроком годности `valid_until_tick` (сравнивается в домене `combat_time.get_combat_tick()`).
+- **Резервирование до событий:** `PFHitRegistry` реализует состояния **`AVAILABLE -> RESERVED -> CONSUMED`**. Резервирование выполняется **до** публикации `combat.hit.detected` — реентрантный дубль из обработчика события гарантированно получает отказ `ALREADY_HIT_RESERVED`; при последующей отмене резервация освобождается (`release_reservation`), не «сжигая» попытку. Ключ дедупликации `ONCE_PER_ACTIVE_WINDOW` включает `window_occurrence_id`.
+- **Единая транзакция урона в GAS (`PFAbilitySystemComponent.apply_resolved_damage`):** `Guard`, `Shield`, `Health` (включая Overkill) и `Poise` применяются единым атомарным планом через GAS; `PFHitReactionController` не вычитает Poise повторно.
+- **Точная математика щита и урона:**
+  - `actual_shield_damage` — сколько реально снято с атрибута `shield` (с учётом `shield_damage_multiplier`).
+  - `shield_absorbed` — сколько исходного урона поглощено щитом до переноса остатка на `health`.
+  - `actual_total_damage` — фактический урон по `health`; `combined_resource_damage = actual_shield_damage + actual_total_damage`.
+  - При `FULL BLOCK` (`block_damage_reduction >= 1.0`) `min_damage` не порождает фантомный урон; при `CHIP DAMAGE` публикуются согласованные `combat.damage.dealt` и `combat.damage.received`.
+  - Если цель погибает от `on_hit_effects` после выживания от базового урона, фиксируется `killed_by_on_hit_effect = true` без дублирования события смерти.
+- **Защита `custom_calculator`:** режим по умолчанию `CustomCalculatorMode.FORMULA_ONLY` пропускает результат формулы через обязательные проверки защиты (Immunity / Dodge / Parry / Block / Hurtbox Immunity / NaN-Inf / min-max). Полное переопределение требует явного `CustomCalculatorMode.FULL_OVERRIDE_EXPLICIT`.
+
+### 5.4. Стандартизованные коды отказов (`PFHitResult.rejection_code`, §67)
+| `rejection_code` | Смысл |
+|---|---|
+| `NONE` | Запрос применён (или обработан защитой: `BLOCKED` / `PARRIED` / `DODGED` / `IMMUNE` и т.д.) |
+| `INVALID_REQUEST` | Отсутствует запрос, источник или цель |
+| `DUPLICATE_HIT_REQUEST` | Повторный `hit_id` или повторная подача того же `PFHitRequest` |
+| `STALE_HIT_REQUEST` | Истёк `valid_until_tick` в боевом тике |
+| `SOURCE_INVALID_OR_DEAD` | Источник мёртв или уничтожен (для melee/привязанных атак) |
+| `TARGET_INVALID_OR_DEAD` | Цель уже мертва или уничтожена |
+| `TEAM_FRIENDLY_FIRE_BLOCKED` | Блокировка дружественного огня по `team.*` |
+| `ATTACK_INACTIVE_OR_CANCELLED` | Атака отменена/неактивна (вне grace-окна естественного завершения) |
+| `ALREADY_HIT` / `ALREADY_HIT_RESERVED` | Дедупликация `PFHitRegistry` или активная реентрантная резервация |
+| `MULTI_HURTBOX_COLLAPSED` | Вторичный hurtbox той же цели свёрнут в пользу более приоритетного |
+| `BLOCKED_BY_CALLBACK_STATE_CHANGE` | Цель/источник стали невалидны или получили иммунитет в обработчике `combat.hit.detected` |
+| `CUSTOM_CALC_INVALID_VALUE` | Пользовательская формула вернула `NaN` или `Inf` |
+
+---
+
+## 6. Готовность к v5.2 Advanced Character Controller 2D и Pixel Forge Studio v1.0
+
+- **v5.2 Movement Contract (`PFCombatMovementAdapter`):** узкий контракт (`request_attack_lunge`, `request_knockback`, `clear_owner`, `is_airborne`, `is_grounded`) + хук уведомления о разрывах перемещения (`PFHurtbox2D.notify_discontinuity("teleport")`), чтобы контроллер v5.2 подключался без переписывания боевого конвейера.
+- **Pixel Forge Studio v1.0 (`PFCombatTimelineContract` + `PFCombatEditorPanel`):** `PFCombatEditorPanel` полностью отвязан от `EditorPlugin` и работает поверх `PFCombatTimelineContract.build_from_attack()` / `evaluate_preview_at()`. Preview на 100% чистый и не вызывает игровых побочных эффектов. `PFCombatEditorDock` остался тонкой совместимой обёрткой в редакторе Godot.
+
+---
+
+## 7. Честные ограничения v5.1.1
+
+1. **Swept Hitbox Approximation:** алгоритм является адаптивной капсульной аппроксимацией с аналитической проверкой `Weapon(t) vs Hurtbox(t)` для `Circle`, `Capsule`, `Rectangle` и `Segment` — **не** точным аналитическим continuous collision detection (CCD) для произвольных вогнутых/многофигурных полигонов (для них используется fallback на `PhysicsDirectSpaceState2D.intersect_shape`).
+2. **Углы `>= 162°` за 1 тик и бюджет сэмплов:** при вращении почти на `180°` за один тик или при превышении `max_sweep_substeps` система не раздувает радиус и не обещает невозможное — честно выставляет `guaranteed_coverage = false`, `"swept_nonlinear_approx"` / `"swept_budget_limited"` и точные компоненты ошибки в `geometry_errors`.
+3. **Область детерминизма:** детерминированный порядок `PFCombatCoordinator2D` и seeded RNG гарантированы при одинаковых входных данных и позах — **не** покрывают внутренний порядок солвера `PhysicsServer2D`, сетевую репликацию или Rollback/Prediction.
+4. **Несколько `CollisionShape2D` на одном `PFHurtbox2D`:** снимок `PFHurtboxSnapshot` оптимизирован под 1 активный примитив на hurtbox; для многофигурных hurtbox автоматически используется fallback на мировой `intersect_shape` (без аналитического относительного sweep).
+
+---
+
+## 8. Десять рабочих примеров GDScript (v5.1.1)
 
 ### Пример 1. Базовая ближняя атака с Hitbox и Hurtbox
 
@@ -87,7 +162,7 @@ combat_component.register_attack(atk, {"stamina": 10.0}, 0.20)
 combat_component.try_start_attack("quick_slash")
 ```
 
-### Пример 2. Swept Hitbox с сокетами оружия (`item_root -> item_tip`)
+### Пример 2. Swept Hitbox с честной диагностикой бюджета и сокетами оружия
 
 ```gdscript
 var swept_hb := PFHitboxDefinition.make_swept_weapon(
@@ -97,9 +172,12 @@ swept_hb.geometry_source_policy = PFHitboxDefinition.GeometrySourcePolicy.LOGICA
 swept_hb.max_geometric_error_px = 1.5
 swept_hb.max_sweep_substeps = 12
 swept_hb.teleport_guard_distance_px = 160.0
+
+# Проверка честного покрытия после попадания:
+# result.guaranteed_coverage (bool), result.geometry_accuracy ("swept_adaptive" | "swept_budget_limited" | ...)
 ```
 
-### Пример 3. Региональные Hurtboxes (голова 1.5×, торс 1.0×, броня 0.4×)
+### Пример 3. Региональные Hurtboxes и уведомление о телепорте (v5.1.1)
 
 ```gdscript
 var head_hb := PFHurtbox2D.new()
@@ -111,34 +189,43 @@ head_hb.damage_multiplier = 1.5
 head_hb.poise_multiplier = 1.5
 head_hb.is_weakpoint = true
 
-var armor_hb := PFHurtbox2D.new()
-armor_hb.hurtbox_id = "shoulder_plate"
-armor_hb.body_region = "body.armor"
-armor_hb.collision_layer = 16
-armor_hb.hurtbox_priority = 15
-armor_hb.damage_multiplier = 0.4
-armor_hb.is_armored = true
-armor_hb.surface_material = "metal"
+# При телепорте персонажа уведомляем hurtbox — на этом тике sweep не даст ложных попаданий:
+actor.global_position = blink_target
+head_hb.notify_discontinuity("blink_teleport")
 ```
 
-### Пример 4. Многокомпонентный урон с бронёй, пробитием, сопротивлением и критом
+### Пример 4. Многокомпонентный урон и защищённый `custom_calculator` (`FORMULA_ONLY`)
 
 ```gdscript
 var dp := PFDamageProfile.make("fire_blade", 30.0, "damage.physical.slash", 18.0, 20.0, 95.0)
-dp.source_scaling_attribute = "attack_power"
-dp.source_scaling_factor = 0.5
 dp.armor_model = PFDamageProfile.ArmorModel.ARMOR_CURVE
 dp.armor_curve_k = 50.0
 dp.armor_penetration_percent = 0.35
-dp.critical_policy = PFDamageProfile.CriticalPolicy.USE_SOURCE_ATTRIBUTE
 dp.extra_damage_components = [{
 	"damage_type": "damage.fire",
 	"base_damage": 15.0,
 	"resistance_attribute": "fire_res",
 }]
+# По умолчанию CustomCalculatorMode.FORMULA_ONLY сохраняет Immunity/Dodge/Parry/Block и NaN-защиту!
+dp.custom_calculator_mode = PFDamageProfile.CustomCalculatorMode.FORMULA_ONLY
+dp.custom_calculator = func(_prof, _req, _src, _tgt, _rng) -> Dictionary:
+	return {"raw_damage": 42.0, "final_damage": 42.0, "is_critical": false}
 ```
 
-### Пример 5. Блок (2D-угол для side-view и top-down), Парирование и Уклонение
+### Пример 5. Опциональный `PFCombatCoordinator2D` для детерминированных дуэлей (v5.1.1)
+
+```gdscript
+var coord := PFCombatCoordinator2D.new()
+coord.simulation_mode = PFCombatCoordinator2D.CoordinatorSimulationMode.PHYSICS_PROCESS
+add_child(coord)
+coord.register_combat_component(hero_combat)
+coord.register_combat_component(boss_combat)
+coord.snapshot_initial_poses()
+
+# Исход одновременных ударов, парирований и снарядов больше не зависит от порядка узлов в Scene Tree!
+```
+
+### Пример 6. Блок, Парирование и Уклонение с оценкой в `estimated_contact_time`
 
 ```gdscript
 var def_prof := PFDefenseProfile.new()
@@ -157,85 +244,70 @@ combat_component.submit_action("defense.block", aim_dir)
 combat_component.submit_action("defense.dodge", move_dir)
 ```
 
-### Пример 6. Ветвящееся комбо с Hit-Confirm и буфером ввода
+### Пример 7. Ветвящееся комбо, Hit-Confirm и безопасная замена действия
 
 ```gdscript
 var combo := PFComboDefinition.new()
 combo.combo_id = "mira_combo"
 combo.combo_reset_timeout_sec = 0.70
 combo.add_entry("attack.light", "mira_light_1", "l1")
-combo.add_entry("attack.heavy", "mira_heavy_strike", "heavy")
 combo.add_transition("l1", "attack.light", "mira_light_2", "l2", PFComboDefinition.HitConfirmRequirement.ANY, true)
-combo.add_transition("l1", "attack.heavy", "mira_heavy_strike", "heavy", PFComboDefinition.HitConfirmRequirement.ANY, true)
 combo.add_transition("l2", "attack.light", "mira_light_3", "l3", PFComboDefinition.HitConfirmRequirement.ON_HIT, true)
 combat_component.set_combo_definition(combo)
 
-# Во время Startup/Active можно нажать заранее — буфер сохранит команду и потребит строго 1 раз:
+# Если на l2 не хватает Stamina или она на Cooldown, текущая l1 не будет прервана!
 combat_component.submit_action("attack.light", Vector2.RIGHT)
 ```
 
-### Пример 7. Hit Reactions, Poise, Super Armor и Hyper Armor
-
-```gdscript
-# Загружаем стандартную лестницу реакций (Death > Guard Break > Stagger > Heavy Flinch > Light Flinch)
-combat_component.hit_reaction_profiles = PFStandardCombatLibrary.make_standard_hit_reactions()
-combat_component.reaction_controller.profiles = combat_component.hit_reaction_profiles
-
-# Окно Hyper Armor на время тяжёлого замаха (сопротивляется даже Stagger, но не Death / breaks_hyper_armor!):
-var armor_win := PFAttackWindow.make("hyper_armor", PFAttackWindow.WindowType.ARMOR, 0.18, 0.52)
-armor_win.granted_tags = PackedStringArray(["state.hyper_armor"])
-```
-
-### Пример 8. Независимый снаряд (`PFProjectile2D`) и `PFRangedCombatAbility`
+### Пример 8. Независимый снаряд (`PFProjectile2D`) с проверкой «стена до цели»
 
 ```gdscript
 var ranged := PFRangedCombatAbility.new()
 ranged.ability_id = "resonance_bolt"
 ranged.ranged_mode = PFRangedCombatAbility.RangedMode.PROJECTILE
-ranged.release_delay_sec = 0.22 # Отмена до 0.22с гарантированно НЕ создаст снаряд!
+ranged.release_delay_sec = 0.22
 ranged.projectile_speed_px = 260.0
 ranged.projectile_pierce_count = 1
-ranged.projectile_bound_to_ability = false # Переживает завершение способности и удаление источника!
+ranged.projectile_bound_to_ability = false # Переживает завершение способности и гибель источника
 ranged.damage_profile = PFDamageProfile.make("dmg_bolt", 16.0, "damage.arcane", 10.0, 14.0, 80.0)
 ability_system.grant_ability(ranged)
 ability_system.try_activate_ability("resonance_bolt")
 ```
 
-### Пример 9. Боевая атака процедурного многоногого существа (`PFMultiLegCreature2D`)
+### Пример 9. Чистый безпобочный preview таймлайна (`PFCombatTimelineContract`, Studio-ready)
 
 ```gdscript
-# Атака использует фактические решённые пост-IK координаты конечности существа!
-PFStandardCombatLibrary.install_spider_combat_kit(spider_combat)
-spider_combat.try_start_attack("spider_limb_strike")
+var contract: Dictionary = PFCombatTimelineContract.build_from_attack(my_attack_def, my_combo_def)
+var preview: Dictionary = PFCombatTimelineContract.evaluate_preview_at(my_attack_def, 0.14)
+# preview содержит phase, active_windows, active_hitboxes, granted_tags без единой мутации GAS/сцены!
 ```
 
-### Пример 10. Включение визуальной отладки и Frame Inspector
+### Пример 10. Диагностика: Frame Inspector, хронологический лог тика и коды отказов
 
 ```gdscript
-# В сцене добавьте PFCombatDebugDraw2D и PFCombatDebugger:
 combat_debugger.bind_debug_draw(combat_debug_draw)
 combat_debugger.set_target_combat(hero.combat_component)
 
-# Локальный декоративный Hit Stop (не влияет на логику и тайминг при Cues OFF):
-hero.combat_component.combat_time.trigger_hitstop(
-	0.045, PFCombatTime.FreezePolicy.PRESENTATION_ONLY, 1.0, hit_id
-)
+# Хронологическая трасса последнего тика (begin -> sweep -> hit_resolved -> finalize):
+var trace_text: String = hero.combat_component.frame_inspector.format_tick_trace_text(0)
+# При отказе попадания проверяйте структурированный код (§67):
+# if result.rejection_code == "ALREADY_HIT": ...
 ```
 
 ---
 
-## 6. Команды воспроизводимой верификации (CLI)
+## 9. Команды воспроизводимой верификации (CLI)
 
 ```bash
-# 1. Combat QA Suite (C01–C15: Lifecycle, Physics, Analytical Swept, Multi-Hz, Cues ON==OFF, Stress, Scalability)
-Godot --resolution 1366x768 --path . res://game/scenes/combat_quality_lab.tscn -- --qa --quit-when-done
+# 1. Combat QA Suite (C01–C27: v5.1 Core + v5.1.1 Hardening, Local & Coordinated Scalability, 10k Stress)
+Godot --resolution 1280x720 --path . res://game/scenes/combat_quality_lab.tscn -- --qa --quit-when-done
 
-# 2. Gameplay GAS QA Suite (G01–G24, включая 5 фиксов v5.1 §4)
-Godot --path . res://game/scenes/gameplay_systems_lab.tscn -- --qa --quit-when-done
+# 2. Gameplay GAS QA Suite (G01–G24)
+Godot --headless --path . res://game/scenes/gameplay_systems_lab.tscn -- --qa --quit-when-done
 
 # 3. Hybrid Animation QA Suite (T01–T43, 52 проверки)
-Godot --path . res://game/scenes/hybrid_animation_lab.tscn -- --qa --quit-when-done
+Godot --resolution 1280x720 --path . res://game/scenes/hybrid_animation_lab.tscn -- --qa --quit-when-done
 
 # 4. Full Showcase QA («Ниже звона», 35/35 модулей, 42 проверки)
-Godot --path . res://game/scenes/main.tscn -- --qa --quit-when-done
+Godot --resolution 1366x768 --path . res://game/scenes/main.tscn -- --qa --quit-when-done
 ```

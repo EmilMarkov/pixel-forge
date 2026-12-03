@@ -17,6 +17,7 @@ var owner_actor: Node = null
 var active_reaction: PFHitReactionProfile = null
 var active_reaction_remaining: float = 0.0
 var active_reaction_owner_id: int = 0
+var active_reaction_owner_token: String = ""
 var _reaction_tag_handles: Array[int] = []
 var _reaction_anim_instance_id: int = 0
 var _poise_regen_delay_remaining: float = 0.0
@@ -75,10 +76,10 @@ func clear_active_reaction(reason: String = "cleared") -> void:
 	if asc != null and is_instance_valid(asc) and not _reaction_tag_handles.is_empty():
 		asc.tags.remove_tag_handles(_reaction_tag_handles)
 	_reaction_tag_handles.clear()
-	if movement_adapter != null and active_reaction_owner_id > 0:
-		movement_adapter.cancel_for_owner(active_reaction_owner_id)
-	if anim_adapter != null and active_reaction_owner_id > 0:
-		anim_adapter.pop_pose_override(active_reaction_owner_id)
+	if movement_adapter != null and active_reaction_owner_token != "":
+		movement_adapter.cancel_for_owner(active_reaction_owner_token)
+	if anim_adapter != null and active_reaction_owner_token != "":
+		anim_adapter.pop_pose_override(active_reaction_owner_token)
 	if _reaction_anim_instance_id > 0 and asc != null and is_instance_valid(asc):
 		var ad := asc.get_animation_adapter()
 		if ad != null and ad.has_method("interrupt_instance"):
@@ -87,6 +88,7 @@ func clear_active_reaction(reason: String = "cleared") -> void:
 	active_reaction = null
 	active_reaction_remaining = 0.0
 	active_reaction_owner_id = 0
+	active_reaction_owner_token = ""
 	var _unused: String = reason
 
 
@@ -115,19 +117,19 @@ func apply_hit_reaction(
 	var dp: PFDamageProfile = req.damage_profile
 	var poise_broken: bool = false
 
-	# 1. Применяем Poise Damage через GAS-атрибут `poise` (если он определён на акторе)
+	# 1. Применяем Poise Damage (если PFHitResolver ещё не применил его в единой GAS-транзакции §44!)
 	if asc != null and is_instance_valid(asc) and res.poise_damage > 0.0001:
 		var stag_res: float = clampf(asc.get_attribute_value("stagger_resistance", 0.0), 0.0, 0.95) if asc.has_attribute("stagger_resistance") else 0.0
 		var eff_poise_dmg: float = res.poise_damage * (1.0 - stag_res)
 		if asc.has_attribute("poise"):
-			var p_before: float = asc.get_attribute_value("poise")
-			var p_after: float = asc.modify_attribute_base_value("poise", -eff_poise_dmg, "combat_poise_dmg")
-			res.actual_poise_delta = p_after - p_before
+			if absf(res.actual_poise_delta) <= 0.00001:
+				var p_before: float = asc.get_attribute_value("poise")
+				var p_after: float = asc.modify_attribute_base_value("poise", -eff_poise_dmg, "combat_poise_dmg")
+				res.actual_poise_delta = p_after - p_before
 			_poise_regen_delay_remaining = poise_regen_delay_sec
-			if p_after <= asc.attributes.get_effective_min_value("poise") + 0.0001:
+			if asc.get_attribute_value("poise") <= asc.attributes.get_effective_min_value("poise") + 0.0001:
 				poise_broken = true
 		else:
-			# Если poise не заведён как атрибут — порог stagger по min_poise_damage
 			poise_broken = eff_poise_dmg >= 25.0
 
 	# 2. Проверка Super Armor / Hyper Armor через GAS-теги (§42)
@@ -163,6 +165,8 @@ func apply_hit_reaction(
 	active_reaction = chosen
 	active_reaction_remaining = chosen.recovery_duration_sec
 	active_reaction_owner_id = movement_adapter.allocate_owner_id() if movement_adapter != null else (res.hit_id + 100000)
+	var actor_iid: int = owner_actor.get_instance_id() if (owner_actor != null and is_instance_valid(owner_actor)) else 0
+	active_reaction_owner_token = PFCombatMovementAdapter.make_owner_token("reaction", active_reaction_owner_id, actor_iid, 1)
 
 	res.reaction_type = chosen.get_type_name()
 	res.staggered = (
@@ -197,7 +201,7 @@ func apply_hit_reaction(
 	var kb_res: float = clampf(asc.get_attribute_value("knockback_resistance", 0.0), 0.0, 0.95) if (asc != null and asc.has_attribute("knockback_resistance")) else 0.0
 	if movement_adapter != null and kb_vec.length() > 0.01:
 		var applied_kb: Vector2 = movement_adapter.request_knockback(
-			active_reaction_owner_id,
+			active_reaction_owner_token,
 			kb_vec,
 			chosen.impulse_duration_sec,
 			chosen.impulse_deceleration,

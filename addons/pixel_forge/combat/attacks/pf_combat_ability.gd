@@ -40,6 +40,7 @@ func _on_activate(instance: RefCounted, asc_node: Node) -> void:
 
 	# Запускаем анимацию через стандартный GAS Animation Adapter (если задан клип и есть адаптер!)
 	var anim_inst_id: int = 0
+	var anim_supports_instance_id: bool = false
 	var clip_to_play: String = attack_definition.charge_animation_clip if (attack_definition.is_chargeable and attack_definition.charge_animation_clip != "") else attack_definition.animation_clip
 	if clip_to_play != "":
 		var ad := asc.get_animation_adapter()
@@ -52,18 +53,27 @@ func _on_activate(instance: RefCounted, asc_node: Node) -> void:
 				animation_cancel_policy
 			)
 			if anim_inst_id > 0:
+				anim_supports_instance_id = true
 				inst.register_owned_animation(anim_inst_id, attack_definition.animation_layer, animation_cancel_policy)
+			elif attack_definition.end_on_animation_complete and animation_required:
+				asc._finish_ability_instance(inst, PFAbilityInstance.State.FAILED, "animation_start_failed")
+				return
 		elif combat.get("animation_adapter") != null:
 			var cad: PFCombatAnimationAdapter = combat.get("animation_adapter") as PFCombatAnimationAdapter
 			if cad != null and cad.get_backend_kind() == "animated_sprite":
-				cad.play_animated_sprite_clip(clip_to_play, attack_definition.animation_speed)
+				anim_inst_id = cad.play_animated_sprite_clip(clip_to_play, attack_definition.animation_speed)
+				if anim_inst_id > 0:
+					anim_supports_instance_id = true
 
-	# Создаём и регистрируем изолированный PFAttackInstance в PFCombatComponent
-	var atk_inst: PFAttackInstance = combat.call("_begin_attack_from_ability", attack_definition, inst, context, anim_inst_id) as PFAttackInstance
+	# Создаём и регистрируем изолированный PFAttackInstance (attack_instance_id привязывается к inst ДО событий! §26)
+	var atk_inst: PFAttackInstance = combat.call("_begin_attack_from_ability", attack_definition, inst, context, anim_inst_id, anim_supports_instance_id) as PFAttackInstance
 	if atk_inst == null:
-		asc._finish_ability_instance(inst, PFAbilityInstance.State.FAILED, "attack_begin_failed")
+		if inst.is_active():
+			asc._finish_ability_instance(inst, PFAbilityInstance.State.FAILED, "attack_begin_failed")
 		return
-	inst.set_runtime_var("attack_instance_id", atk_inst.attack_instance_id)
+	# Безопасный повторный bind на случай внешнего переопределения
+	if int(inst.get_runtime_var("attack_instance_id", 0)) <= 0:
+		inst.set_runtime_var("attack_instance_id", atk_inst.attack_instance_id)
 
 
 func _on_cancel(instance: RefCounted, asc_node: Node, reason: String) -> void:

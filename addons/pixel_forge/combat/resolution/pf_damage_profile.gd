@@ -19,6 +19,15 @@ enum CriticalPolicy {
 	FIXED_CHANCE = 3,
 }
 
+## Режим применения пользовательской формулы custom_calculator (§42):
+## - FORMULA_ONLY (по умолчанию): формула заменяет расчёт базового урона, но ОБЯЗАТЕЛЬНЫЕ правила защиты
+##   (Immunity / Dodge / Parry / Block Scale / Hurtbox Immunity / NaN-валидация / min-max) всегда применяются!
+## - FULL_OVERRIDE_EXPLICIT: разработчик осознанно берет ответственность за полный расчёт (NaN/Inf всё равно отсеиваются).
+enum CustomCalculatorMode {
+	FORMULA_ONLY = 0,
+	FULL_OVERRIDE_EXPLICIT = 1,
+}
+
 @export var profile_id: String = "dmg_standard"
 @export var base_damage: float = 18.0
 @export var damage_type_tag: String = "damage.physical"
@@ -81,6 +90,7 @@ enum CriticalPolicy {
 
 ## Опциональная точка расширения для пользовательской формулы (Callable(profile, req, src_asc, tgt_asc, rng) -> Dictionary).
 var custom_calculator: Callable = Callable()
+@export var custom_calculator_mode: CustomCalculatorMode = CustomCalculatorMode.FORMULA_ONLY
 
 
 func get_all_components() -> Array[Dictionary]:

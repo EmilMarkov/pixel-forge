@@ -491,11 +491,18 @@ func _qa_c03_swept_hitbox_analytical() -> void:
 	if not (flip_res["candidates"] as Array).is_empty():
 		false_positives += 1
 
-	# 6. Capped max_sweep_substeps -> честная диагностика `swept_capped_conservative` + estimated_error_px
+	# 6. Capped max_sweep_substeps -> честная диагностика `swept_budget_limited` БЕЗ скрытого раздувания радиуса (v5.1.1 §5!)
 	var cap_plan: Dictionary = PFSweptHitbox2D.compute_adaptive_sweep_plan(
 		Vector2(0, 0), Vector2(40, 0), Vector2(0, 0), Vector2(-40, 0), 3.0, 0.5, 4, 300.0
 	)
-	var cap_ok: bool = bool(cap_plan["capped"]) and String(cap_plan["accuracy"]) == "swept_capped_conservative" and float(cap_plan["effective_radius"]) > 3.0
+	var cap_ok: bool = (
+		bool(cap_plan["capped"])
+		and String(cap_plan["accuracy"]) == "swept_budget_limited"
+		and not bool(cap_plan["guaranteed_coverage"])
+		and is_equal_approx(float(cap_plan["effective_radius"]), 3.0)
+		and int(cap_plan["actual_intervals"]) == 4
+		and int(cap_plan["sample_count"]) == 5
+	)
 
 	var elapsed_us: int = Time.get_ticks_usec() - t_start_us
 	var tr_sw: Dictionary = swept_res["trace"] as Dictionary

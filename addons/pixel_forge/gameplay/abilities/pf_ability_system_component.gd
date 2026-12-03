@@ -689,6 +689,81 @@ func notify_movement_action(action: String, payload: Dictionary = {}) -> void:
 	movement_action_requested.emit(action, payload)
 
 
+## Узкий публичный контракт GAS для атомарного применения рассчитанного боевого результата (§§43-44).
+## Применяет Guard, Shield, Health и Poise внутри единой GAS-транзакции без обхода clamping,
+## attribute_changed уведомлений и единого жизненного цикла смерти (`state.dead` / `actor_died`).
+func apply_resolved_damage(plan: Dictionary) -> Dictionary:
+	var out := {
+		"applied": false,
+		"actual_guard_delta": 0.0,
+		"guard_broken": false,
+		"actual_shield_delta": 0.0,
+		"actual_shield_damage": 0.0,
+		"shield_absorbed": 0.0,
+		"actual_health_delta": 0.0,
+		"actual_health_damage": 0.0,
+		"overkill": 0.0,
+		"actual_poise_delta": 0.0,
+		"poise_broken": false,
+	}
+	if plan.is_empty():
+		return out
+	var source_id: String = String(plan.get("source_id", "combat_damage"))
+	var guard_attr: String = String(plan.get("guard_attribute", ""))
+	var guard_dmg: float = maxf(0.0, float(plan.get("guard_damage", 0.0)))
+	var final_dmg: float = maxf(0.0, float(plan.get("final_damage", 0.0)))
+	var absorb_shield: bool = bool(plan.get("absorb_with_shield", true))
+	var sh_mul: float = maxf(0.0001, float(plan.get("shield_damage_multiplier", 1.0)))
+	var poise_dmg: float = maxf(0.0, float(plan.get("poise_damage", 0.0)))
+
+	_begin_transaction()
+
+	# 1. Guard / Stamina drain (если блок)
+	if guard_attr != "" and guard_dmg > 0.00001 and has_attribute(guard_attr):
+		var before_g: float = get_attribute_value(guard_attr)
+		var after_g: float = modify_attribute_base_value(guard_attr, -guard_dmg, source_id + ":guard")
+		out["actual_guard_delta"] = after_g - before_g
+		if before_g + 0.0001 < guard_dmg or after_g <= attributes.get_effective_min_value(guard_attr) + 0.0001:
+			out["guard_broken"] = true
+
+	# 2. Shield absorption с честным разделением actual_shield_damage (ресурс щита) и shield_absorbed (входящий урон, §45!)
+	var remaining: float = final_dmg
+	if remaining > 0.00001 and absorb_shield and has_attribute("shield"):
+		var sh_val: float = get_attribute_value("shield", 0.0)
+		if sh_val > 0.00001:
+			var want_sh: float = minf(sh_val, remaining * sh_mul)
+			var after_sh: float = modify_attribute_base_value("shield", -want_sh, source_id + ":shield")
+			var actual_sh_delta: float = after_sh - sh_val
+			var act_sh_dmg: float = maxf(0.0, -actual_sh_delta)
+			var incoming_absorbed: float = minf(remaining, act_sh_dmg / sh_mul)
+			remaining = maxf(0.0, remaining - incoming_absorbed)
+			out["actual_shield_delta"] = actual_sh_delta
+			out["actual_shield_damage"] = act_sh_dmg
+			out["shield_absorbed"] = incoming_absorbed
+
+	# 3. Health damage & Overkill
+	if remaining > 0.00001 and has_attribute("health"):
+		var hp_before: float = get_attribute_value("health", 0.0)
+		var hp_after: float = modify_attribute_base_value("health", -remaining, source_id)
+		var actual_hp_delta: float = hp_after - hp_before
+		var act_hp_dmg: float = maxf(0.0, -actual_hp_delta)
+		out["actual_health_delta"] = actual_hp_delta
+		out["actual_health_damage"] = act_hp_dmg
+		out["overkill"] = maxf(0.0, remaining - act_hp_dmg)
+
+	# 4. Poise damage
+	if poise_dmg > 0.00001 and has_attribute("poise"):
+		var p_before: float = get_attribute_value("poise")
+		var p_after: float = modify_attribute_base_value("poise", -poise_dmg, source_id + ":poise")
+		out["actual_poise_delta"] = p_after - p_before
+		if p_after <= attributes.get_effective_min_value("poise") + 0.0001:
+			out["poise_broken"] = true
+
+	out["applied"] = true
+	_end_transaction()
+	return out
+
+
 # ============================================================================== GAMEPLAY EFFECTS API (§11–§15)
 func make_effect_spec(effect: PFGameplayEffect, context: PFGameplayContext = null, level: int = 1) -> PFGameplayEffectSpec:
 	var ctx: PFGameplayContext = context.duplicate_context() if context != null else PFGameplayContext.new()
@@ -1672,14 +1747,27 @@ func can_activate_ability(
 	context: PFGameplayContext = null,
 	target_data: PFTargetData2D = null
 ) -> PFActivationResult:
-	return _can_activate_ability_internal(ability_id_or_handle, context, target_data, false)
+	return _can_activate_ability_internal(ability_id_or_handle, context, target_data, false, 0)
+
+
+## Чистая проверка возможности замены активной способности (игнорирует теги и block-ограничения
+## конкретной заменяемой способности `replaced_activation_id`, чтобы не отменять текущую атаку
+## перед проверкой стоимости/кулдауна новой! v5.1.1 §50).
+func can_activate_ability_replacing(
+	ability_id_or_handle: Variant,
+	replaced_activation_id: int,
+	context: PFGameplayContext = null,
+	target_data: PFTargetData2D = null
+) -> PFActivationResult:
+	return _can_activate_ability_internal(ability_id_or_handle, context, target_data, false, replaced_activation_id)
 
 
 func _can_activate_ability_internal(
 	ability_id_or_handle: Variant,
 	context: PFGameplayContext,
 	target_data: PFTargetData2D,
-	skip_chain_budget: bool
+	skip_chain_budget: bool,
+	ignore_active_ability_id: int = 0
 ) -> PFActivationResult:
 	var spec: PFAbilitySpec = _resolve_spec(ability_id_or_handle)
 	var req_name: String = String(ability_id_or_handle) if ability_id_or_handle is String else ("handle:%s" % str(ability_id_or_handle))
@@ -1699,11 +1787,19 @@ func _can_activate_ability_internal(
 
 	# 3. Retrigger policy
 	if spec.has_active_instances() and def.retrigger_policy == PFGameplayAbility.RetriggerPolicy.REJECT_WHILE_ACTIVE:
-		return PFActivationResult.fail(aid, PFActivationResult.FailureReason.ALREADY_ACTIVE, "Ability already active")
+		var other_active: bool = false
+		for act_id_s in spec.active_instance_ids:
+			if int(act_id_s) != ignore_active_ability_id:
+				other_active = true
+				break
+		if other_active or ignore_active_ability_id <= 0:
+			return PFActivationResult.fail(aid, PFActivationResult.FailureReason.ALREADY_ACTIVE, "Ability already active")
 
 	# 4. Блокировка активными способностями (block_abilities_with_tags)
 	for active_id in _active_instance_order:
 		if not _active_instances.has(active_id):
+			continue
+		if ignore_active_ability_id > 0 and active_id == ignore_active_ability_id:
 			continue
 		var a_inst: PFAbilityInstance = _active_instances[active_id] as PFAbilityInstance
 		if a_inst == null or not a_inst.is_active():
@@ -1742,7 +1838,14 @@ func _can_activate_ability_internal(
 			return res_req
 
 	if not def.blocked_tags.is_empty():
-		var blocking := tags.get_matching_tags(def.blocked_tags, false)
+		var blocking := PackedStringArray()
+		if ignore_active_ability_id > 0:
+			var excl_owner: String = "ability:%d" % ignore_active_ability_id
+			for bt in def.blocked_tags:
+				if tags.has_tag_from_other_owner(String(bt), excl_owner, false):
+					blocking.append(String(bt))
+		else:
+			blocking = tags.get_matching_tags(def.blocked_tags, false)
 		if not blocking.is_empty():
 			var res_b := PFActivationResult.fail(aid, PFActivationResult.FailureReason.BLOCKED_BY_TAG, "Blocked by tags: " + ", ".join(blocking))
 			res_b.blocking_tags = blocking

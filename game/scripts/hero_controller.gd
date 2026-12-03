@@ -280,6 +280,11 @@ func _setup_gameplay_ability_system() -> void:
 	var defs: Array[PFAttributeDefinition] = PFStandardCombatLibrary.make_combat_actor_attributes(
 		float(max_hp), 100.0, 50.0, RUN_SPEED, 15.0, 2.0, 30.0
 	)
+	if not allow_hero_death:
+		for d_attr in defs:
+			if d_attr != null and d_attr.attribute_id == "health":
+				d_attr.min_value = 1.0
+				break
 	ability_system.attributes.initialize_from_definitions(defs)
 	ability_system.tags.add_tag_owned("team.player", "hero_init", "initial", "hero_init")
 	ability_system.tags.add_tag_owned("state.alive", "hero_init", "initial", "hero_init")
@@ -844,11 +849,17 @@ func _on_controller_anim_event(ev_info: Dictionary) -> void:
 			return
 		var dir: float = -1.0 if facing_left else 1.0
 		_last_attack_event_info = ev_info.duplicate(true)
-		# Осознанное разделение источников геометрии (LOGICAL — хитбокс, VISUAL — вспышка/искры на нарисованном камертоне!)
+		# Осознанное разделение источников геометрии (§61: LOGICAL — игровая геометрия удара, VISUAL — вспышка/искры на нарисованном камертоне!)
 		_last_attack_logical_segment = anim_controller.get_weapon_segment_world(PFAnimationController2D.GeometrySource.LOGICAL) if anim_controller != null else {}
 		_last_attack_visual_segment = anim_controller.get_weapon_segment_world(PFAnimationController2D.GeometrySource.VISUAL) if anim_controller != null else {}
 		var tip_visual: Vector2 = ev_info.get("event_socket_world_visual", _last_attack_visual_segment.get("tip", get_weapon_tip_world(true))) as Vector2
 		var hit_p: Vector2 = global_position + Vector2(dir * 24.0, -22.0)
+		if not _last_attack_logical_segment.is_empty() and _last_attack_logical_segment.has("root") and _last_attack_logical_segment.has("tip"):
+			var l_root: Vector2 = _last_attack_logical_segment["root"] as Vector2
+			var l_tip: Vector2 = _last_attack_logical_segment["tip"] as Vector2
+			hit_p = l_root.lerp(l_tip, 0.75)
+		elif ev_info.has("event_socket_world_logical"):
+			hit_p = ev_info["event_socket_world_logical"] as Vector2
 		strike_impact.emit(hit_p, dir, 36.0)
 		_spawn_dust(tip_visual, 4, dir)
 		if impact_vfx != null:

@@ -7,6 +7,7 @@ extends Node2D
 ## - Многокадровую визуальную фиксацию для §119 (--shotdir=<dir>).
 
 const CombatV51QASuiteScript = preload("res://game/scripts/combat_v51_qa_suite.gd")
+const CombatV511QASuiteScript = preload("res://game/scripts/combat_v511_qa_suite.gd")
 
 @onready var lab_camera: Camera2D = $LabCamera
 @onready var lab_mira: HeroController = $Actors/LabMira
@@ -207,24 +208,41 @@ func _reset_lab_actors() -> void:
 		lab_mira.global_position = Vector2(102.0, 224.0)
 		lab_mira.facing_left = false
 		lab_mira.velocity = Vector2.ZERO
+		lab_mira.on_floor = true
 		if lab_mira.ability_system != null:
-			lab_mira.ability_system.set_attribute_base_value("health", 100.0, "reset")
+			lab_mira.ability_system.remove_all_effects("reset")
+			lab_mira.ability_system.tags.remove_all_for_source("combat_death")
+			lab_mira.ability_system.tags.remove_all_for_source("health_zero")
+			lab_mira.ability_system.tags.add_tag_owned("state.alive", "reset", "initial", "reset")
+			var m_max_hp: float = lab_mira.ability_system.get_attribute_value("max_health", 5.0)
+			lab_mira.ability_system.set_attribute_base_value("health", m_max_hp, "reset")
 			lab_mira.ability_system.set_attribute_base_value("stamina", 100.0, "reset")
 			lab_mira.ability_system.set_attribute_base_value("poise", 30.0, "reset")
 		if lab_mira.combat_component != null:
 			lab_mira.combat_component.cancel_attack(0, "reset")
 			lab_mira.combat_component.reset_combo("reset")
+			lab_mira.combat_component.clear_input_buffer()
 			lab_mira.combat_component.defense_controller.clear_all_defenses()
+			lab_mira.combat_component.reaction_controller.clear_active_reaction("reset")
+			lab_mira.combat_component.notify_discontinuity("lab_reset")
 	if lab_watchman != null:
 		lab_watchman.global_position = Vector2(152.0, 224.0)
 		lab_watchman.state = WatchmanEnemy.State.PATROL
 		lab_watchman.hp = lab_watchman.max_hp
 		if lab_watchman.ability_system != null:
+			lab_watchman.ability_system.remove_all_effects("reset")
 			lab_watchman.ability_system.tags.remove_all_for_source("combat_death")
 			lab_watchman.ability_system.tags.remove_all_for_source("watchman_death")
+			lab_watchman.ability_system.tags.remove_all_for_source("health_zero")
 			lab_watchman.ability_system.tags.add_tag_owned("state.alive", "reset", "initial", "reset")
 			lab_watchman.ability_system.set_attribute_base_value("health", float(lab_watchman.max_hp), "reset")
 			lab_watchman.ability_system.set_attribute_base_value("poise", 40.0, "reset")
+		if lab_watchman.combat_component != null:
+			lab_watchman.combat_component.cancel_attack(0, "reset")
+			lab_watchman.combat_component.clear_input_buffer()
+			lab_watchman.combat_component.defense_controller.clear_all_defenses()
+			lab_watchman.combat_component.reaction_controller.clear_active_reaction("reset")
+			lab_watchman.combat_component.notify_discontinuity("lab_reset")
 	if lab_dummy != null and lab_dummy.has_method("reset_dummy"):
 		lab_dummy.call("reset_dummy")
 	if combat_debug_draw != null:
@@ -267,9 +285,11 @@ func _run_combat_qa_and_captures() -> void:
 	await get_tree().process_frame
 	await get_tree().physics_frame
 
-	# 1. Полный прогон C01–C14
+	# 1. Полный прогон C01–C14 (v5.1) + C16–C27 (v5.1.1 Hardening)
 	var suite: Variant = CombatV51QASuiteScript.new(self, Callable(self, "_qa_check"))
 	await suite.run_all()
+	var suite_v511: Variant = CombatV511QASuiteScript.new(self, Callable(self, "_qa_check"))
+	await suite_v511.run_all()
 
 	# 2. Живой E2E тест сцены Combat Quality Lab (реальная Мира бьёт Watchman & Dummy через PFCombatComponent!)
 	_reset_lab_actors()
@@ -280,10 +300,17 @@ func _run_combat_qa_and_captures() -> void:
 		await get_tree().physics_frame
 		await get_tree().physics_frame
 		var w_hp0: float = lab_watchman.ability_system.get_attribute_value("health") if lab_watchman.ability_system != null else float(lab_watchman.hp)
-		lab_mira.trigger_attack()
+		var atk_ret: int = lab_mira.trigger_attack()
 		for _f in 18:
 			await get_tree().physics_frame
 		var w_hp1: float = lab_watchman.ability_system.get_attribute_value("health") if lab_watchman.ability_system != null else float(lab_watchman.hp)
+		if w_hp1 >= w_hp0:
+			print("[C15 DIAG] atk_ret=%d mira_pos=%s mira_tags=%s watch_pos=%s watch_tags=%s traces=%d last_hit=%s" % [
+				atk_ret, str(lab_mira.global_position), str(lab_mira.ability_system.tags.get_all_tags()),
+				str(lab_watchman.global_position), str(lab_watchman.ability_system.tags.get_all_tags()),
+				lab_mira.combat_component.get_last_sweep_traces().size(),
+				str(lab_mira.combat_component.get_last_hit_result().to_dict() if lab_mira.combat_component.get_last_hit_result() != null else {})
+			])
 		_qa_check(w_hp1 < w_hp0, "C15 (Scene-First Lab Live E2E): Mira PFCombatComponent hit Watchman regional PFHurtbox2D (HP %.1f -> %.1f)" % [w_hp0, w_hp1])
 
 	# 3. Если указан --shotdir, делаем многокадровую визуальную фиксацию (§119)!

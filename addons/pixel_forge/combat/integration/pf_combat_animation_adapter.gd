@@ -25,8 +25,11 @@ var multi_leg_creature: PFMultiLegCreature2D = null
 ## clip_name -> frame_index -> { "sockets": { name -> Vector2 }, "hitboxes": Array[Dictionary] }
 var authored_combat_tracks: Dictionary = {}
 
-## Активные боевые override'ы с владельцами (`owner_id` — старая атака не сбрасывает параметры новой! §56)
-var _active_pose_overrides: Dictionary = {} # owner_id -> Dictionary
+## Активные боевые override'ы с составными владельцами (`owner_key` — атака #1 не сбрасывает реакцию #1! §§27, 56)
+var _active_pose_overrides: Dictionary = {} # owner_key -> { "seq": int, "params": Dictionary }
+var _override_seq: int = 0
+var _next_local_playback_token: int = 1
+var _active_sprite_token: int = 0
 
 
 static func auto_discover(actor: Node) -> PFCombatAnimationAdapter:
@@ -192,27 +195,32 @@ func get_visual_socket_world(socket_name: String) -> Vector2:
 	return get_logical_socket_world(socket_name).get("position", Vector2.ZERO) as Vector2
 
 
-## Возвращает фактическую решённую сегментную пару конечности процедурного существа (knee -> solved_foot или hip -> solved_foot, §58).
+## Возвращает фактическую решённую сегментную пару конечности процедурного существа (knee -> solved_foot, §§58, 63).
+## Гарантирует использование ТОЛЬКО фактических пост-IK координат (`solved_foot_world`), а не целевой запланированной точки!
 func get_procedural_limb_segment(limb_index: int) -> Dictionary:
 	if multi_leg_creature == null or not is_instance_valid(multi_leg_creature):
-		return {"valid": false}
+		return {"valid": false, "reason": "no_creature"}
 	var states: Array[Dictionary] = multi_leg_creature.get_leg_states()
 	if states.is_empty():
-		return {"valid": false}
+		return {"valid": false, "reason": "no_legs"}
 	var idx: int = clampi(limb_index, 0, states.size() - 1)
 	var st: Dictionary = states[idx]
 	var diag: Dictionary = multi_leg_creature.get_diagnostics()
 	var confirmed_cnt: int = int(diag.get("confirmed_support_count", 0))
 	var limb_is_support: bool = bool(st.get("is_confirmed_support", false))
-	# Проверка устойчивости существа (§58): если лапа опорная, проверяем, останется ли минимум 2 опоры!
-	var stable_for_attack: bool = (not limb_is_support) or (confirmed_cnt >= 3)
+	var is_airborne_c: bool = bool(diag.get("is_airborne", false))
+	var stable_for_attack: bool = (not is_airborne_c) and ((not limb_is_support) or (confirmed_cnt >= 3))
+	var knee_p: Vector2 = st.get("knee_world", multi_leg_creature.global_position) as Vector2
+	var solved_foot: Vector2 = st.get("solved_foot_world", multi_leg_creature.global_position) as Vector2
 	return {
 		"valid": true,
 		"limb_index": idx,
-		"start": st.get("knee_world", multi_leg_creature.global_position) as Vector2,
-		"end": st.get("solved_foot_world", multi_leg_creature.global_position) as Vector2,
+		"start": knee_p,
+		"end": solved_foot,
 		"hip": st.get("hip_world", multi_leg_creature.global_position) as Vector2,
 		"is_confirmed_support": limb_is_support,
+		"is_airborne": is_airborne_c,
+		"confirmed_support_count": confirmed_cnt,
 		"stable_for_attack": stable_for_attack,
 		"source": "procedural_solved_ik",
 	}
@@ -228,19 +236,27 @@ func trigger_procedural_hit_reaction(dir_x: float, strength: float, crouch_sec: 
 	return true
 
 
-## Владение боевыми переопределениями позы (§56): старая атака не сбрасывает override новой!
-func push_pose_override(owner_id: int, params: Dictionary) -> void:
-	if owner_id <= 0:
+## Владение боевыми переопределениями позы (§§27, 56): поддерживает составные Owner Tokens!
+func push_pose_override(owner_token: Variant, params: Dictionary) -> void:
+	var okey: String = PFCombatMovementAdapter.normalize_owner_key(owner_token)
+	if okey.is_empty():
 		return
-	_active_pose_overrides[owner_id] = params.duplicate(true)
+	_override_seq += 1
+	_active_pose_overrides[okey] = {"seq": _override_seq, "params": params.duplicate(true)}
 	_apply_top_pose_override()
 
 
-func pop_pose_override(owner_id: int) -> void:
-	if not _active_pose_overrides.has(owner_id):
-		return
-	_active_pose_overrides.erase(owner_id)
+func pop_pose_override(owner_token: Variant) -> bool:
+	var okey: String = PFCombatMovementAdapter.normalize_owner_key(owner_token)
+	if not _active_pose_overrides.has(okey):
+		return false
+	_active_pose_overrides.erase(okey)
 	_apply_top_pose_override()
+	return true
+
+
+func get_active_pose_override_count() -> int:
+	return _active_pose_overrides.size()
 
 
 func _apply_top_pose_override() -> void:
@@ -250,18 +266,30 @@ func _apply_top_pose_override() -> void:
 		if hybrid_controller.has_method("set_procedural_override"):
 			hybrid_controller.call("set_procedural_override", "combat_attack_pose", {})
 		return
-	var keys: Array = _active_pose_overrides.keys()
-	keys.sort()
-	var newest: Dictionary = _active_pose_overrides[keys[keys.size() - 1]] as Dictionary
+	var best_seq: int = -1
+	var newest: Dictionary = {}
+	for k in _active_pose_overrides.keys():
+		var rec: Dictionary = _active_pose_overrides[k] as Dictionary
+		if int(rec["seq"]) > best_seq:
+			best_seq = int(rec["seq"])
+			newest = rec["params"] as Dictionary
 	if hybrid_controller.has_method("set_procedural_override"):
 		hybrid_controller.call("set_procedural_override", "combat_attack_pose", newest)
 
 
-func play_animated_sprite_clip(clip_name: String, speed: float = 1.0) -> bool:
+## Запускает клип AnimatedSprite2D и выдаёт локальный playback token адаптера (§19).
+func play_animated_sprite_clip(clip_name: String, speed: float = 1.0) -> int:
 	if animated_sprite == null or not is_instance_valid(animated_sprite) or animated_sprite.sprite_frames == null:
-		return false
+		return 0
 	if not animated_sprite.sprite_frames.has_animation(clip_name):
-		return false
+		return 0
+	var tok: int = _next_local_playback_token
+	_next_local_playback_token += 1
+	_active_sprite_token = tok
 	animated_sprite.speed_scale = speed
 	animated_sprite.play(clip_name)
-	return true
+	return tok
+
+
+func get_active_sprite_playback_token() -> int:
+	return _active_sprite_token
