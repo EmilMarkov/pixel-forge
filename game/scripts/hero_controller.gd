@@ -12,6 +12,7 @@ signal step_sound_requested(heavy: bool)
 signal dash_sound_requested()
 signal swing_sound_requested()
 signal hp_changed(hp: int, max_hp: int)
+signal stamina_depleted_feedback()
 
 const WALK_SPEED := 46.0
 const RUN_SPEED := 86.0
@@ -113,6 +114,11 @@ var footprint_emitter: PFFootprintEmitter2D = null
 
 var _terrain_sampler: Callable = Callable()
 var _look_target_provider: Callable = Callable()
+var _prev_light_down: bool = false
+var _prev_heavy_down: bool = false
+var _prev_parry_down: bool = false
+var _prev_dash_down: bool = false
+var _prev_interact_down: bool = false
 var _coyote_t: float = 0.0
 var _jump_buf_t: float = 0.0
 var _dash_t_val: float = 0.0
@@ -324,8 +330,10 @@ func _on_combat_attack_started(atk: PFAttackInstance) -> void:
 	_active_attack_instance_id = atk.animation_playback_instance_id
 	_weapon_trail_t = atk.definition.startup_duration + atk.definition.active_duration + 0.06 if atk.definition != null else 0.24
 	if weapon_trail != null:
+		weapon_trail.clear_trail()
 		if atk.definition != null:
 			weapon_trail.color_start = atk.definition.trail_color
+			weapon_trail.color_mid = atk.definition.trail_color.darkened(0.22)
 		weapon_trail.set_emitting(true)
 	if anim_controller != null and _active_attack_instance_id > 0:
 		anim_controller.set_procedural_override(1.0, 0.35, 0.85, _active_attack_instance_id)
@@ -626,6 +634,8 @@ func trigger_attack(force_replace: bool = false) -> int:
 	var active_a := combat_component.get_primary_active_attack()
 	if active_a != null:
 		return _active_attack_instance_id if _active_attack_instance_id > 0 else active_a.attack_instance_id
+	if ability_system != null and ability_system.get_attribute_value("stamina", 100.0) < 12.0:
+		stamina_depleted_feedback.emit()
 	return 0
 
 
@@ -635,6 +645,8 @@ func trigger_heavy_attack() -> int:
 	combat_component.set_facing_direction(Vector2.LEFT if facing_left else Vector2.RIGHT)
 	combat_component.submit_action("attack.heavy", Vector2.LEFT if facing_left else Vector2.RIGHT)
 	var active_a := combat_component.get_primary_active_attack()
+	if active_a == null and ability_system != null and ability_system.get_attribute_value("stamina", 100.0) < 18.0:
+		stamina_depleted_feedback.emit()
 	return active_a.attack_instance_id if active_a != null else 0
 
 
@@ -899,17 +911,29 @@ func _process(delta: float) -> void:
 		if Input.is_action_just_pressed("ui_accept") or Input.is_key_pressed(KEY_W) or Input.is_key_pressed(KEY_SPACE):
 			if on_floor or _coyote_t > 0.0:
 				want_jump = true
-		if Input.is_key_pressed(KEY_J) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT):
+		var light_down: bool = Input.is_key_pressed(KEY_J) or Input.is_mouse_button_pressed(MOUSE_BUTTON_LEFT)
+		var heavy_down: bool = Input.is_key_pressed(KEY_K) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT)
+		var parry_down: bool = Input.is_key_pressed(KEY_L)
+		var dash_down: bool = Input.is_key_pressed(KEY_SHIFT)
+		var interact_down: bool = Input.is_key_pressed(KEY_E)
+		# Боевые действия и рывок срабатывают строго по переднему фронту нажатия (edge-triggered),
+		# чтобы удержание клавиши не спамило буфер ввода и не обрывало анимацию комбо!
+		if light_down and not _prev_light_down:
 			want_attack = true
-		if Input.is_key_pressed(KEY_K) or Input.is_mouse_button_pressed(MOUSE_BUTTON_RIGHT):
+		if heavy_down and not _prev_heavy_down:
 			trigger_heavy_attack()
-		if Input.is_key_pressed(KEY_L):
+		if parry_down and not _prev_parry_down:
 			trigger_parry()
 		set_blocking(Input.is_key_pressed(KEY_U))
-		if Input.is_key_pressed(KEY_SHIFT):
+		if dash_down and not _prev_dash_down:
 			want_dash = true
-		if Input.is_key_pressed(KEY_E):
+		if interact_down and not _prev_interact_down:
 			trigger_interaction()
+		_prev_light_down = light_down
+		_prev_heavy_down = heavy_down
+		_prev_parry_down = parry_down
+		_prev_dash_down = dash_down
+		_prev_interact_down = interact_down
 
 	crouching = want_crouch and on_floor and absf(move_x) < 0.1
 	if want_jump:

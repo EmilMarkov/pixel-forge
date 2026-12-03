@@ -40,8 +40,8 @@ static func make_mira_light_1() -> PFAttackDefinition:
 	a.animation_speed = 1.15
 	a.end_on_animation_complete = true
 	a.startup_duration = 0.06
-	a.active_duration = 0.11
-	a.recovery_duration = 0.15
+	a.active_duration = 0.12
+	a.recovery_duration = 0.18
 	a.attack_movement_velocity = Vector2(36.0, 0.0)
 	a.presentation_profile_id = "light_hit"
 	a.trail_color = Color("#7ce8ff")
@@ -57,9 +57,10 @@ static func make_mira_light_1() -> PFAttackDefinition:
 	a.damage_profile = dp
 
 	a.attack_windows = [
-		PFAttackWindow.make("hitbox_main", PFAttackWindow.WindowType.HITBOX, 0.06, 0.17, PFAttackWindow.TimeSource.HYBRID_DRIVEN, PackedStringArray(["tuning_fork_sweep"])),
-		PFAttackWindow.make("combo_next", PFAttackWindow.WindowType.COMBO, 0.12, 0.30, PFAttackWindow.TimeSource.TIME_DRIVEN),
-		PFAttackWindow.make("dodge_cancel", PFAttackWindow.WindowType.CANCEL, 0.16, 0.32, PFAttackWindow.TimeSource.TIME_DRIVEN),
+		PFAttackWindow.make("hitbox_main", PFAttackWindow.WindowType.HITBOX, 0.06, 0.18, PFAttackWindow.TimeSource.HYBRID_DRIVEN, PackedStringArray(["tuning_fork_sweep"])),
+		# Окно комбо открывается строго в фазе Recovery (после полного прохождения активного взмаха!), чтобы не обрывать анимацию удара!
+		PFAttackWindow.make("combo_next", PFAttackWindow.WindowType.COMBO, 0.24, 0.36, PFAttackWindow.TimeSource.TIME_DRIVEN),
+		PFAttackWindow.make("dodge_cancel", PFAttackWindow.WindowType.CANCEL, 0.20, 0.36, PFAttackWindow.TimeSource.TIME_DRIVEN),
 	]
 	a.attack_windows[2].allowed_cancel_tags = PackedStringArray(["ability.dodge", "ability.parry"])
 	a.combo_links = PackedStringArray(["mira_light_2", "mira_heavy_strike"])
@@ -73,14 +74,17 @@ static func make_mira_light_2() -> PFAttackDefinition:
 	a.animation_speed = 1.22
 	a.startup_duration = 0.05
 	a.active_duration = 0.12
-	a.recovery_duration = 0.16
+	a.recovery_duration = 0.19
 	a.attack_movement_velocity = Vector2(48.0, 0.0)
+	a.trail_color = Color("#a8f2ff")
 	a.damage_profile = PFDamageProfile.make("dmg_mira_light_2", 18.0, "damage.physical.slash", 14.0, 15.0, 88.0)
 	a.damage_profile.hit_stop_sec = 0.04
 	a.attack_windows[0].start_time_sec = 0.05
 	a.attack_windows[0].end_time_sec = 0.17
-	a.attack_windows[1].start_time_sec = 0.12
-	a.attack_windows[1].end_time_sec = 0.32
+	a.attack_windows[1].start_time_sec = 0.24
+	a.attack_windows[1].end_time_sec = 0.36
+	a.attack_windows[2].start_time_sec = 0.20
+	a.attack_windows[2].end_time_sec = 0.36
 	a.combo_links = PackedStringArray(["mira_light_3", "mira_heavy_strike"])
 	return a
 

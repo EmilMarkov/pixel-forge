@@ -99,6 +99,11 @@ func _bind_core_systems() -> void:
 				audio.play("fork_swing", 0.08, -9.0)
 		)
 		hero.hp_changed.connect(func(_hp: int, _mhp: int) -> void: _refresh_hud())
+		if hero.has_signal("stamina_depleted_feedback"):
+			hero.stamina_depleted_feedback.connect(func() -> void:
+				if _hud_canvas != null:
+					_hud_canvas.trigger_low_stamina_flash()
+			)
 
 	if camera != null and hero != null:
 		camera.set_target(hero, true)
@@ -282,6 +287,9 @@ func _refresh_hud() -> void:
 		return
 	_hud_canvas.hp = hero.hp
 	_hud_canvas.max_hp = hero.max_hp
+	if hero.ability_system != null and hero.ability_system.has_attribute("stamina"):
+		_hud_canvas.max_stamina = hero.ability_system.get_attribute_value("max_stamina", 100.0)
+		_hud_canvas.stamina = hero.ability_system.get_attribute_value("stamina", 100.0)
 	_hud_canvas.bell_pier_rung = _bells_rung[0]
 	_hud_canvas.bell_great_rung = _bells_rung[1]
 	var titles: Array[String] = ["КОЛОКОЛЬНЫЙ ПРИЧАЛ", "СЛУЖЕБНЫЙ МОСТИК", "МАСТЕРСКАЯ ВОСЬМОГО ЗВОНА"]
@@ -296,6 +304,9 @@ func _refresh_hud() -> void:
 func _process(delta: float) -> void:
 	if hero != null and camera != null:
 		camera.set_facing_dir(-1.0 if hero.facing_left else 1.0)
+	if _hud_canvas != null and hero != null and hero.ability_system != null and hero.ability_system.has_attribute("stamina"):
+		_hud_canvas.max_stamina = hero.ability_system.get_attribute_value("max_stamina", 100.0)
+		_hud_canvas.stamina = hero.ability_system.get_attribute_value("stamina", 100.0)
 	if _finale_shown and _finale_timer > 0.0:
 		_finale_timer = maxf(0.0, _finale_timer - delta)
 		_refresh_hud()
