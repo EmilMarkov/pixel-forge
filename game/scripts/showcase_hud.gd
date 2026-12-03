@@ -42,6 +42,12 @@ extends Node2D
 		room_title = v
 		queue_redraw()
 
+@export var clock_text: String = "":
+	set(v):
+		if clock_text != v:
+			clock_text = v
+			queue_redraw()
+
 @export var audit_active: bool = false:
 	set(v):
 		audit_active = v
@@ -126,6 +132,9 @@ func _draw() -> void:
 		var title_str: String = room_title + (" [AUDIT]" if audit_active else "")
 		draw_string(font, Vector2(146.0, 14.5), title_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color(0.0, 0.0, 0.0, 0.65))
 		draw_string(font, Vector2(145.0, 13.5), title_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("#eef5ff"))
-		var hint_str: String = "A/D · J/K · L/U · F1 · F11"
-		draw_string(font, Vector2(338.0, 14.5), hint_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(0.0, 0.0, 0.0, 0.6))
-		draw_string(font, Vector2(337.0, 14.0), hint_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color("#c3d8ee"))
+		if clock_text != "":
+			draw_string(font, Vector2(288.0, 14.5), clock_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(0.0, 0.0, 0.0, 0.65))
+			draw_string(font, Vector2(287.0, 14.0), clock_text, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color("#f2d49b"))
+		var hint_str: String = "A/D · J/K · F1 · F9 · F11"
+		draw_string(font, Vector2(333.0, 14.5), hint_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(0.0, 0.0, 0.0, 0.6))
+		draw_string(font, Vector2(332.0, 14.0), hint_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color("#c3d8ee"))

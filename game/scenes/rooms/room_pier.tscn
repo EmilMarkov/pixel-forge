@@ -1,60 +1,68 @@
-[gd_scene format=4]
+[gd_scene format=4 uid="uid://b66t1fgnc1ayi"]
 
-[ext_resource type="Script" path="res://game/scripts/room_pier.gd" id="1_kkg1r"]
-[ext_resource type="Script" path="res://addons/pixel_forge/rendering/lighting/pf_light_environment.gd" id="2_4dter"]
-[ext_resource type="Script" path="res://addons/pixel_forge/camera/pf_parallax_rig_2d.gd" id="3_vi7wp"]
-[ext_resource type="Script" path="res://addons/pixel_forge/camera/pf_parallax_layer_2d.gd" id="4_t60bj"]
-[ext_resource type="Texture2D" path="res://game/assets/orig/art/backgrounds/c1_pier.png" id="5_mr6dr"]
-[ext_resource type="SpriteFrames" path="res://game/resources/sprite_frames/tower_light.tres" id="6_s6l3y"]
-[ext_resource type="Script" path="res://addons/pixel_forge/rendering/lighting/pf_light_2d.gd" id="7_llc7u"]
-[ext_resource type="SpriteFrames" path="res://game/resources/sprite_frames/lighthouse_beam.tres" id="8_k6nmm"]
-[ext_resource type="SpriteFrames" path="res://game/resources/sprite_frames/lantern_reflection.tres" id="9_nh1b0"]
-[ext_resource type="Texture2D" path="res://game/assets/orig/art/backgrounds/clouds_c1.png" id="10_ij3r8"]
-[ext_resource type="Texture2D" path="res://game/assets/orig/art/backgrounds/mid_c1_pier.png" id="11_esv61"]
-[ext_resource type="SpriteFrames" path="res://game/resources/sprite_frames/lamp_gas.tres" id="12_64jrx"]
-[ext_resource type="SpriteFrames" path="res://game/resources/sprite_frames/lamplighter.tres" id="13_60ue2"]
-[ext_resource type="Script" path="res://addons/pixel_forge/rendering/materials/pf_material_sprite_2d.gd" id="14_045ag"]
-[ext_resource type="Texture2D" path="res://game/assets/orig/art/props/bollard.png" id="15_m5yb1"]
-[ext_resource type="Texture2D" path="res://game/assets/orig/art/props/crate_big.png" id="16_pv83k"]
-[ext_resource type="Texture2D" path="res://game/assets/orig/art/props/boat.png" id="17_0w46y"]
-[ext_resource type="Texture2D" path="res://game/assets/orig/art/props/crate.png" id="18_pthfb"]
-[ext_resource type="Texture2D" path="res://game/assets/orig/art/props/fish_crates.png" id="19_2b3go"]
-[ext_resource type="Texture2D" path="res://game/assets/orig/art/props/barrel_stack.png" id="20_ajv0f"]
-[ext_resource type="Texture2D" path="res://game/assets/orig/art/props/rope_coil.png" id="21_8ttvj"]
-[ext_resource type="Texture2D" path="res://game/assets/orig/art/props/anchor.png" id="22_niu6g"]
-[ext_resource type="Texture2D" path="res://game/assets/orig/art/props/oars.png" id="23_0g5w8"]
-[ext_resource type="Texture2D" path="res://game/assets/orig/art/props/net_pile.png" id="24_173f1"]
-[ext_resource type="Texture2D" path="res://game/assets/orig/art/props/sack_pile.png" id="25_hi117"]
-[ext_resource type="Texture2D" path="res://game/assets/orig/art/props/life_ring.png" id="26_motnc"]
-[ext_resource type="SpriteFrames" path="res://game/resources/sprite_frames/gull.tres" id="27_wxlq0"]
-[ext_resource type="Texture2D" path="res://game/assets/orig/art/props/buoy.png" id="28_1327k"]
-[ext_resource type="TileSet" path="res://game/resources/tilesets/c1_pier_tileset.tres" id="29_yv2vj"]
-[ext_resource type="SpriteFrames" path="res://game/resources/sprite_frames/puddle.tres" id="30_l3165"]
-[ext_resource type="SpriteFrames" path="res://game/resources/sprite_frames/bronze_platform.tres" id="31_v5wjr"]
-[ext_resource type="Texture2D" path="res://game/assets/orig/art/props/fg_c1_rigging.png" id="32_rdlxg"]
-[ext_resource type="Texture2D" path="res://game/assets/orig/art/props/fg_c1_post.png" id="33_035xj"]
-[ext_resource type="Texture2D" path="res://game/assets/orig/art/props/fg_c1_wires.png" id="34_j4gjc"]
-[ext_resource type="Script" path="res://addons/pixel_forge/effects/particles/pf_destructible_2d.gd" id="35_sn7yp"]
-[ext_resource type="Texture2D" path="res://game/assets/orig/anim/props/breakable_crate_idle.png" id="36_m2h0m"]
-[ext_resource type="Script" path="res://addons/pixel_forge/tools/pf_sprite_mask_tool.gd" id="37_23mhy"]
+[ext_resource type="Script" uid="uid://cr8d5es5xwx6w" path="res://game/scripts/room_pier.gd" id="1_kkg1r"]
+[ext_resource type="Script" uid="uid://byxouu4hw6qug" path="res://addons/pixel_forge/rendering/lighting/pf_light_environment.gd" id="2_4dter"]
+[ext_resource type="Script" uid="uid://btfl28s76ik3m" path="res://addons/pixel_forge/camera/pf_parallax_rig_2d.gd" id="3_vi7wp"]
+[ext_resource type="Script" uid="uid://cpysv0rwq852y" path="res://addons/pixel_forge/camera/pf_parallax_layer_2d.gd" id="4_t60bj"]
+[ext_resource type="Texture2D" uid="uid://ksjq4l6gqvnn" path="res://game/assets/orig/art/backgrounds/c1_pier.png" id="5_mr6dr"]
+[ext_resource type="SpriteFrames" uid="uid://27obdma4fosm" path="res://game/resources/sprite_frames/tower_light.tres" id="6_s6l3y"]
+[ext_resource type="Script" uid="uid://djrwjsjsd7jf3" path="res://addons/pixel_forge/rendering/lighting/pf_light_2d.gd" id="7_llc7u"]
+[ext_resource type="SpriteFrames" uid="uid://bvoekvt6xm7v8" path="res://game/resources/sprite_frames/lighthouse_beam.tres" id="8_k6nmm"]
+[ext_resource type="SpriteFrames" uid="uid://bcp7m0dm8ueop" path="res://game/resources/sprite_frames/lantern_reflection.tres" id="9_nh1b0"]
+[ext_resource type="Texture2D" uid="uid://bgtnrxs6vj2xg" path="res://game/assets/orig/art/backgrounds/clouds_c1.png" id="10_ij3r8"]
+[ext_resource type="Texture2D" uid="uid://doy5c6ocqrcpl" path="res://game/assets/orig/art/backgrounds/mid_c1_pier.png" id="11_esv61"]
+[ext_resource type="SpriteFrames" uid="uid://b4rfms5aue1dr" path="res://game/resources/sprite_frames/lamp_gas.tres" id="12_64jrx"]
+[ext_resource type="SpriteFrames" uid="uid://gvobm1c3iood" path="res://game/resources/sprite_frames/lamplighter.tres" id="13_60ue2"]
+[ext_resource type="Script" uid="uid://b0o055b1nyd2e" path="res://addons/pixel_forge/rendering/materials/pf_material_sprite_2d.gd" id="14_045ag"]
+[ext_resource type="Texture2D" uid="uid://do6fjiusr0lny" path="res://game/assets/orig/art/props/bollard.png" id="15_m5yb1"]
+[ext_resource type="Texture2D" uid="uid://cej5st6w6cmct" path="res://game/assets/orig/art/props/crate_big.png" id="16_pv83k"]
+[ext_resource type="Texture2D" uid="uid://dbhdeq7gvygc5" path="res://game/assets/orig/art/props/boat.png" id="17_0w46y"]
+[ext_resource type="Texture2D" uid="uid://txbrgwrgpvg7" path="res://game/assets/orig/art/props/crate.png" id="18_pthfb"]
+[ext_resource type="Texture2D" uid="uid://h8kslvtg1fjr" path="res://game/assets/orig/art/props/fish_crates.png" id="19_2b3go"]
+[ext_resource type="Texture2D" uid="uid://cn3pgho8pu11w" path="res://game/assets/orig/art/props/barrel_stack.png" id="20_ajv0f"]
+[ext_resource type="Texture2D" uid="uid://be3m7qj01kuyu" path="res://game/assets/orig/art/props/rope_coil.png" id="21_8ttvj"]
+[ext_resource type="Texture2D" uid="uid://dyhn11lokyh4e" path="res://game/assets/orig/art/props/anchor.png" id="22_niu6g"]
+[ext_resource type="Texture2D" uid="uid://pj64jtk56x8g" path="res://game/assets/orig/art/props/oars.png" id="23_0g5w8"]
+[ext_resource type="Texture2D" uid="uid://bbtwh0t6rxhx8" path="res://game/assets/orig/art/props/net_pile.png" id="24_173f1"]
+[ext_resource type="Texture2D" uid="uid://c58s8srfpnuou" path="res://game/assets/orig/art/props/sack_pile.png" id="25_hi117"]
+[ext_resource type="Texture2D" uid="uid://cnq60irdqme5k" path="res://game/assets/orig/art/props/life_ring.png" id="26_motnc"]
+[ext_resource type="SpriteFrames" uid="uid://ddb8tfp24gl43" path="res://game/resources/sprite_frames/gull.tres" id="27_wxlq0"]
+[ext_resource type="Texture2D" uid="uid://qnv0ce7j3vyc" path="res://game/assets/orig/art/props/buoy.png" id="28_1327k"]
+[ext_resource type="TileSet" uid="uid://dknfd06t6wakd" path="res://game/resources/tilesets/c1_pier_tileset.tres" id="29_yv2vj"]
+[ext_resource type="SpriteFrames" uid="uid://b18nwie4e8yxu" path="res://game/resources/sprite_frames/puddle.tres" id="30_l3165"]
+[ext_resource type="SpriteFrames" uid="uid://cbyj2wqvxei45" path="res://game/resources/sprite_frames/bronze_platform.tres" id="31_v5wjr"]
+[ext_resource type="Texture2D" uid="uid://b0bvk85o8uf7" path="res://game/assets/orig/art/props/fg_c1_rigging.png" id="32_rdlxg"]
+[ext_resource type="Texture2D" uid="uid://bqn8wbpm2a2nx" path="res://game/assets/orig/art/props/fg_c1_post.png" id="33_035xj"]
+[ext_resource type="Texture2D" uid="uid://d22pnqfcl6h84" path="res://game/assets/orig/art/props/fg_c1_wires.png" id="34_j4gjc"]
+[ext_resource type="Script" uid="uid://bkjnq0e6tlytr" path="res://addons/pixel_forge/effects/particles/pf_destructible_2d.gd" id="35_sn7yp"]
+[ext_resource type="Texture2D" uid="uid://cg8t1os7d4wl6" path="res://game/assets/orig/anim/props/breakable_crate_idle.png" id="36_m2h0m"]
+[ext_resource type="Script" uid="uid://bbiieqjh62yus" path="res://addons/pixel_forge/tools/pf_sprite_mask_tool.gd" id="37_23mhy"]
 [ext_resource type="PackedScene" path="res://game/scenes/props/pier_bell.tscn" id="38_r4lwu"]
-[ext_resource type="Script" path="res://game/scripts/bell_mechanism.gd" id="39_ts8sy"]
-[ext_resource type="SpriteFrames" path="res://game/resources/sprite_frames/gate.tres" id="40_ljghk"]
-[ext_resource type="Script" path="res://addons/pixel_forge/animation/cloth/pf_cloth_banner_2d.gd" id="41_buss1"]
-[ext_resource type="Script" path="res://addons/pixel_forge/animation/secondary_motion/pf_verlet_chain_2d.gd" id="42_7it0n"]
-[ext_resource type="Script" path="res://addons/pixel_forge/environment/tilemap/pf_smart_tile_decorator.gd" id="43_fb1g0"]
-[ext_resource type="Script" path="res://addons/pixel_forge/effects/distortion/pf_decal_manager_2d.gd" id="44_b6ky4"]
-[ext_resource type="Script" path="res://addons/pixel_forge/environment/foliage/pf_wind_sway_tree_2d.gd" id="45_gcxyr"]
-[ext_resource type="Script" path="res://addons/pixel_forge/environment/foliage/pf_foliage_field_2d.gd" id="46_tk61c"]
-[ext_resource type="Script" path="res://addons/pixel_forge/rendering/reflections/pf_reflection_surface_2d.gd" id="47_4w6y0"]
-[ext_resource type="Script" path="res://addons/pixel_forge/environment/water/pf_water_body_2d.gd" id="48_210gg"]
-[ext_resource type="Script" path="res://addons/pixel_forge/environment/water/pf_waterfall_2d.gd" id="49_ujdb4"]
-[ext_resource type="Script" path="res://addons/pixel_forge/environment/atmosphere/pf_volumetric_fog_2d.gd" id="50_gkyls"]
-[ext_resource type="Script" path="res://addons/pixel_forge/environment/atmosphere/pf_atmosphere_2d.gd" id="51_vh8yo"]
-[ext_resource type="Script" path="res://addons/pixel_forge/environment/weather/pf_weather_controller_2d.gd" id="52_2pcnw"]
-[ext_resource type="Script" path="res://addons/pixel_forge/environment/atmosphere/pf_world_clock_2d.gd" id="53_yy42p"]
-[ext_resource type="Script" path="res://addons/pixel_forge/audio/pf_acoustic_zone_2d.gd" id="54_t74hm"]
-[ext_resource type="Script" path="res://addons/pixel_forge/audio/pf_occluded_audio_2d.gd" id="55_jiqq1"]
+[ext_resource type="SpriteFrames" uid="uid://5ycs6cymrhhf" path="res://game/resources/sprite_frames/gate.tres" id="40_ljghk"]
+[ext_resource type="Script" uid="uid://bwyoofbkhrup5" path="res://addons/pixel_forge/animation/cloth/pf_cloth_banner_2d.gd" id="41_buss1"]
+[ext_resource type="Script" uid="uid://c5wghmrrsy5x2" path="res://addons/pixel_forge/animation/secondary_motion/pf_verlet_chain_2d.gd" id="42_7it0n"]
+[ext_resource type="Script" uid="uid://devlx47vr043u" path="res://addons/pixel_forge/environment/tilemap/pf_smart_tile_decorator.gd" id="43_fb1g0"]
+[ext_resource type="Script" uid="uid://d3ryfatfwvsky" path="res://addons/pixel_forge/effects/distortion/pf_decal_manager_2d.gd" id="44_b6ky4"]
+[ext_resource type="Script" uid="uid://dve15rnxd4rih" path="res://addons/pixel_forge/environment/foliage/pf_wind_sway_tree_2d.gd" id="45_gcxyr"]
+[ext_resource type="Script" uid="uid://brm4ac767u83i" path="res://addons/pixel_forge/environment/foliage/pf_foliage_field_2d.gd" id="46_tk61c"]
+[ext_resource type="Script" uid="uid://dgcdb7e7vce1l" path="res://addons/pixel_forge/rendering/reflections/pf_reflection_surface_2d.gd" id="47_4w6y0"]
+[ext_resource type="Script" uid="uid://ciqj68qk5ss2x" path="res://addons/pixel_forge/environment/water/pf_water_body_2d.gd" id="48_210gg"]
+[ext_resource type="Script" uid="uid://c2bhn683yfny3" path="res://addons/pixel_forge/environment/water/pf_waterfall_2d.gd" id="49_ujdb4"]
+[ext_resource type="Script" uid="uid://dqilxl0pwptpi" path="res://addons/pixel_forge/environment/atmosphere/pf_volumetric_fog_2d.gd" id="50_gkyls"]
+[ext_resource type="Script" uid="uid://ch5ovykwev476" path="res://addons/pixel_forge/environment/atmosphere/pf_atmosphere_2d.gd" id="51_vh8yo"]
+[ext_resource type="Script" uid="uid://cuocutc80jjne" path="res://addons/pixel_forge/environment/weather/pf_weather_controller_2d.gd" id="52_2pcnw"]
+[ext_resource type="Script" uid="uid://cli6m5802gj1" path="res://addons/pixel_forge/environment/atmosphere/pf_world_clock_2d.gd" id="53_yy42p"]
+[ext_resource type="Script" uid="uid://cdxcld13jrqa4" path="res://addons/pixel_forge/audio/pf_acoustic_zone_2d.gd" id="54_t74hm"]
+[ext_resource type="Script" uid="uid://28c7kr15c6jo" path="res://addons/pixel_forge/audio/pf_occluded_audio_2d.gd" id="55_jiqq1"]
+
+[sub_resource type="CanvasItemMaterial" id="CanvasItemMaterial_g1ebu"]
+light_mode = 1
+
+[sub_resource type="CanvasItemMaterial" id="CanvasItemMaterial_kkg1r"]
+light_mode = 1
+
+[sub_resource type="CanvasItemMaterial" id="CanvasItemMaterial_4dter"]
+light_mode = 1
 
 [node name="RoomPier" type="Node2D" unique_id=1436199277]
 texture_filter = 1
@@ -68,15 +76,19 @@ bounce_light_mult = 0.85
 
 [node name="RoomParallaxRig" type="Node2D" parent="." unique_id=103540472]
 z_index = -20
+texture_filter = 1
 script = ExtResource("3_vi7wp")
 preset_name = "custom"
 aerial_haze_strength = 0.0
 
 [node name="BgLayer" type="Node2D" parent="RoomParallaxRig" unique_id=1422668888]
+texture_filter = 1
 script = ExtResource("4_t60bj")
 depth_factor = 0.6
 vertical_factor = 1.0
 aerial_override = 0.0
+world_time_role = "SKY_AND_WATER"
+horizon_uv = 0.64
 
 [node name="BgImage" type="Sprite2D" parent="RoomParallaxRig/BgLayer" unique_id=109360084]
 texture_filter = 1
@@ -99,7 +111,7 @@ position = Vector2(640, 96)
 script = ExtResource("7_llc7u")
 preset_name = "custom"
 light_color = Color(0.9411765, 0.627451, 0.3137255, 1)
-energy = 0.37632000000000004
+energy = 0.37632
 radius_px = 40
 cast_shadows = false
 bounce_enabled = false
@@ -214,7 +226,9 @@ centered = false
 offset = Vector2(-8, 0)
 
 [node name="DriftingClouds" type="Node2D" parent="RoomParallaxRig" unique_id=2107725724]
+modulate = Color(0.84, 0.9, 0.98, 0.24)
 z_index = 1
+texture_filter = 1
 script = ExtResource("4_t60bj")
 depth_factor = 0.28
 vertical_factor = 1.0
@@ -222,6 +236,7 @@ auto_scroll_px_s = Vector2(2.6, 0)
 wrap_width_px = 480.0
 base_tint = Color(0.84, 0.9, 0.98, 0.24)
 aerial_override = 0.0
+world_time_role = "CLOUDS"
 
 [node name="Cloud0" type="Sprite2D" parent="RoomParallaxRig/DriftingClouds" unique_id=1238279825]
 texture_filter = 1
@@ -242,10 +257,12 @@ centered = false
 
 [node name="mid_c1_pier" type="Node2D" parent="RoomParallaxRig" unique_id=1211578016]
 z_index = 2
+texture_filter = 1
 script = ExtResource("4_t60bj")
 depth_factor = 0.8
 vertical_factor = 1.0
 aerial_override = 0.0
+world_time_role = "MIDGROUND"
 
 [node name="MidImage" type="Sprite2D" parent="RoomParallaxRig/mid_c1_pier" unique_id=565926504]
 texture_filter = 1
@@ -260,7 +277,7 @@ modulate = Color(1.4722078, 1.3728571, 1.2263918, 1)
 z_index = -2
 z_as_relative = false
 texture_filter = 1
-position = Vector2(330, 153)
+position = Vector2(399, 208)
 sprite_frames = ExtResource("12_64jrx")
 animation = &"on"
 autoplay = "on"
@@ -599,11 +616,11 @@ offset = Vector2(-24, 0)
 z_index = 4
 
 [node name="LanternLight" type="Node2D" parent="RoomLights" unique_id=399999024]
-position = Vector2(330, 138)
+position = Vector2(399, 186)
 script = ExtResource("7_llc7u")
 preset_name = "custom"
 light_color = Color(0.9411765, 0.7607843, 0.47843137, 1)
-energy = 0.47040000000000004
+energy = 0.4704
 radius_px = 110
 cast_shadows = false
 bounce_enabled = false
@@ -616,7 +633,7 @@ position = Vector2(584, 176)
 script = ExtResource("7_llc7u")
 preset_name = "custom"
 light_color = Color(0.9411765, 0.7607843, 0.47843137, 1)
-energy = 0.39984000000000003
+energy = 0.39984
 radius_px = 100
 cast_shadows = false
 bounce_enabled = false
@@ -629,7 +646,7 @@ position = Vector2(840, 176)
 script = ExtResource("7_llc7u")
 preset_name = "custom"
 light_color = Color(0.9411765, 0.7607843, 0.47843137, 1)
-energy = 0.39984000000000003
+energy = 0.39984
 radius_px = 100
 cast_shadows = false
 bounce_enabled = false
@@ -672,6 +689,7 @@ offset = Vector2(-24, -128)
 
 [node name="PierDestructibleCrate0" type="Node2D" parent="Destructibles" unique_id=284688086]
 z_index = 4
+texture_filter = 1
 position = Vector2(296, 196)
 script = ExtResource("35_sn7yp")
 preset_name = "custom"
@@ -680,6 +698,7 @@ bounce_restitution = 0.38
 
 [node name="PierDestructibleCrate1" type="Node2D" parent="Destructibles" unique_id=285187563]
 z_index = 4
+texture_filter = 1
 position = Vector2(702, 196)
 script = ExtResource("35_sn7yp")
 preset_name = "custom"
@@ -711,11 +730,9 @@ bounce_tint = Color(0.3882353, 0.24705882, 0.14901961, 1)
 rim_color = Color(0.8784314, 0.72156864, 0.5411765, 1)
 rim_strength = 0.16
 
-[node name="PierBell" type="Node2D" parent="." unique_id=45622944 instance=ExtResource("38_r4lwu")]
+[node name="PierBell" parent="." unique_id=45622944 instance=ExtResource("38_r4lwu")]
 z_index = 4
-texture_filter = 1
 position = Vector2(508, 164)
-script = ExtResource("39_ts8sy")
 
 [node name="PierExitGate" type="AnimatedSprite2D" parent="." unique_id=995775813]
 z_index = 4
@@ -746,6 +763,7 @@ flicker_amount = 0.18
 
 [node name="PierBannerMid" type="Node2D" parent="." unique_id=982277766]
 z_index = 3
+texture_filter = 1
 position = Vector2(587, 178)
 script = ExtResource("41_buss1")
 preset_name = "custom"
@@ -770,6 +788,7 @@ outline_color = Color(0.047058824, 0.07058824, 0.12941177, 1)
 
 [node name="PierFlagEast" type="Node2D" parent="." unique_id=70141388]
 z_index = 3
+texture_filter = 1
 position = Vector2(843, 178)
 script = ExtResource("41_buss1")
 preset_name = "custom"
@@ -795,6 +814,7 @@ outline_color = Color(0.047058824, 0.07058824, 0.12941177, 1)
 
 [node name="PierMooringChain" type="Node2D" parent="." unique_id=81757364]
 z_index = 3
+texture_filter = 1
 position = Vector2(312, 218)
 script = ExtResource("42_7it0n")
 preset_name = "custom"
@@ -813,6 +833,7 @@ tip_accent_color = Color(0.84313726, 0.8980392, 1, 1)
 
 [node name="PierTileDetails" type="Node2D" parent="." unique_id=1222862569]
 z_index = 1
+texture_filter = 1
 script = ExtResource("43_fb1g0")
 preset_name = "custom"
 tilemap_layer_path = NodePath("../RoomTiles")
@@ -829,12 +850,14 @@ accent_rivet_color = Color(0.61960787, 0.54901963, 0.44705883, 1)
 
 [node name="PierDecals" type="Node2D" parent="." unique_id=18171452]
 z_index = 5
+texture_filter = 1
 script = ExtResource("44_b6ky4")
 preset_name = "custom"
 scorch_color = Color(0.101960786, 0.08235294, 0.10980392, 1)
 
 [node name="PierWillow" type="Node2D" parent="." unique_id=2020119389]
 z_index = 1
+texture_filter = 1
 position = Vector2(12, 208)
 script = ExtResource("45_gcxyr")
 preset_name = "custom"
@@ -845,6 +868,7 @@ leaf_particle_color = Color(0.34117648, 0.5019608, 0.4862745, 1)
 
 [node name="PierReedsLeft" type="Node2D" parent="." unique_id=1832341661]
 z_index = 6
+texture_filter = 1
 position = Vector2(114, 208)
 script = ExtResource("46_tk61c")
 preset_name = "custom"
@@ -856,6 +880,7 @@ layout_seed = 41
 
 [node name="PierReedsRight" type="Node2D" parent="." unique_id=1919660014]
 z_index = 6
+texture_filter = 1
 position = Vector2(458, 208)
 script = ExtResource("46_tk61c")
 preset_name = "custom"
@@ -883,6 +908,7 @@ shoreline_color = Color(0.52, 0.76, 0.88, 0.52)
 
 [node name="HarborWater" type="Node2D" parent="." unique_id=1432081534]
 z_index = 9
+texture_filter = 1
 position = Vector2(0, 244)
 script = ExtResource("48_210gg")
 preset_name = "custom"
@@ -896,6 +922,7 @@ deep_color = Color(0.05, 0.09, 0.18, 0.84)
 
 [node name="PierDrainWaterfall" type="Node2D" parent="." unique_id=674494007]
 z_index = 9
+texture_filter = 1
 position = Vector2(414, 224)
 script = ExtResource("49_ujdb4")
 preset_name = "custom"
@@ -919,6 +946,8 @@ density = 0.55
 
 [node name="PierAtmosphere" type="Node2D" parent="." unique_id=32428410]
 z_index = 10
+texture_filter = 1
+material = SubResource("CanvasItemMaterial_g1ebu")
 script = ExtResource("51_vh8yo")
 preset_name = "custom"
 bounds_size = Vector2(960, 230)
@@ -928,13 +957,15 @@ cloud_shadows_enabled = false
 
 [node name="PierWeather" type="Node2D" parent="." unique_id=1233489509]
 z_index = 12
+texture_filter = 1
+material = SubResource("CanvasItemMaterial_kkg1r")
 script = ExtResource("52_2pcnw")
 preset_name = "custom"
 area_rect = Rect2(0, 0, 960, 272)
 rain_intensity = 0.22
 wind_strength = 16.0
 wind_gust_strength = 12.0
-current_wetness = 0.34
+current_wetness = 0.38
 target_wetness = 0.38
 lightning_color = Color(0.84705883, 0.93333334, 1, 1)
 material_wetness_boost = 0.34
@@ -942,11 +973,13 @@ puddle_zones = Array[Rect2]([Rect2(200, 208, 32, 2), Rect2(520, 208, 32, 2), Rec
 
 [node name="PierWorldClock" type="Node2D" parent="." unique_id=1443346026]
 z_index = -19
+texture_filter = 1
+material = SubResource("CanvasItemMaterial_4dter")
 script = ExtResource("53_yy42p")
 preset_name = "custom"
-sky_rect = Rect2(140, 18, 620, 88)
+sky_rect = Rect2(90, 22, 360, 74)
 draw_celestial_body = false
-ambient_blend_weight = 0.42
+ambient_blend_weight = 0.92
 
 [node name="PierAcousticZone" type="Node2D" parent="." unique_id=888583707]
 script = ExtResource("54_t74hm")

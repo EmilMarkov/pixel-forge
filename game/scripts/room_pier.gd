@@ -127,6 +127,22 @@ func _bind_scene_nodes() -> void:
 			world_clock.bind_light_environment(light_env)
 		for lt in lantern_lights:
 			world_clock.register_night_light(lt)
+		var bg_layer: Node = get_node_or_null("RoomParallaxRig/BgLayer")
+		if bg_layer != null:
+			for ch in bg_layer.get_children():
+				if ch is AnimatedSprite2D:
+					var asp := ch as AnimatedSprite2D
+					if asp.sprite_frames != null and asp.sprite_frames.has_animation(&"on") and asp.sprite_frames.has_animation(&"off"):
+						world_clock.register_night_toggle_sprite(asp)
+					else:
+						world_clock.register_night_canvas_item(asp)
+		var decor_back: Node = get_node_or_null("DecorBack")
+		if decor_back != null:
+			for ch in decor_back.get_children():
+				if ch is AnimatedSprite2D:
+					var asp := ch as AnimatedSprite2D
+					if asp.sprite_frames != null and asp.sprite_frames.has_animation(&"on") and asp.sprite_frames.has_animation(&"off"):
+						world_clock.register_night_toggle_sprite(asp)
 		world_clock.refresh_scene_links()
 
 

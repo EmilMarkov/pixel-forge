@@ -307,6 +307,13 @@ func _process(delta: float) -> void:
 	if _hud_canvas != null and hero != null and hero.ability_system != null and hero.ability_system.has_attribute("stamina"):
 		_hud_canvas.max_stamina = hero.ability_system.get_attribute_value("max_stamina", 100.0)
 		_hud_canvas.stamina = hero.ability_system.get_attribute_value("stamina", 100.0)
+	if _hud_canvas != null:
+		var active_clk: PFWorldClock2D = null
+		if _current_room is RoomPier:
+			active_clk = (_current_room as RoomPier).world_clock
+		elif _current_room is RoomBridge:
+			active_clk = (_current_room as RoomBridge).world_clock
+		_hud_canvas.clock_text = active_clk.get_formatted_time() if active_clk != null else ""
 	if _finale_shown and _finale_timer > 0.0:
 		_finale_timer = maxf(0.0, _finale_timer - delta)
 		_refresh_hud()
@@ -438,7 +445,7 @@ func _cycle_world_time() -> void:
 		clk = (_current_room as RoomBridge).world_clock
 	if clk != null:
 		var h: float = _time_hours[_time_idx]
-		clk.draw_celestial_body = (h < 20.0)
+		clk.draw_celestial_body = (absf(h - 22.5) > 0.2)
 		clk.transition_to_hour(h, 0.9)
 
 
@@ -543,7 +550,26 @@ func _run_qa_sequence() -> void:
 	pier.world_clock.set_time(12.5)
 	await _wait_frames(2)
 	var day_e: float = pier.lantern_lights[0].energy
-	_qa_check(pier.world_clock.is_daytime and day_e < night_e * 0.35, "PFWorldClock2D dims lanterns automatically at noon")
+	var bg_layer_p: PFParallaxLayer2D = pier.get_node_or_null("RoomParallaxRig/BgLayer") as PFParallaxLayer2D
+	var bg_mats: Array[ShaderMaterial] = bg_layer_p.get_relight_materials() if bg_layer_p != null else []
+	var noon_relight: float = float(bg_mats[0].get_shader_parameter("relight_strength")) if not bg_mats.is_empty() else 0.0
+	var noon_daylight: float = float(bg_mats[0].get_shader_parameter("daylight_factor")) if not bg_mats.is_empty() else 0.0
+	_qa_check(
+		pier.world_clock.is_daytime and day_e < night_e * 0.35 and noon_relight > 0.75 and noon_daylight > 0.90,
+		"PFWorldClock2D dims lanterns & relights backdrop shader at noon (relight=%.2f, daylight=%.2f)" % [noon_relight, noon_daylight]
+	)
+	if _shot_dir != "":
+		pier.world_clock.draw_celestial_body = true
+		pier.world_clock.set_time(6.25)
+		await _wait_frames(3)
+		await _capture_shot("01d_pier_dawn_0615.png")
+		pier.world_clock.set_time(12.5)
+		await _wait_frames(3)
+		await _capture_shot("01e_pier_noon_1230.png")
+		pier.world_clock.set_time(18.4)
+		await _wait_frames(3)
+		await _capture_shot("01f_pier_dusk_1824.png")
+		pier.world_clock.draw_celestial_body = false
 	pier.world_clock.set_time(22.5)
 	await _wait_frames(4)
 
@@ -612,6 +638,21 @@ func _run_qa_sequence() -> void:
 	_qa_check(_current_room is RoomBridge, "Room 2 (Authentic c1_bridge) loaded cleanly")
 	var br: RoomBridge = _current_room as RoomBridge
 	_qa_check(br.watchman != null and br.watchman.use_art_sprites and br.watchman.skin.get_active_override_frame_texture() != null, "Watchman renders authentic handcrafted sprites through PFPixelSkin2D")
+	if _shot_dir != "" and br.world_clock != null:
+		camera.set_target(hero, true)
+		br.world_clock.draw_celestial_body = true
+		br.world_clock.set_time(6.25)
+		await _wait_frames(3)
+		await _capture_shot("03c_bridge_dawn_0615.png")
+		br.world_clock.set_time(12.5)
+		await _wait_frames(3)
+		await _capture_shot("03d_bridge_noon_1230.png")
+		br.world_clock.set_time(18.4)
+		await _wait_frames(3)
+		await _capture_shot("03e_bridge_dusk_1824.png")
+		br.world_clock.draw_celestial_body = false
+		br.world_clock.set_time(22.5)
+		await _wait_frames(3)
 	hero.global_position = Vector2(316.0, RoomBridge.sample_terrain_y(316.0))
 	hero.facing_left = false
 	br.watchman.global_position = Vector2(364.0, RoomBridge.sample_terrain_y(364.0))
