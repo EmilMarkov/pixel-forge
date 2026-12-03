@@ -87,6 +87,14 @@ func get_implemented_modules() -> Array[PFSubPlugin]:
 	return out
 
 
+func get_enabled_modules() -> Array[PFSubPlugin]:
+	var out: Array[PFSubPlugin] = []
+	for m in modules:
+		if m.status == "implemented" and m.enabled:
+			out.append(m)
+	return out
+
+
 func register_all_enabled(host: EditorPlugin) -> void:
 	for m in modules:
 		if m.status == "implemented" and m.enabled:
@@ -105,6 +113,8 @@ func set_module_enabled(module_id: String, enabled_val: bool, host: EditorPlugin
 		return
 	m.enabled = enabled_val
 	ProjectSettings.set_setting(SETTINGS_PREFIX + module_id, enabled_val)
+	if Engine.is_editor_hint():
+		ProjectSettings.save()
 	if host != null:
 		if enabled_val:
 			m.register_types(host)

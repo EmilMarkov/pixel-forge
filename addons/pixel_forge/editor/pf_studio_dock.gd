@@ -20,6 +20,8 @@ var _status_lbl: Label = null
 
 var _filter_ids: Array[String] = []
 var _shown_presets: Array[PFPreset] = []
+var _mod_tags: Dictionary = {}   # module_id -> Label
+var _mod_checks: Dictionary = {} # module_id -> CheckBox
 
 
 func _init() -> void:
@@ -50,11 +52,9 @@ func _build_ui() -> void:
 	hdr.add_child(title)
 
 	_ver_lbl = Label.new()
-	var imp_cnt: int = _registry.get_implemented_modules().size() if _registry != null else 0
-	var tot_cnt: int = _registry.modules.size() if _registry != null else 0
-	_ver_lbl.text = "v4.0 (%d/%d)" % [imp_cnt, tot_cnt]
 	_ver_lbl.add_theme_color_override("font_color", Color("#ffe39c"))
 	hdr.add_child(_ver_lbl)
+	_update_header_counts()
 
 	_tabs = TabContainer.new()
 	_tabs.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -122,9 +122,27 @@ func _build_ui() -> void:
 	qa_scroll.add_child(_qa_box)
 
 	_status_lbl = Label.new()
-	_status_lbl.text = "Pixel Forge v4.0 — все 29/29 модулей активны!"
+	_status_lbl.text = "Pixel Forge v4.2.1 — модули синхронизированы"
 	_status_lbl.add_theme_color_override("font_color", Color("#9bb0c4"))
 	add_child(_status_lbl)
+
+
+func _update_header_counts() -> void:
+	if _ver_lbl == null or _registry == null:
+		return
+	var en_cnt: int = _registry.get_enabled_modules().size()
+	var tot_cnt: int = _registry.modules.size()
+	_ver_lbl.text = "v4.2.1 (%d/%d)" % [en_cnt, tot_cnt]
+
+
+func _sync_module_row_visual(mid: String, is_on: bool) -> void:
+	var tag: Label = _mod_tags.get(mid, null) as Label
+	if tag != null and is_instance_valid(tag):
+		tag.text = "[Active]" if is_on else "[Off]"
+		tag.add_theme_color_override("font_color", Color("#7be0ad") if is_on else Color("#a66b72"))
+	var cb: CheckBox = _mod_checks.get(mid, null) as CheckBox
+	if cb != null and is_instance_valid(cb):
+		cb.modulate = Color.WHITE if is_on else Color(0.68, 0.70, 0.76, 0.85)
 
 
 func _on_filter_changed(_idx: int) -> void:
@@ -135,7 +153,10 @@ func _refresh_modules() -> void:
 	if _mod_list_box == null or _registry == null:
 		return
 	for ch in _mod_list_box.get_children():
+		_mod_list_box.remove_child(ch)
 		ch.queue_free()
+	_mod_tags.clear()
+	_mod_checks.clear()
 
 	for m in _registry.modules:
 		var row := HBoxContainer.new()
@@ -150,9 +171,11 @@ func _refresh_modules() -> void:
 			row.add_child(cb)
 
 			var tag := Label.new()
-			tag.text = "[Active]"
-			tag.add_theme_color_override("font_color", Color("#7be0ad"))
 			row.add_child(tag)
+
+			_mod_checks[m.module_id] = cb
+			_mod_tags[m.module_id] = tag
+			_sync_module_row_visual(m.module_id, m.enabled)
 		else:
 			var pl := Label.new()
 			pl.text = "  [Этап %d] %s" % [m.stage, m.display_name]
@@ -160,13 +183,18 @@ func _refresh_modules() -> void:
 			pl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			pl.add_theme_color_override("font_color", Color("#7f8799"))
 			row.add_child(pl)
+	_update_header_counts()
 
 
 func _on_module_toggled(on: bool, mid: String) -> void:
 	if _registry == null:
 		return
 	_registry.set_module_enabled(mid, on, _host)
+	_sync_module_row_visual(mid, on)
+	_update_header_counts()
 	_set_status("Модуль '%s': %s" % [mid, "ВКЛ" if on else "ВЫКЛ"])
+	_refresh_preset_filter()
+	_refresh_presets()
 	_refresh_quick_add()
 
 
@@ -178,7 +206,7 @@ func _refresh_preset_filter() -> void:
 	_preset_filter.add_item("All Active Modules", 0)
 	_filter_ids.append("")
 	var idx: int = 1
-	for m in _registry.get_implemented_modules():
+	for m in _registry.get_enabled_modules():
 		if m.preset_ids.is_empty():
 			continue
 		_preset_filter.add_item(m.display_name, idx)
@@ -190,6 +218,7 @@ func _refresh_quick_add() -> void:
 	if _qa_box == null or _registry == null:
 		return
 	for ch in _qa_box.get_children():
+		_qa_box.remove_child(ch)
 		ch.queue_free()
 
 	for m in _registry.get_implemented_modules():
@@ -220,7 +249,7 @@ func _refresh_presets() -> void:
 	var filt: int = _preset_filter.get_selected_id() if _preset_filter != null else 0
 	var want_id: String = _filter_ids[filt] if filt >= 0 and filt < _filter_ids.size() else ""
 
-	for m in _registry.get_implemented_modules():
+	for m in _registry.get_enabled_modules():
 		if want_id != "" and m.module_id != want_id:
 			continue
 		for p in m.get_presets():
