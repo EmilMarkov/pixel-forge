@@ -27,26 +27,43 @@ var _pause_btn: Button = null
 
 
 func _ready() -> void:
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	_build_ui()
 	if not Engine.is_editor_hint():
 		refresh_actor_list()
 		refresh_view()
 
 
+func _make_btn_style(bg: Color, border: Color) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = bg
+	s.border_color = border
+	s.set_border_width_all(1)
+	s.set_corner_radius_all(2)
+	s.content_margin_left = 4.0
+	s.content_margin_right = 4.0
+	s.content_margin_top = 1.0
+	s.content_margin_bottom = 1.0
+	return s
+
+
 func _build_ui() -> void:
 	for ch in get_children():
 		ch.queue_free()
 
+	clip_contents = true
 	var sb := StyleBoxFlat.new()
-	sb.bg_color = Color(0.05, 0.06, 0.09, 0.90)
-	sb.border_color = Color("#466a88")
+	sb.bg_color = Color(0.045, 0.06, 0.10, 0.94)
+	sb.border_color = Color("#4d7ca3")
 	sb.set_border_width_all(1)
 	sb.set_corner_radius_all(3)
-	sb.set_content_margin_all(6)
+	sb.set_content_margin_all(5)
 	add_theme_stylebox_override("panel", sb)
 
 	var root_box := VBoxContainer.new()
-	root_box.add_theme_constant_override("separation", 4)
+	root_box.add_theme_constant_override("separation", 3)
+	root_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	root_box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	add_child(root_box)
 
 	var hdr := HBoxContainer.new()
@@ -54,26 +71,38 @@ func _build_ui() -> void:
 	root_box.add_child(hdr)
 
 	var title := Label.new()
-	title.text = "PF GAMEPLAY DEBUGGER"
+	title.text = "GAS DEBUG"
 	title.add_theme_font_size_override("font_size", compact_font_size + 1)
-	title.add_theme_color_override("font_color", Color("#9ee8ff"))
+	title.add_theme_color_override("font_color", Color("#9ce8ff"))
 	hdr.add_child(title)
 
 	_actor_opt = OptionButton.new()
 	_actor_opt.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_actor_opt.custom_minimum_size = Vector2(60.0, 0.0)
+	_actor_opt.fit_to_longest_item = false
+	_actor_opt.clip_text = true
+	_actor_opt.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_actor_opt.focus_mode = Control.FOCUS_NONE
 	_actor_opt.add_theme_font_size_override("font_size", compact_font_size)
+	_actor_opt.add_theme_stylebox_override("normal", _make_btn_style(Color(0.09, 0.13, 0.20, 0.96), Color("#3c5e7d")))
+	_actor_opt.add_theme_stylebox_override("hover", _make_btn_style(Color(0.13, 0.19, 0.28, 0.98), Color("#6eb8e8")))
 	_actor_opt.item_selected.connect(_on_actor_selected)
 	hdr.add_child(_actor_opt)
 
 	var scan_btn := Button.new()
 	scan_btn.text = "Scan"
+	scan_btn.focus_mode = Control.FOCUS_NONE
 	scan_btn.add_theme_font_size_override("font_size", compact_font_size)
+	scan_btn.add_theme_stylebox_override("normal", _make_btn_style(Color(0.09, 0.13, 0.20, 0.96), Color("#3c5e7d")))
+	scan_btn.add_theme_stylebox_override("hover", _make_btn_style(Color(0.14, 0.21, 0.31, 0.98), Color("#6eb8e8")))
 	scan_btn.pressed.connect(refresh_actor_list)
 	hdr.add_child(scan_btn)
 
-	# Debug Action Bar (§47.2)
-	var dbg_bar := HBoxContainer.new()
-	dbg_bar.add_theme_constant_override("separation", 3)
+	# Debug Action Bar (§47.2) — HFlowContainer переносит кнопки без обрезки за край экрана!
+	var dbg_bar := HFlowContainer.new()
+	dbg_bar.add_theme_constant_override("h_separation", 3)
+	dbg_bar.add_theme_constant_override("v_separation", 2)
+	dbg_bar.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	root_box.add_child(dbg_bar)
 
 	_add_dbg_btn(dbg_bar, "+Haste", func() -> void:
@@ -97,7 +126,7 @@ func _build_ui() -> void:
 			_target_asc.apply_effect_to_self(PFStandardAbilityLibrary.make_wet_effect(5.0))
 			refresh_view()
 	)
-	_add_dbg_btn(dbg_bar, "Reset CD", func() -> void:
+	_add_dbg_btn(dbg_bar, "ResetCD", func() -> void:
 		if _is_target_valid():
 			_target_asc.remove_effects_with_tags(PackedStringArray(["cooldown"]), "debug_reset")
 			refresh_view()
@@ -115,6 +144,8 @@ func _build_ui() -> void:
 	)
 
 	_status_lbl = Label.new()
+	_status_lbl.clip_text = true
+	_status_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_status_lbl.add_theme_font_size_override("font_size", compact_font_size)
 	_status_lbl.add_theme_color_override("font_color", Color("#ffe39c"))
 	root_box.add_child(_status_lbl)
@@ -122,17 +153,27 @@ func _build_ui() -> void:
 	_info_rtl = RichTextLabel.new()
 	_info_rtl.bbcode_enabled = true
 	_info_rtl.scroll_active = true
+	_info_rtl.fit_content = false
+	_info_rtl.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_info_rtl.size_flags_vertical = Control.SIZE_EXPAND_FILL
-	_info_rtl.custom_minimum_size = Vector2(204.0, 82.0)
+	_info_rtl.custom_minimum_size = Vector2(180.0, 64.0)
+	_info_rtl.add_theme_color_override("default_color", Color("#e9f1fa"))
+	_info_rtl.add_theme_constant_override("line_separation", 1)
 	_info_rtl.add_theme_font_size_override("normal_font_size", compact_font_size)
 	_info_rtl.add_theme_font_size_override("bold_font_size", compact_font_size)
 	root_box.add_child(_info_rtl)
 
 
-func _add_dbg_btn(parent: HBoxContainer, lbl: String, cb: Callable) -> Button:
+func _add_dbg_btn(parent: Container, lbl: String, cb: Callable) -> Button:
 	var b := Button.new()
 	b.text = lbl
-	b.add_theme_font_size_override("font_size", compact_font_size - 1)
+	b.focus_mode = Control.FOCUS_NONE
+	b.add_theme_font_size_override("font_size", maxi(6, compact_font_size - 1))
+	b.add_theme_color_override("font_color", Color("#e8f2fc"))
+	b.add_theme_color_override("font_hover_color", Color("#ffffff"))
+	b.add_theme_stylebox_override("normal", _make_btn_style(Color(0.10, 0.14, 0.22, 0.96), Color("#3c5e7d")))
+	b.add_theme_stylebox_override("hover", _make_btn_style(Color(0.16, 0.23, 0.34, 0.98), Color("#7ce8ff")))
+	b.add_theme_stylebox_override("pressed", _make_btn_style(Color(0.20, 0.30, 0.44, 1.0), Color("#a6f5ff")))
 	b.pressed.connect(cb)
 	parent.add_child(b)
 	return b

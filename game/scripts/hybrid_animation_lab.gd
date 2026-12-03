@@ -130,9 +130,35 @@ func _bind_characters() -> void:
 
 func _bind_hud() -> void:
 	_hud_layer = get_node_or_null("LabHud") as CanvasLayer
+	var top_vbox: Control = get_node_or_null("LabHud/TopVBox") as Control
+	if top_vbox != null:
+		top_vbox.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	_status_label = get_node_or_null("LabHud/TopVBox/StatusLabel") as Label
+	if _status_label != null:
+		var st_bg := StyleBoxFlat.new()
+		st_bg.bg_color = Color(0.04, 0.06, 0.10, 0.84)
+		st_bg.border_color = Color("#3a5a78")
+		st_bg.set_border_width_all(1)
+		st_bg.set_corner_radius_all(2)
+		st_bg.content_margin_left = 4.0
+		st_bg.content_margin_right = 4.0
+		st_bg.content_margin_top = 2.0
+		st_bg.content_margin_bottom = 2.0
+		_status_label.add_theme_stylebox_override("normal", st_bg)
+		_status_label.add_theme_color_override("font_color", Color("#edf5ff"))
 	var row1: Node = get_node_or_null("LabHud/TopVBox/ControlsRow")
 	if row1 != null:
+		if row1 is HBoxContainer:
+			(row1 as HBoxContainer).add_theme_constant_override("separation", 2)
+		var btn_norm := StyleBoxFlat.new()
+		btn_norm.bg_color = Color(0.09, 0.13, 0.21, 0.94)
+		btn_norm.border_color = Color("#3f6282")
+		btn_norm.set_border_width_all(1)
+		btn_norm.set_corner_radius_all(2)
+		btn_norm.content_margin_left = 2.0
+		btn_norm.content_margin_right = 2.0
+		btn_norm.content_margin_top = 1.0
+		btn_norm.content_margin_bottom = 1.0
 		var btn_map: Dictionary = {
 			"BtnPreset": _cycle_preset,
 			"BtnView": _cycle_view,
@@ -151,6 +177,9 @@ func _bind_hud() -> void:
 		for bname in btn_map.keys():
 			var b: BaseButton = row1.get_node_or_null(String(bname)) as BaseButton
 			if b != null:
+				b.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+				b.add_theme_stylebox_override("normal", btn_norm)
+				b.add_theme_color_override("font_color", Color("#eef5ff"))
 				var cb: Callable = btn_map[bname] as Callable
 				if not b.pressed.is_connected(cb):
 					b.pressed.connect(cb)

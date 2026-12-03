@@ -38,14 +38,15 @@ var finale_alpha: float = 0.0
 
 
 func _ready() -> void:
-	PFGrid.apply_nearest(self)
+	# Включаем LINEAR-фильтр для HUD-слоя, чтобы векторные шрифты рендерились кристально чётко в HD/Retina!
+	texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 	queue_redraw()
 
 
 func _draw() -> void:
 	var font: Font = ThemeDB.fallback_font
-	draw_rect(Rect2(Vector2(0.0, 0.0), Vector2(480.0, 20.0)), Color(0.04, 0.05, 0.09, 0.42))
-	draw_line(Vector2(0.0, 20.0), Vector2(480.0, 20.0), Color(0.32, 0.40, 0.50, 0.35), 1.0)
+	draw_rect(Rect2(Vector2(0.0, 0.0), Vector2(480.0, 21.0)), Color(0.035, 0.045, 0.08, 0.68))
+	draw_line(Vector2(0.0, 21.0), Vector2(480.0, 21.0), Color(0.38, 0.50, 0.64, 0.50), 1.0)
 
 	for i in max_hp:
 		var px: float = 10.0 + float(i) * 11.0
@@ -57,7 +58,7 @@ func _draw() -> void:
 
 	for b in 2:
 		var bx: float = 54.0 + float(b) * 14.0
-		var by: float = 10.0
+		var by: float = 10.5
 		var rung: bool = bell_pier_rung if b == 0 else bell_great_rung
 		var pts := PackedVector2Array([
 			Vector2(bx, by - 4.0),
@@ -70,5 +71,8 @@ func _draw() -> void:
 
 	if font != null:
 		var title_str: String = room_title + (" [AUDIT]" if audit_active else "")
-		draw_string(font, Vector2(158.0, 14.0), title_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 9, Color("#dce6f2"))
-		draw_string(font, Vector2(354.0, 14.0), "A/D · SPACE · J · F1", HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(0.68, 0.76, 0.86, 0.78))
+		draw_string(font, Vector2(150.0, 15.0), title_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color(0.0, 0.0, 0.0, 0.65))
+		draw_string(font, Vector2(149.0, 14.0), title_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 10, Color("#eef5ff"))
+		var hint_str: String = "A/D · SPACE · J · F1 · F11"
+		draw_string(font, Vector2(335.0, 14.5), hint_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(0.0, 0.0, 0.0, 0.6))
+		draw_string(font, Vector2(334.0, 14.0), hint_str, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color("#c3d8ee"))

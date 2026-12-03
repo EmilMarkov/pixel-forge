@@ -121,6 +121,11 @@ func _bind_hud() -> void:
 	_dev_panel = get_node_or_null("HudLayer/StudioBarTransition/StudioBar") as PanelContainer
 	_finale_banner = get_node_or_null("HudLayer/FinaleTypewriterBanner") as PFTypewriterLabel
 
+	if _dev_transition != null:
+		_dev_transition.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	if _finale_banner != null:
+		_finale_banner.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+
 	var btn_map: Dictionary = {
 		"BtnFx": _cycle_post_preset,
 		"BtnAudit": _toggle_grayscale_audit,
@@ -138,6 +143,7 @@ func _bind_hud() -> void:
 		for btn_name in btn_map.keys():
 			var b: BaseButton = row.get_node_or_null(String(btn_name)) as BaseButton
 			if b != null:
+				b.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
 				var cb: Callable = btn_map[btn_name] as Callable
 				if not b.pressed.is_connected(cb):
 					b.pressed.connect(cb)
@@ -345,9 +351,10 @@ func _toggle_gameplay_debugger() -> void:
 	if _gameplay_debugger == null and _hud_layer != null:
 		_gameplay_debugger = PFGameplayDebugger.new()
 		_gameplay_debugger.name = "LiveGameplayDebugger"
-		_gameplay_debugger.position = Vector2(8.0, 22.0)
-		_gameplay_debugger.size = Vector2(276.0, 238.0)
-		_gameplay_debugger.compact_font_size = 8
+		_gameplay_debugger.position = Vector2(226.0, 25.0)
+		_gameplay_debugger.size = Vector2(248.0, 232.0)
+		_gameplay_debugger.custom_minimum_size = Vector2(248.0, 232.0)
+		_gameplay_debugger.compact_font_size = 7
 		_gameplay_debugger.visible = false
 		_hud_layer.add_child(_gameplay_debugger)
 	if _gameplay_debugger != null:
@@ -648,7 +655,13 @@ func _run_qa_sequence() -> void:
 					await RenderingServer.frame_post_draw
 					var im_c: Image = get_viewport().get_texture().get_image()
 					if im_c != null and not im_c.is_empty():
-						curtain_frames.append(im_c.get_region(Rect2i(96, 176, 96, 76)))
+						var sx_c: float = float(im_c.get_width()) / 480.0
+						var sy_c: float = float(im_c.get_height()) / 270.0
+						var reg_c := Rect2i(int(roundf(96.0 * sx_c)), int(roundf(176.0 * sy_c)), int(roundf(96.0 * sx_c)), int(roundf(76.0 * sy_c)))
+						var crop_c: Image = im_c.get_region(reg_c)
+						if crop_c.get_width() != 96 or crop_c.get_height() != 76:
+							crop_c.resize(96, 76, Image.INTERPOLATE_NEAREST)
+						curtain_frames.append(crop_c)
 	hero.override_move_x = 0.0
 	camera.set_target(hero, true)
 	# Ждём ~1.65 с, пока штора мягко маятниковой волной вернётся обратно в проём и успокоится!
@@ -665,7 +678,13 @@ func _run_qa_sequence() -> void:
 					await RenderingServer.frame_post_draw
 					var im_r: Image = get_viewport().get_texture().get_image()
 					if im_r != null and not im_r.is_empty():
-						curtain_frames.append(im_r.get_region(Rect2i(96, 176, 96, 76)))
+						var sx_r: float = float(im_r.get_width()) / 480.0
+						var sy_r: float = float(im_r.get_height()) / 270.0
+						var reg_r := Rect2i(int(roundf(96.0 * sx_r)), int(roundf(176.0 * sy_r)), int(roundf(96.0 * sx_r)), int(roundf(76.0 * sy_r)))
+						var crop_r: Image = im_r.get_region(reg_r)
+						if crop_r.get_width() != 96 or crop_r.get_height() != 76:
+							crop_r.resize(96, 76, Image.INTERPOLATE_NEAREST)
+						curtain_frames.append(crop_r)
 	if not curtain_frames.is_empty() and _shot_dir != "":
 		var fmt: Image.Format = curtain_frames[0].get_format()
 		var strip_c := Image.create(96 * curtain_frames.size(), 76, false, fmt)

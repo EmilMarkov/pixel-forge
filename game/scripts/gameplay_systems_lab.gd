@@ -278,19 +278,58 @@ func _make_physics_actor(
 	return body
 
 
+func _make_lab_panel_style(bg: Color, border: Color) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = bg
+	s.border_color = border
+	s.set_border_width_all(1)
+	s.set_corner_radius_all(3)
+	s.content_margin_left = 5.0
+	s.content_margin_right = 5.0
+	s.content_margin_top = 3.0
+	s.content_margin_bottom = 3.0
+	return s
+
+
+func _make_lab_btn_style(bg: Color, border: Color) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = bg
+	s.border_color = border
+	s.set_border_width_all(1)
+	s.set_corner_radius_all(2)
+	s.content_margin_left = 5.0
+	s.content_margin_right = 5.0
+	s.content_margin_top = 1.0
+	s.content_margin_bottom = 1.0
+	return s
+
+
 func _build_ui_and_debugger() -> void:
 	_ui_layer = CanvasLayer.new()
 	_ui_layer.name = "LabUiLayer"
+	_ui_layer.layer = 40
 	add_child(_ui_layer)
 
-	var top := HBoxContainer.new()
-	top.position = Vector2(6.0, 4.0)
-	top.size = Vector2(468.0, 20.0)
-	top.add_theme_constant_override("separation", 3)
-	_ui_layer.add_child(top)
+	# Чёткая контрастная верхняя панель (LINEAR-фильтрация для кристального HD/Retina текста!)
+	var top_panel := PanelContainer.new()
+	top_panel.name = "TopToolbarPanel"
+	top_panel.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	top_panel.position = Vector2(6.0, 4.0)
+	top_panel.size = Vector2(468.0, 32.0)
+	top_panel.add_theme_stylebox_override("panel", _make_lab_panel_style(Color(0.05, 0.07, 0.12, 0.92), Color("#3f6384")))
+	_ui_layer.add_child(top_panel)
+
+	var top_vbox := VBoxContainer.new()
+	top_vbox.add_theme_constant_override("separation", 2)
+	top_panel.add_child(top_vbox)
+
+	var top := HFlowContainer.new()
+	top.add_theme_constant_override("h_separation", 3)
+	top.add_theme_constant_override("v_separation", 2)
+	top_vbox.add_child(top)
 
 	var title := Label.new()
-	title.text = "PF v5.0 GAMEPLAY LAB"
+	title.text = "PF v5.0 GAS LAB"
 	title.add_theme_font_size_override("font_size", 9)
 	title.add_theme_color_override("font_color", Color("#9ee8ff"))
 	top.add_child(title)
@@ -311,24 +350,33 @@ func _build_ui_and_debugger() -> void:
 	_add_lab_btn(top, "Main", func() -> void: get_tree().change_scene_to_file("res://game/scenes/main.tscn"))
 
 	_zone_lbl = Label.new()
-	_zone_lbl.position = Vector2(6.0, 24.0)
-	_zone_lbl.add_theme_font_size_override("font_size", 8)
+	_zone_lbl.add_theme_font_size_override("font_size", 7)
 	_zone_lbl.add_theme_color_override("font_color", Color("#ffe39c"))
 	_zone_lbl.text = "Zones 1-6 Live: Attributes | Effects | 8 Abilities | Cues | Targeting 2D | Multi-Actor Integration"
-	_ui_layer.add_child(_zone_lbl)
+	top_vbox.add_child(_zone_lbl)
+
+	# Нижняя статусная плашка
+	var bot_panel := PanelContainer.new()
+	bot_panel.name = "BottomStatusPanel"
+	bot_panel.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	bot_panel.position = Vector2(6.0, 248.0)
+	bot_panel.size = Vector2(468.0, 18.0)
+	bot_panel.add_theme_stylebox_override("panel", _make_lab_panel_style(Color(0.05, 0.07, 0.12, 0.90), Color("#375a78")))
+	_ui_layer.add_child(bot_panel)
 
 	_qa_log_lbl = Label.new()
-	_qa_log_lbl.position = Vector2(6.0, 250.0)
+	_qa_log_lbl.clip_text = true
+	_qa_log_lbl.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	_qa_log_lbl.add_theme_font_size_override("font_size", 8)
-	_qa_log_lbl.add_theme_color_override("font_color", Color("#8ff5ad"))
-	_qa_log_lbl.text = "Interactive mode active (use buttons or --qa for automated suite)"
-	_ui_layer.add_child(_qa_log_lbl)
+	_qa_log_lbl.add_theme_color_override("font_color", Color("#95f7b2"))
+	_qa_log_lbl.text = "Interactive mode active (buttons above or --qa for full automated suite)"
+	bot_panel.add_child(_qa_log_lbl)
 
 	_debugger = PFGameplayDebugger.new()
 	_debugger.name = "LabGameplayDebugger"
-	_debugger.position = Vector2(246.0, 34.0)
-	_debugger.size = Vector2(228.0, 128.0)
-	_debugger.custom_minimum_size = Vector2(228.0, 128.0)
+	_debugger.position = Vector2(236.0, 40.0)
+	_debugger.size = Vector2(238.0, 134.0)
+	_debugger.custom_minimum_size = Vector2(238.0, 134.0)
 	_debugger.compact_font_size = 7
 	_ui_layer.add_child(_debugger)
 	_debugger.refresh_actor_list()
@@ -336,10 +384,16 @@ func _build_ui_and_debugger() -> void:
 		_debugger.set_target_asc(hero.ability_system)
 
 
-func _add_lab_btn(parent: HBoxContainer, txt: String, cb: Callable) -> void:
+func _add_lab_btn(parent: Container, txt: String, cb: Callable) -> void:
 	var b := Button.new()
 	b.text = txt
+	b.focus_mode = Control.FOCUS_NONE
 	b.add_theme_font_size_override("font_size", 7)
+	b.add_theme_color_override("font_color", Color("#edf5ff"))
+	b.add_theme_color_override("font_hover_color", Color("#ffffff"))
+	b.add_theme_stylebox_override("normal", _make_lab_btn_style(Color(0.11, 0.16, 0.25, 0.96), Color("#466c90")))
+	b.add_theme_stylebox_override("hover", _make_lab_btn_style(Color(0.17, 0.25, 0.37, 0.98), Color("#80ebff")))
+	b.add_theme_stylebox_override("pressed", _make_lab_btn_style(Color(0.22, 0.33, 0.48, 1.0), Color("#b0f6ff")))
 	b.pressed.connect(cb)
 	parent.add_child(b)
 
@@ -379,6 +433,24 @@ func _draw() -> void:
 	if prop_actor != null:
 		draw_rect(Rect2(prop_actor.position - Vector2(8.0, 14.0), Vector2(16.0, 28.0)), Color("#59687a"))
 		draw_rect(Rect2(prop_actor.position - Vector2(5.0, 8.0), Vector2(10.0, 4.0)), Color("#6ef5e6"))
+
+	# Чёткие подписи зон и всех 5 акторов (рендерятся в HD/Retina при canvas_items!)
+	var fnt: Font = ThemeDB.fallback_font
+	if fnt != null:
+		draw_string(fnt, Vector2(14.0, 97.0), "TARGETING 2D ARENA (Real Physics + LOS Wall)", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Color("#99c7eb"))
+		if tgt_source != null:
+			draw_string(fnt, tgt_source.position + Vector2(-12.0, 16.0), "Src", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Color("#7eeaff"))
+		if tgt_enemy_near != null:
+			draw_string(fnt, tgt_enemy_near.position + Vector2(-12.0, 16.0), "E1×3", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Color("#ff8a82"))
+		if tgt_enemy_behind_wall != null:
+			draw_string(fnt, tgt_enemy_behind_wall.position + Vector2(-14.0, 16.0), "LOS×", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Color("#e88ba0"))
+		if tgt_wall != null:
+			draw_string(fnt, tgt_wall.position + Vector2(-9.0, 32.0), "Wall", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Color("#c0ccd9"))
+		draw_string(fnt, Vector2(64.0, 232.0), "Mira [Hybrid]", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Color("#d9eeff"))
+		draw_string(fnt, Vector2(182.0, 232.0), "Watchman", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Color("#ffd6c4"))
+		draw_string(fnt, Vector2(284.0, 232.0), "Spider [NoAnim]", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Color("#a3f0e4"))
+		draw_string(fnt, Vector2(354.0, 232.0), "AnimPlayer", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Color("#b8d7ff"))
+		draw_string(fnt, Vector2(418.0, 232.0), "Obelisk", HORIZONTAL_ALIGNMENT_LEFT, -1, 7, Color("#b6c6d9"))
 
 
 # ============================================================================== АВТОМАТИЧЕСКИЙ QA & PROFILER (§54–§65)

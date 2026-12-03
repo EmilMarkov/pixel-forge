@@ -29,8 +29,8 @@ window/size/viewport_width=480
 window/size/viewport_height=270
 window/size/window_width_override=1440
 window/size/window_height_override=810
-window/stretch/mode="viewport"
-window/stretch/scale_mode="integer"
+window/stretch/mode="canvas_items"
+window/stretch/scale_mode="fractional"
 
 [dotnet]
 
@@ -47,6 +47,35 @@ enabled=PackedStringArray("res://addons/godot_ai/plugin.cfg", "res://addons/pixe
 2d_physics/layer_3="player"
 2d_physics/layer_4="enemy"
 2d_physics/layer_5="interactable"
+
+[pixel_forge]
+
+modules/lighting=true
+modules/reflection=true
+modules/atmosphere=true
+modules/post_processing=true
+modules/materials=true
+modules/pixel_shadow=true
+modules/pixel_perfect=true
+modules/cinematic_cam=true
+modules/parallax=true
+modules/decals=true
+modules/fluid_sim=true
+modules/weather=true
+modules/water_engine=true
+modules/world_time=true
+modules/pixel_skinning=true
+modules/procedural_anim=true
+modules/dynamic_cloth=true
+modules/game_juice=true
+modules/vfx_studio=true
+modules/trails_2d=true
+modules/foliage=true
+modules/destruction=true
+modules/smart_tilemap=true
+modules/pixel_ui=true
+modules/spatial_audio=true
+modules/sprite_gen=true
 
 [rendering]
 
