@@ -1,0 +1,30 @@
+{
+  "frame_size": [
+    112,
+    104
+  ],
+  "origin": [
+    56,
+    94
+  ],
+  "clips": {
+    "mira_a_run": {
+      "file": "mira_a_run.png",
+      "frames": 10,
+      "duration": 0.8,
+      "loop": true
+    },
+    "mira_a_roll": {
+      "file": "mira_a_roll.png",
+      "frames": 22,
+      "duration": 1.6,
+      "loop": false
+    },
+    "mira_a_combo": {
+      "file": "mira_a_combo.png",
+      "frames": 44,
+      "duration": 3.2,
+      "loop": false
+    }
+  }
+}

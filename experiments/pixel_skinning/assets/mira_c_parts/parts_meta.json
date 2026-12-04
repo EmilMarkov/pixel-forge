@@ -1,0 +1,111 @@
+{
+  "arm_near": {
+    "u_start": 2.0,
+    "u_joint": 8.5,
+    "u_end": 14.3,
+    "v_center": 4.5,
+    "pad_start": 1.6,
+    "pad_end": 2.0
+  },
+  "arm_far": {
+    "u_start": 2.0,
+    "u_joint": 8.5,
+    "u_end": 14.3,
+    "v_center": 4.5,
+    "pad_start": 1.6,
+    "pad_end": 2.0
+  },
+  "leg_near": {
+    "u_start": 2.0,
+    "u_joint": 12.5,
+    "u_end": 23.0,
+    "v_center": 5.5,
+    "pad_start": 1.6,
+    "pad_end": 1.8
+  },
+  "leg_far": {
+    "u_start": 2.0,
+    "u_joint": 12.5,
+    "u_end": 23.0,
+    "v_center": 5.5,
+    "pad_start": 1.6,
+    "pad_end": 1.8
+  },
+  "torso": {
+    "u_start": 16.0,
+    "u_joint": 9.5,
+    "u_end": 3.0,
+    "v_center": 7.5,
+    "pad_start": 3.6,
+    "pad_end": 0.6
+  },
+  "capelet": {
+    "u_start": 2.0,
+    "u_joint": 7.5,
+    "u_end": 13.5,
+    "v_center": 5.0,
+    "pad_start": 0.8,
+    "pad_end": 0.8
+  },
+  "coat_tail": {
+    "u_start": 1.5,
+    "u_end": 17.5,
+    "v_center": 4.5,
+    "pad_start": 1.0,
+    "pad_end": 1.5
+  },
+  "head_pivots": {
+    "fwd": [
+      8.0,
+      12.0
+    ],
+    "up": [
+      9.0,
+      12.0
+    ],
+    "down": [
+      8.0,
+      12.0
+    ],
+    "front34": [
+      8.0,
+      12.0
+    ],
+    "back34": [
+      8.0,
+      12.0
+    ]
+  },
+  "hair_bun": {
+    "pivot": [
+      3.5,
+      3.0
+    ]
+  },
+  "boot": {
+    "pivot": [
+      4.0,
+      2.5
+    ]
+  },
+  "hand": {
+    "pivot": [
+      3.0,
+      3.0
+    ]
+  },
+  "tool_bag": {
+    "pivot": [
+      3.5,
+      1.0
+    ]
+  },
+  "tuning_fork": {
+    "pivot": [
+      5.0,
+      5.5
+    ],
+    "butt_y": 2.0,
+    "tip_y": 25.0
+  }
+}
