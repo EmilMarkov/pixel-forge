@@ -173,6 +173,8 @@ var _interaction_target_active: bool = false
 var _interaction_target_world: Vector2 = Vector2.ZERO
 var _prev_foot_locked: Array[bool] = [false, false]
 var _connected_animator: PFLayeredAnimator2D = null
+var _dbg_last_snap_msec: int = 0
+const DBG_SNAP_INTERVAL_MSEC := 100
 
 
 func _ready() -> void:
@@ -1584,6 +1586,60 @@ func step_pipeline(dt: float) -> void:
 	_in_step_pipeline = false
 	if debug_draw_enabled:
 		queue_redraw()
+	if OS.is_debug_build() and not Engine.is_editor_hint() and EngineDebugger.is_active():
+		_emit_runtime_debug_snapshot()
+
+
+func _emit_runtime_debug_snapshot() -> void:
+	var now: int = Time.get_ticks_msec()
+	if _dbg_last_snap_msec > 0 and (now - _dbg_last_snap_msec) < DBG_SNAP_INTERVAL_MSEC:
+		return
+	_dbg_last_snap_msec = now
+	# Строго только публичные API снимков (0 приватных полей и 0 повторных IK solve!)
+	var final_snap: Dictionary = get_final_animation_snapshot()
+	var diag: Dictionary = get_diagnostics_snapshot()
+	var owner_n: Node = get_parent() if (get_parent() != null and not (get_parent() is Window) and not (get_parent() is Viewport)) else self
+	var inst_id: int = owner_n.get_instance_id()
+	var npath: String = String(owner_n.get_path()) if owner_n.is_inside_tree() else String(owner_n.name)
+
+	var log_socks: Dictionary = {}
+	for k in (final_snap.get("logical_sockets", {}) as Dictionary).keys():
+		var v: Variant = (final_snap["logical_sockets"] as Dictionary)[k]
+		if v is Vector2:
+			log_socks[String(k)] = [snappedf((v as Vector2).x, 0.1), snappedf((v as Vector2).y, 0.1)]
+	var vis_socks: Dictionary = {}
+	for k2 in (final_snap.get("visual_sockets", {}) as Dictionary).keys():
+		var v2: Variant = (final_snap["visual_sockets"] as Dictionary)[k2]
+		if v2 is Vector2:
+			vis_socks[String(k2)] = [snappedf((v2 as Vector2).x, 0.1), snappedf((v2 as Vector2).y, 0.1)]
+	var vis_contacts: Dictionary = {}
+	for k3 in (final_snap.get("visual_contacts", {}) as Dictionary).keys():
+		var v3: Variant = (final_snap["visual_contacts"] as Dictionary)[k3]
+		if v3 is Vector2:
+			vis_contacts[String(k3)] = [snappedf((v3 as Vector2).x, 0.1), snappedf((v3 as Vector2).y, 0.1)]
+
+	var payload: Dictionary = {
+		"actor": String(owner_n.name),
+		"actor_instance_id": inst_id,
+		"actor_node_path": npath,
+		"actor_key": "%d:%s" % [inst_id, npath],
+		"tick": diag_step_count,
+		"display_mode": int(diag.get("display_mode", display_mode)),
+		"loco_state": String(diag.get("loco_state", current_loco_state)),
+		"gait_phase": snappedf(float(diag.get("gait_phase", 0.0)), 0.001),
+		"active_clip": str(final_snap.get("clip_name", "")),
+		"visual_authority": str(final_snap.get("visual_authority", "logical")),
+		"playback_instance_id": int(final_snap.get("playback_instance_id", 0)),
+		"layers": diag.get("layers", []),
+		"contacts": {
+			"feet": diag.get("feet", {}),
+			"visual_contacts": vis_contacts,
+			"confirmed_steps": diag.get("confirmed_steps", []),
+		},
+		"logical_sockets": log_socks,
+		"visual_sockets": vis_socks,
+	}
+	EngineDebugger.send_message("pixel_forge:anim_snap", [payload])
 
 
 func _push_traj(arr: Array[Vector2], p: Vector2) -> void:

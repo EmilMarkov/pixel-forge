@@ -71,6 +71,7 @@ const MAX_CYCLE_WRAPS_PER_TICK := 64
 @export var onion_next_color: Color = Color(1.0, 0.36, 0.80, 0.48)
 
 @export var clips: Array[PFSpriteClip] = []
+@export var pose_clips: Array[PFPixelPoseClip] = []
 @export var skeleton_path: NodePath = NodePath("")
 
 var _clip_map: Dictionary = {}
@@ -136,6 +137,9 @@ func _ready() -> void:
 	for c in clips:
 		if c != null:
 			_clip_map[c.clip_name] = c
+	for pc in pose_clips:
+		if pc != null:
+			register_pose_clip(pc)
 
 
 func _ensure_buffers() -> void:

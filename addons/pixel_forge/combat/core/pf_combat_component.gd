@@ -1850,8 +1850,19 @@ func _on_resolved_hit_as_attacker(res: PFHitResult, req: PFHitRequest) -> void:
 	], {"hit_id": res.hit_id, "outcome": res.get_outcome_name(), "contact_time": res.estimated_contact_time})
 	hit_resolved.emit(res)
 	if OS.is_debug_build() and not Engine.is_editor_hint() and EngineDebugger.is_active():
+		var atk_n: Node = get_owner_actor()
+		var atk_id_num: int = atk_n.get_instance_id() if (atk_n != null and is_instance_valid(atk_n)) else get_instance_id()
+		var atk_path: String = String(atk_n.get_path()) if (atk_n != null and is_instance_valid(atk_n) and atk_n.is_inside_tree()) else String(res.source_name)
+		var tgt_n: Node = req.target_actor if (req != null and req.target_actor != null and is_instance_valid(req.target_actor)) else null
+		var tgt_id_num: int = tgt_n.get_instance_id() if tgt_n != null else 0
+		var tgt_path: String = String(tgt_n.get_path()) if (tgt_n != null and tgt_n.is_inside_tree()) else String(res.target_name)
 		EngineDebugger.send_message("pixel_forge:combat_hit", [{
+			"hit_id": res.hit_id,
 			"attacker": res.source_name, "target": res.target_name, "attack_id": res.attack_id,
+			"attacker_instance_id": atk_id_num, "target_instance_id": tgt_id_num,
+			"attacker_path": atk_path, "target_path": tgt_path,
+			"actor_key": "%d:%s" % [atk_id_num, atk_path],
+			"attack_instance_id": res.attack_instance_id,
 			"outcome": res.get_outcome_name(), "rejection_code": res.rejection_code,
 			"final_damage": res.actual_health_damage, "shield_absorbed": res.actual_shield_damage,
 			"poise_damage": res.poise_damage, "world_tick": res.world_simulation_tick,
@@ -1893,8 +1904,19 @@ func _on_resolved_hit_as_defender(res: PFHitResult, req: PFHitRequest) -> void:
 		defense_triggered.emit(res)
 	hit_resolved.emit(res)
 	if OS.is_debug_build() and not Engine.is_editor_hint() and EngineDebugger.is_active():
+		var def_n: Node = get_owner_actor()
+		var def_id_num: int = def_n.get_instance_id() if (def_n != null and is_instance_valid(def_n)) else get_instance_id()
+		var def_path: String = String(def_n.get_path()) if (def_n != null and is_instance_valid(def_n) and def_n.is_inside_tree()) else String(res.target_name)
+		var src_n: Node = req.source_actor if (req != null and req.source_actor != null and is_instance_valid(req.source_actor)) else null
+		var src_id_num: int = src_n.get_instance_id() if src_n != null else 0
+		var src_path: String = String(src_n.get_path()) if (src_n != null and src_n.is_inside_tree()) else String(res.source_name)
 		EngineDebugger.send_message("pixel_forge:combat_hit", [{
+			"hit_id": res.hit_id,
 			"attacker": res.source_name, "target": res.target_name, "attack_id": res.attack_id,
+			"attacker_instance_id": src_id_num, "target_instance_id": def_id_num,
+			"attacker_path": src_path, "target_path": def_path,
+			"actor_key": "%d:%s" % [def_id_num, def_path],
+			"attack_instance_id": res.attack_instance_id,
 			"outcome": res.get_outcome_name(), "rejection_code": res.rejection_code,
 			"final_damage": res.actual_health_damage, "shield_absorbed": res.actual_shield_damage,
 			"poise_damage": res.poise_damage, "world_tick": res.world_simulation_tick,

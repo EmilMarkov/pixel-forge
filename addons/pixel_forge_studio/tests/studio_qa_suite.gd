@@ -52,10 +52,10 @@ func _ready() -> void:
 func _check(cond: bool, label: String) -> void:
 	if cond:
 		_pass_count += 1
-		print("[STUDIO v1.0.1 QA PASS] " + label)
+		print("[STUDIO v1.0.2 QA PASS] " + label)
 	else:
 		_fail_count += 1
-		printerr("[STUDIO v1.0.1 QA FAIL] " + label)
+		printerr("[STUDIO v1.0.2 QA FAIL] " + label)
 
 
 func _wait_frames(n: int = 2) -> void:
@@ -81,9 +81,16 @@ func _run_full_suite() -> void:
 	await _qa_s15_performance_benchmark()
 	await _qa_s16_playback_overlays_and_animation_editing()
 	await _qa_s17_combat_loop_sync_and_undo_integrity()
+	await _qa_s18_zero_showcase_leaks_and_preview_provider()
+	await _qa_s19_universal_actor_context_and_pin_lifecycle()
+	await _qa_s20_incomplete_preview_and_empty_resources()
+	await _qa_s21_empty_clip_drag_cancel_and_delete_last_key()
+	await _qa_s22_proxy_lifetime_100plus_and_stable_identity()
+	await _qa_s23_multi_actor_debugger_and_honest_gameplay_tester()
+	await _qa_s24_five_plugin_lifecycle_and_open_close_perf()
 
-	print("[STUDIO v1.0.1 QA METRICS] " + JSON.stringify(_metrics))
-	print("[STUDIO v1.0.1 QA SUMMARY] PASS=%d FAIL=%d" % [_pass_count, _fail_count])
+	print("[STUDIO v1.0.2 QA METRICS] " + JSON.stringify(_metrics))
+	print("[STUDIO v1.0.2 QA SUMMARY] PASS=%d FAIL=%d" % [_pass_count, _fail_count])
 
 	PFStudioCore.reset_for_tests()
 	await _wait_frames(2)
@@ -143,14 +150,21 @@ func _qa_s02_shell_removal_and_legacy_handoff() -> void:
 		and not FileAccess.file_exists("res://addons/pixel_forge_studio/themes/studio_theme.gd")
 		and not DirAccess.dir_exists_absolute(ProjectSettings.globalize_path("res://addons/pixel_forge_studio/workspaces"))
 	)
-	var owner := RefCounted.new()
-	PFStudioCore.acquire(owner, _tmp_root.path_join("s02_state"))
+	var sub_owner := RefCounted.new()
+	var core_owner := RefCounted.new()
+	# Суб-плагин сам по себе НЕ скрывает legacy-доки; скрытие включает только Studio Core plugin!
+	PFStudioCore.acquire(sub_owner, _tmp_root.path_join("s02_state"), false)
+	var sub_keeps_legacy: bool = not (Engine.has_meta(&"pf_studio_native_active") and bool(Engine.get_meta(&"pf_studio_native_active")))
+	PFStudioCore.acquire(core_owner, "", true)
 	var active_flag: bool = Engine.has_meta(&"pf_studio_native_active") and bool(Engine.get_meta(&"pf_studio_native_active"))
-	PFStudioCore.release(owner)
-	var cleared_flag: bool = not Engine.has_meta(&"pf_studio_native_active")
+	PFStudioCore.release(core_owner, true)
+	var restored_while_sub_alive: bool = not Engine.has_meta(&"pf_studio_native_active")
+	PFStudioCore.release(sub_owner, false)
 	_check(
-		removed_ok and active_flag and cleared_flag,
-		"S02 (Shell Removal & Legacy Dock Handoff): old_shell_deleted=%s override_flag_on=%s restored_on_disable=%s" % [str(removed_ok), str(active_flag), str(cleared_flag)]
+		removed_ok and sub_keeps_legacy and active_flag and restored_while_sub_alive,
+		"S02 (Shell Removal & Legacy Dock Handoff): old_shell_deleted=%s sub_keeps_legacy=%s core_override_on=%s restored_on_core_disable=%s" % [
+			str(removed_ok), str(sub_keeps_legacy), str(active_flag), str(restored_while_sub_alive)
+		]
 	)
 
 
@@ -888,6 +902,467 @@ func _qa_s17_combat_loop_sync_and_undo_integrity() -> void:
 		"S17 (Combat Loop Sync & Undo Integrity): def_no_loop=%s sim_stop_sync=%s sim_loop_restart=%s win_refs=%s graph_move_undo=%s kf_drag_undo=%s nested_ur_guard=%s" % [
 			str(def_no_loop), str(stop_sync_ok), str(loop_restarted_ok), str(win_ref_ok),
 			str(graph_move_undo_ok), str(kf_drag_undo_ok), str(guard_ok)
+		]
+	)
+
+
+# ============================================================================== S18: ZERO SHOWCASE LEAKS & OPTIONAL PREVIEW PROVIDER (v1.0.2 §§5-8)
+func _qa_s18_zero_showcase_leaks_and_preview_provider() -> void:
+	var forbidden := ["res://game/", "hybrid_rig_assets", "MIRA_DEFAULT_", "WATCHMAN_DEFAULT_", "\"Mira (Project", "\"Watchman (Project"]
+	var leaks: Array[String] = []
+	for addon_dir in ["addons/pixel_forge_studio", "addons/pixel_forge_animation", "addons/pixel_forge_gameplay", "addons/pixel_forge_combat"]:
+		_scan_for_forbidden_strings("res://" + addon_dir, forbidden, leaks)
+
+	# Проверяем работу PFStudioCore и PFStudioActorPreviewRig при 0 зарегистрированных провайдеров (симуляция чистого проекта!)
+	var owner := RefCounted.new()
+	var core: PFStudioCore = PFStudioCore.acquire(owner, _tmp_root.path_join("s18_state"), true)
+	for prov in core.get_preview_providers():
+		core.unregister_preview_provider(prov.get_provider_id())
+	var zero_presets: bool = core.get_all_preview_presets().is_empty()
+	var sb_sc: PackedScene = load("res://addons/pixel_forge_studio/components/preview/preview_sandbox.tscn") as PackedScene
+	var sb: PFStudioPreviewSandbox = sb_sc.instantiate() as PFStudioPreviewSandbox
+	add_child(sb)
+	var rig := PFStudioActorPreviewRig.new()
+	var empty_built: bool = rig.build_in_sandbox(sb, core.ctx.module_bridge, {}, "mira", core)
+	var clean_empty_state: bool = (not empty_built) and rig.rig_root == null and rig.preview_tier == "empty"
+	rig.dispose(); sb.queue_free()
+	PFStudioCore.release(owner, true)
+	await _wait_frames(1)
+
+	_check(
+		leaks.is_empty() and zero_presets and clean_empty_state,
+		"S18 (Zero Showcase Leaks & Clean Provider Decoupling): leaks=%d zero_presets=%s clean_empty_no_fallback=%s" % [
+			leaks.size(), str(zero_presets), str(clean_empty_state)
+		]
+	)
+
+
+static func _scan_for_forbidden_strings(dir_path: String, forbidden: Array, out_leaks: Array[String]) -> void:
+	var da := DirAccess.open(dir_path)
+	if da == null:
+		return
+	da.list_dir_begin()
+	var fn: String = da.get_next()
+	while fn != "":
+		if not fn.begins_with("."):
+			var fp: String = dir_path.path_join(fn)
+			if da.current_is_dir():
+				if fn != "tests":
+					_scan_for_forbidden_strings(fp, forbidden, out_leaks)
+			elif fn.ends_with(".gd") or fn.ends_with(".tscn"):
+				var fa := FileAccess.open(fp, FileAccess.READ)
+				if fa != null:
+					var ln_no: int = 0
+					while not fa.eof_reached():
+						ln_no += 1
+						var line: String = fa.get_line()
+						var stripped: String = line.strip_edges()
+						if stripped.begins_with("#"):
+							continue
+						for tok in forbidden:
+							if line.find(String(tok)) >= 0:
+								out_leaks.append("%s:%d:%s" % [fp, ln_no, String(tok)])
+					fa.close()
+		fn = da.get_next()
+	da.list_dir_end()
+
+
+# ============================================================================== S19: UNIVERSAL ACTOR CONTEXT (NESTED / MULTI-ACTOR / PIN / SCENE INVALIDATION, §§9-11)
+func _qa_s19_universal_actor_context_and_pin_lifecycle() -> void:
+	var owner := RefCounted.new()
+	var core: PFStudioCore = PFStudioCore.acquire(owner, _tmp_root.path_join("s19_state"), true)
+
+	# 1. Глубоко вложенный независимый персонаж LanternAcolyte (без Mira/Watchman!)
+	var arena := Node2D.new(); arena.name = "ArenaRoot"; add_child(arena)
+	var acolyte := Node2D.new(); acolyte.name = "LanternAcolyte"; arena.add_child(acolyte)
+	var visuals := Node2D.new(); visuals.name = "Visuals"; acolyte.add_child(visuals)
+	var sk := PFPixelSkeleton2D.new(); sk.name = "Skel"; visuals.add_child(sk)
+	var anim := PFLayeredAnimator2D.new(); anim.name = "Anim"; visuals.add_child(anim)
+	var ctrl := PFAnimationController2D.new(); ctrl.name = "Ctrl"
+	ctrl.skeleton_path = NodePath("../Skel"); ctrl.animator_path = NodePath("../Anim")
+	visuals.add_child(ctrl)
+	var gp_box := Node.new(); gp_box.name = "Gameplay"; acolyte.add_child(gp_box)
+	var asc := PFAbilitySystemComponent.new(); asc.name = "ASC"; gp_box.add_child(asc)
+	var cmb := PFCombatComponent.new(); cmb.name = "Combat"
+	cmb.ability_system_path = NodePath("../ASC"); gp_box.add_child(cmb)
+	var custom_clip := PFPixelPoseClip.new(); custom_clip.clip_name = "lantern_sway"; custom_clip.duration = 0.7
+	anim.pose_clips.append(custom_clip)
+
+	# 2. Вложенный независимый актор Boss -> Turret (НЕ должны сливаться!)
+	var boss := CharacterBody2D.new(); boss.name = "ClockworkBoss"; arena.add_child(boss)
+	var boss_cmb := PFCombatComponent.new(); boss_cmb.name = "BossCombat"; boss.add_child(boss_cmb)
+	var turret := Node2D.new(); turret.name = "ShoulderTurret"; boss.add_child(turret)
+	var turret_cmb := PFCombatComponent.new(); turret_cmb.name = "TurretCombat"; turret.add_child(turret_cmb)
+
+	await _wait_frames(1)
+	var r_sk: Dictionary = PFStudioActorContextResolver.resolve_from_node(sk)
+	var r_cmb: Dictionary = PFStudioActorContextResolver.resolve_from_node(cmb)
+	var r_arena: Dictionary = PFStudioActorContextResolver.resolve_from_node(arena)
+	var r_boss: Dictionary = PFStudioActorContextResolver.resolve_from_node(boss)
+	var r_turret: Dictionary = PFStudioActorContextResolver.resolve_from_node(turret_cmb)
+	var all_actors: Array[Dictionary] = PFStudioActorContextResolver.find_actors_in_scene(arena)
+
+	var nested_ok: bool = (
+		bool(r_sk["valid"]) and r_sk["actor_node"] == acolyte
+		and r_sk["skeleton"] == sk and r_sk["combat_component"] == cmb and r_sk["ability_system"] == asc
+		and r_cmb["actor_node"] == acolyte
+	)
+	var multi_sep_ok: bool = (
+		not bool(r_arena["valid"])
+		and r_boss["actor_node"] == boss and r_boss["combat_component"] == boss_cmb
+		and r_turret["actor_node"] == turret and r_turret["combat_component"] == turret_cmb
+		and all_actors.size() == 3
+	)
+
+	# Ownership separation: custom_clip помечен "actor", остальные из индекса — "project"
+	var a_clips: Array[Dictionary] = PFStudioActorContextResolver.get_actor_clips(r_sk, core.ctx.resource_index, true, arena)
+	var has_actor_own: bool = false
+	var no_false_actor: bool = true
+	for cd in a_clips:
+		if cd.get("resource") == custom_clip and String(cd.get("ownership")) == "actor":
+			has_actor_own = true
+		elif cd.get("resource") != custom_clip and String(cd.get("ownership")) == "actor" and String(cd.get("source")) == "project":
+			no_false_actor = false
+
+	# Pin & Scene change invalidation
+	core.update_active_actor_from_node(acolyte)
+	core.pin_active_actor(true)
+	core.set_selected_actor_from_nodes([boss])
+	var pin_kept: bool = core.is_actor_pinned() and core.get_active_actor_context().get("actor_node") == acolyte and core.get_selected_actor_context().get("actor_node") == boss
+	var empty_scene := Node2D.new(); empty_scene.name = "PlainScene"; add_child(empty_scene)
+	core.on_scene_changed(empty_scene)
+	var scene_cleared: bool = (not core.is_actor_pinned()) and (not bool(core.get_active_actor_context().get("valid", false)))
+
+	arena.queue_free(); empty_scene.queue_free()
+	PFStudioCore.release(owner, true)
+	await _wait_frames(1)
+
+	_check(
+		nested_ok and multi_sep_ok and has_actor_own and no_false_actor and pin_kept and scene_cleared,
+		"S19 (Universal Actor Context & Pin Lifecycle): nested=%s multi_actor_sep=%s ownership=%s pin=%s scene_invalidate=%s" % [
+			str(nested_ok), str(multi_sep_ok), str(has_actor_own and no_false_actor), str(pin_kept), str(scene_cleared)
+		]
+	)
+
+
+# ============================================================================== S20: INCOMPLETE PREVIEW CONFIGS & EMPTY RESOURCES (§14, §20)
+func _qa_s20_incomplete_preview_and_empty_resources() -> void:
+	var owner := RefCounted.new()
+	var core: PFStudioCore = PFStudioCore.acquire(owner, _tmp_root.path_join("s20_state"), true)
+	for prov in core.get_preview_providers():
+		core.unregister_preview_provider(prov.get_provider_id())
+
+	var sb_sc: PackedScene = load("res://addons/pixel_forge_studio/components/preview/preview_sandbox.tscn") as PackedScene
+	var sb: PFStudioPreviewSandbox = sb_sc.instantiate() as PFStudioPreviewSandbox
+	add_child(sb)
+
+	# 1. Skeleton-Only actor (Rig + Animator WITHOUT PFPixelSkin2D)
+	var sk_actor := Node2D.new(); sk_actor.name = "SkeletonOnlyActor"; add_child(sk_actor)
+	var sk := PFPixelSkeleton2D.new(); sk.profile = PFRigProfile.new(); sk_actor.add_child(sk)
+	var anim := PFLayeredAnimator2D.new(); sk_actor.add_child(anim)
+	var rig := PFStudioActorPreviewRig.new()
+	var sk_built: bool = rig.build_in_sandbox(sb, core.ctx.module_bridge, PFStudioActorContextResolver.resolve_from_node(sk_actor), "", core)
+	var avail_sk: Dictionary = rig.get_mode_availability()
+	var sk_only_ok: bool = (
+		sk_built and rig.skin == null and rig.preview_tier == "skeleton_only"
+		and not bool(avail_sk["full_sprite"]["available"])
+		and not bool(avail_sk["hybrid_parts"]["available"])
+		and bool(avail_sk["skeleton_only"]["available"])
+	)
+
+	# 2. Rig-Only actor (ONLY PFPixelSkeleton2D, 0 clips)
+	var rig_actor := Node2D.new(); rig_actor.name = "RigOnlyActor"; add_child(rig_actor)
+	var sk2 := PFPixelSkeleton2D.new(); sk2.profile = PFRigProfile.new(); rig_actor.add_child(sk2)
+	var rig_built: bool = rig.build_in_sandbox(sb, core.ctx.module_bridge, PFStudioActorContextResolver.resolve_from_node(rig_actor), "", core)
+	var rig_only_ok: bool = rig_built and rig.preview_tier == "rig_only" and rig.get_active_clip_resource() == null
+
+	# 3. Plain non-Pixel-Forge Node2D -> honest empty state!
+	var plain := Sprite2D.new(); plain.name = "PlainSprite"; add_child(plain)
+	var plain_built: bool = rig.build_in_sandbox(sb, core.ctx.module_bridge, PFStudioActorContextResolver.resolve_from_node(plain), "", core)
+	var plain_empty_ok: bool = (not plain_built) and rig.rig_root == null and rig.preview_tier == "empty"
+
+	# 4. Empty valid resources produce 0 validation errors!
+	var e_clip := PFPixelPoseClip.new(); e_clip.clip_name = "empty_clip"; e_clip.duration = 0.5
+	var e_ab := PFGameplayAbility.new(); e_ab.ability_id = "empty_ab"
+	var e_eff := PFGameplayEffect.new(); e_eff.effect_id = "empty_eff"
+	var e_atk := PFAttackDefinition.new(); e_atk.attack_id = "empty_atk"
+	var e_cmb := PFComboDefinition.new(); e_cmb.combo_id = "empty_cmb"
+	var empty_err_total: int = 0
+	for er in [e_clip, e_ab, e_eff, e_atk, e_cmb]:
+		var cnts: Dictionary = PFStudioValidationService.count_by_severity(core.ctx.validation_service.validate_resource(er))
+		empty_err_total += int(cnts["errors"])
+
+	rig.dispose(); sb.queue_free(); sk_actor.queue_free(); rig_actor.queue_free(); plain.queue_free()
+	PFStudioCore.release(owner, true)
+	await _wait_frames(1)
+
+	_check(
+		sk_only_ok and rig_only_ok and plain_empty_ok and empty_err_total == 0,
+		"S20 (Incomplete Preview & Empty Resources): skeleton_only=%s rig_only=%s plain_empty=%s empty_res_errors=%d" % [
+			str(sk_only_ok), str(rig_only_ok), str(plain_empty_ok), empty_err_total
+		]
+	)
+
+
+# ============================================================================== S21: EMPTY CLIP POSE DRAG CANCEL & DELETE LAST KEYFRAME (§19, §20)
+func _qa_s21_empty_clip_drag_cancel_and_delete_last_key() -> void:
+	var owner := RefCounted.new()
+	var core: PFStudioCore = PFStudioCore.acquire(owner, _tmp_root.path_join("s21_state"), true)
+	var anim_ed: PFStudioAnimationMainEditor = ANIM_ED_SCENE.instantiate() as PFStudioAnimationMainEditor
+	var anim_bot := PFStudioNativeAnimationTimelineHost.new()
+	var actor := Node2D.new(); actor.name = "GenericAcolyte"
+	var sk := PFPixelSkeleton2D.new(); sk.profile = PFRigProfile.new(); actor.add_child(sk)
+	var anim := PFLayeredAnimator2D.new(); actor.add_child(anim)
+	add_child(actor); add_child(anim_ed); add_child(anim_bot)
+	anim_ed.setup(core); anim_bot.setup(core)
+	anim_ed.open_target(actor)
+	anim_ed.set_editor_visible(true)
+	await _wait_frames(2)
+
+	# 1. Создаём пустой клип (0 ключей) -> начинаем drag (автосоздаётся 1-й ключ) -> Esc (_cancel_pose_drag) -> 0 ключей!
+	var clip: Resource = anim_ed.create_new_clip("scratch_empty")
+	var start_empty: bool = clip != null and (clip.get("keyframes") as Array).is_empty()
+	anim_ed.set_pose_edit_enabled(true)
+	anim_ed._begin_pose_drag("hand_n")
+	var auto_created: bool = (clip.get("keyframes") as Array).size() == 1
+	anim_ed._apply_pose_drag_world(Vector2(14.0, -24.0))
+	anim_ed._cancel_pose_drag()
+	var cancel_restored_empty: bool = (clip.get("keyframes") as Array).is_empty()
+
+	# 2. Добавляем 1 ключ в Timeline -> удаляем ПОСЛЕДНИЙ ключ -> 0 ключей -> Undo -> снова 1 ключ!
+	anim_bot.bind_clip(clip)
+	var idx_added: int = anim_bot.add_keyframe_at_playhead()
+	var has_one: bool = idx_added == 0 and (clip.get("keyframes") as Array).size() == 1
+	anim_bot.get_timeline_editor().select_item_by_id("key:0", false)
+	var del_last_ok: bool = anim_bot.delete_selected_item() and (clip.get("keyframes") as Array).is_empty()
+	anim_ed.get_preview_rig().sample_at(0.2) # 0-keyframe preview sampling must not crash
+	core.ctx.undo_redo.undo()
+	var undo_last_ok: bool = (clip.get("keyframes") as Array).size() == 1
+
+	anim_ed.dispose(); anim_ed.queue_free(); anim_bot.queue_free(); actor.queue_free()
+	PFStudioCore.release(owner, true)
+	await _wait_frames(1)
+
+	_check(
+		start_empty and auto_created and cancel_restored_empty and has_one and del_last_ok and undo_last_ok,
+		"S21 (Empty Clip Drag Cancel & Delete Last Keyframe): start_0=%s auto_1=%s esc_back_0=%s del_last_0=%s undo_1=%s" % [
+			str(start_empty), str(auto_created), str(cancel_restored_empty), str(del_last_ok), str(undo_last_ok)
+		]
+	)
+
+
+# ============================================================================== S22: PROXY LIFETIME (>100) & STABLE SUB-ELEMENT IDENTITY (§24, §25)
+func _qa_s22_proxy_lifetime_100plus_and_stable_identity() -> void:
+	var owner := RefCounted.new()
+	var core: PFStudioCore = PFStudioCore.acquire(owner, _tmp_root.path_join("s22_state"), true)
+	var ur: PFStudioUndoRedoService = core.ctx.undo_redo
+
+	# 1. >100 выборов прокси НЕ вытесняют прокси #1 из памяти и Undo/Redo работает!
+	var clip := PFPixelPoseClip.new(); clip.clip_name = "proxy_test"; clip.duration = 0.6
+	var p0 := PFPixelPose.new(); p0.lean_deg = 5.0
+	var p1 := PFPixelPose.new(); p1.lean_deg = 15.0
+	clip.add_keyframe(0.0, p0)
+	clip.add_keyframe(0.5, p1)
+
+	var first_proxy := PFStudioPoseKeyframeProxy.new()
+	first_proxy.bind(clip, 1, ur)
+	first_proxy.lean_deg = 33.0
+	for i in 110:
+		var ep := PFStudioPoseKeyframeProxy.new()
+		ep.bind(clip, 0, ur)
+	var retained_ok: bool = ur.get_retained_proxy_count() >= 111 and is_instance_valid(first_proxy)
+	ur.undo()
+	var undo_after_110_ok: bool = is_equal_approx(float((clip.keyframes[1]["pose"] as PFPixelPose).lean_deg), 15.0)
+	ur.redo()
+	var redo_after_110_ok: bool = is_equal_approx(float((clip.keyframes[1]["pose"] as PFPixelPose).lean_deg), 33.0)
+
+	# 2. Стабильная идентификация при вставке элемента ПЕРЕД связанным ключом (индекс сдвинулся 1 -> 2!)
+	var p_ins := PFPixelPose.new(); p_ins.lean_deg = -10.0
+	clip.add_keyframe(0.2, p_ins) # Теперь [0.0 (p0), 0.2 (p_ins), 0.5 (first_proxy's pose)]!
+	first_proxy.lean_deg = 41.0
+	var shifted_target_ok: bool = (
+		is_equal_approx(float((clip.keyframes[1]["pose"] as PFPixelPose).lean_deg), -10.0)
+		and is_equal_approx(float((clip.keyframes[2]["pose"] as PFPixelPose).lean_deg), 41.0)
+	)
+
+	# 3. Инвалидация при удалении связанного элемента (устаревший прокси НЕ портит соседа!)
+	var rem_kfs: Array[Dictionary] = clip.keyframes.duplicate()
+	rem_kfs.remove_at(2)
+	clip.keyframes = rem_kfs
+	var stale_detected: bool = first_proxy.is_proxy_stale()
+	first_proxy.lean_deg = -44.0 # MUST be ignored!
+	var stale_safe: bool = is_equal_approx(float((clip.keyframes[0]["pose"] as PFPixelPose).lean_deg), 5.0) and is_equal_approx(float((clip.keyframes[1]["pose"] as PFPixelPose).lean_deg), -10.0)
+
+	# 4. То же для AnimEventProxy + ComboNodeProxy + ComboTransitionProxy
+	clip.add_event(0.2, "ev_a", "gameplay")
+	clip.add_event(0.6, "ev_b", "audio")
+	var ev_proxy := PFStudioAnimEventProxy.new()
+	ev_proxy.bind(clip, 1, ur)
+	clip.events.remove_at(1)
+	var ev_stale_ok: bool = ev_proxy.is_proxy_stale()
+	ev_proxy.event_name = "CORRUPT"
+	var ev_safe: bool = String(clip.events[0]["name"]) == "ev_a"
+
+	var combo := PFComboDefinition.new(); combo.combo_id = "test_combo"
+	combo.entry_nodes = [{"node_id": "n1", "attack_id": "a1", "action_id": "light", "priority": 10}, {"node_id": "n2", "attack_id": "a2", "action_id": "heavy", "priority": 5}]
+	combo.transitions = [{"from_node_id": "n1", "to_node_id": "n2", "to_attack_id": "a2", "action_id": "light", "priority": 15, "require_combo_window": true}]
+	var cn_proxy := PFStudioComboNodeProxy.new(); cn_proxy.bind_entry(combo, 1, ur)
+	combo.entry_nodes.remove_at(0) # n2 сдвинулся с индекса 1 на 0!
+	cn_proxy.priority = 99
+	var cn_shift_ok: bool = int(combo.entry_nodes[0]["priority"]) == 99 and String(combo.entry_nodes[0]["node_id"]) == "n2"
+	var ct_proxy := PFStudioComboTransitionProxy.new(); ct_proxy.bind(combo, 0, ur)
+	combo.transitions.clear()
+	var ct_stale_ok: bool = ct_proxy.is_proxy_stale()
+
+	var retained_cnt: int = ur.get_retained_proxy_count()
+	PFStudioCore.release(owner, true)
+	_check(
+		retained_ok and undo_after_110_ok and redo_after_110_ok and shifted_target_ok and stale_detected and stale_safe and ev_stale_ok and ev_safe and cn_shift_ok and ct_stale_ok,
+		"S22 (Proxy Lifetime >100 & Stable Identity): retained=%d undo_110=%s shift_kf=%s stale_kf=%s stale_ev=%s shift_combo=%s stale_tr=%s" % [
+			retained_cnt, str(undo_after_110_ok and redo_after_110_ok), str(shifted_target_ok),
+			str(stale_detected and stale_safe), str(ev_stale_ok and ev_safe), str(cn_shift_ok), str(ct_stale_ok)
+		]
+	)
+
+
+# ============================================================================== S23: MULTI-ACTOR DEBUGGER (20x SAME NAME) & HONEST ACTIVATION TESTER (§§35-45)
+func _qa_s23_multi_actor_debugger_and_honest_gameplay_tester() -> void:
+	var owner := RefCounted.new()
+	var core: PFStudioCore = PFStudioCore.acquire(owner, _tmp_root.path_join("s23_state"), true)
+	var dbg_model := PFStudioDebuggerSessionModel.new(-1)
+
+	var arena := Node2D.new(); arena.name = "SwarmArena"; add_child(arena)
+	var drones: Array[Node2D] = []
+	var zero_extra_ik_ok: bool = true
+	var payload_rich_ok: bool = true
+
+	var ab_ok := PFGameplayAbility.new()
+	ab_ok.ability_id = "drone_pulse"; ab_ok.duration_sec = 1.0; ab_ok.cooldown_sec = 2.0
+	var ab_fail := PFGameplayAbility.new()
+	ab_fail.ability_id = "drone_overload"; ab_fail.required_tags = PackedStringArray(["state.charged"])
+	var eff_buff := PFGameplayEffect.new()
+	eff_buff.effect_id = "drone_shield"; eff_buff.duration_policy = PFGameplayEffect.DurationPolicy.DURATION; eff_buff.duration_sec = 4.0
+	eff_buff.granted_tags = PackedStringArray(["status.shielded"])
+
+	for i in 20:
+		var holder := Node2D.new(); holder.name = "Slot_%d" % i; arena.add_child(holder)
+		var drone := Node2D.new(); drone.name = "Drone"; holder.add_child(drone) # ВСЕ 20 называются одинаково "Drone"!
+		var asc := PFAbilitySystemComponent.new(); asc.simulation_mode = PFAbilitySystemComponent.SimulationMode.MANUAL
+		drone.add_child(asc)
+		asc.attributes.register_definition(PFAttributeDefinition.make("health", 100.0, 0.0, 100.0, true, "", true))
+		asc.attributes.register_definition(PFAttributeDefinition.make("stamina", 50.0, 0.0, 50.0, true, "", true))
+		asc.add_tag_owned("team.enemy", "spawner")
+		asc.apply_effect_to_self(eff_buff)
+		asc.grant_ability(ab_ok)
+		asc.grant_ability(ab_fail)
+		asc.try_activate_ability("drone_pulse")
+		asc.try_activate_ability("drone_overload") # намеренный отказ REQUIRED_TAG_MISSING
+		asc.step_gameplay_tick(0.05)
+
+		var sk := PFPixelSkeleton2D.new(); sk.manual_pipeline_mode = true; sk.profile = PFRigProfile.new(); drone.add_child(sk)
+		var an := PFLayeredAnimator2D.new(); an.manual_pipeline_mode = true; drone.add_child(an)
+		var ctrl := PFAnimationController2D.new(); ctrl.manual_step_mode = true; ctrl.auto_load_standard_library = false
+		drone.add_child(ctrl)
+		ctrl.rebind_components(an, sk, null)
+		ctrl.setup_standard_library("default")
+		ctrl.step_pipeline(0.016)
+
+		var gp_payload: Dictionary = PFStudioRuntimeDebuggerBridge.build_gameplay_payload("Drone", asc)
+		var solves_before: int = sk.diag_solve_count
+		var an_payload: Dictionary = PFStudioRuntimeDebuggerBridge.build_animation_payload("Drone", ctrl)
+		if sk.diag_solve_count != solves_before:
+			zero_extra_ik_ok = false
+		if i == 0:
+			var attrs_d: Dictionary = gp_payload.get("attributes", {}) as Dictionary
+			var has_base_cur: bool = attrs_d.has("health") and (attrs_d["health"] as Dictionary).has("base") and (attrs_d["health"] as Dictionary).has("current")
+			var has_tag_srcs: bool = not (gp_payload.get("tag_sources", []) as Array).is_empty()
+			var has_act_ab: bool = not (gp_payload.get("active_abilities", []) as Array).is_empty()
+			var has_act_eff: bool = not (gp_payload.get("active_effects", []) as Array).is_empty()
+			var has_cds: bool = not (gp_payload.get("cooldowns", []) as Array).is_empty()
+			var has_fail: bool = not (gp_payload.get("last_activation_failure", {}) as Dictionary).is_empty()
+			var has_an_layers: bool = not (an_payload.get("layers", []) as Array).is_empty()
+			var has_log_socks: bool = not (an_payload.get("logical_sockets", {}) as Dictionary).is_empty()
+			payload_rich_ok = has_base_cur and has_tag_srcs and has_act_ab and has_act_eff and has_cds and has_fail and has_an_layers and has_log_socks
+		dbg_model.ingest_gameplay(gp_payload)
+		dbg_model.ingest_animation(an_payload)
+		drones.append(drone)
+
+	var tracked_gp_20: bool = dbg_model.gp_actors.size() == 20
+	var tracked_an_20: bool = dbg_model.anim_actors.size() == 20
+	dbg_model.reset_session()
+	var stop_cleared: bool = dbg_model.gp_actors.is_empty() and dbg_model.anim_actors.is_empty()
+
+	# Честный Activation Tester в Gameplay Editor (показывает реальный код отказа и limitations_note!)
+	var gp_ed: PFStudioGameplayMainEditor = GP_ED_SCENE.instantiate() as PFStudioGameplayMainEditor
+	add_child(gp_ed); gp_ed.setup(core)
+	gp_ed.open_target(ab_fail)
+	var test_res: Dictionary = gp_ed.run_isolated_ability_simulation()
+	var honest_tester_ok: bool = (
+		not bool(test_res.get("ok", true))
+		and String(test_res.get("reason_code", "")) == "REQUIRED_TAG_MISSING"
+		and test_res.has("test_attributes_initial")
+		and String(test_res.get("limitations_note", "")) != ""
+	)
+
+	gp_ed.dispose(); gp_ed.queue_free(); arena.queue_free()
+	PFStudioCore.release(owner, true)
+	await _wait_frames(1)
+
+	_check(
+		tracked_gp_20 and tracked_an_20 and payload_rich_ok and zero_extra_ik_ok and stop_cleared and honest_tester_ok,
+		"S23 (Multi-Actor Debugger 20x Drone & Honest Gameplay Tester): gp_20=%s anim_20=%s real_fields=%s zero_extra_ik=%s stop_reset=%s honest_tester=%s" % [
+			str(tracked_gp_20), str(tracked_an_20), str(payload_rich_ok), str(zero_extra_ik_ok), str(stop_cleared), str(honest_tester_ok)
+		]
+	)
+
+
+# ============================================================================== S24: 5-PLUGIN LIFECYCLE ORDER & 20x OPEN/CLOSE PERF (§§47-49, §56)
+func _qa_s24_five_plugin_lifecycle_and_open_close_perf() -> void:
+	# 1. Core включён ПЕРВЫМ, затем поздняя регистрация Animation/Combat main editors -> Bottom Panels связываются автоматически!
+	var core_o := RefCounted.new()
+	var anim_o := RefCounted.new()
+	var core: PFStudioCore = PFStudioCore.acquire(core_o, _tmp_root.path_join("s24_state"), true)
+	var anim_bot := PFStudioNativeAnimationTimelineHost.new()
+	add_child(anim_bot); anim_bot.setup(core)
+	var late_reg_signal := {"fired": false}
+	core.main_editor_registered.connect(func(k: String, _p: Object) -> void:
+		if k == "animation": late_reg_signal["fired"] = true
+	)
+	PFStudioCore.acquire(anim_o, "", false)
+	core.register_main_editor("animation", anim_o)
+	var order_ok: bool = bool(late_reg_signal["fired"]) and core.is_studio_core_plugin_active()
+	PFStudioCore.release(core_o, true)
+	var core_off_restores_fw: bool = (not core.is_studio_core_plugin_active()) and (not Engine.has_meta(&"pf_studio_native_active"))
+	anim_bot.queue_free()
+	core.unregister_main_editor("animation", anim_o)
+	PFStudioCore.release(anim_o, false)
+	await _wait_frames(1)
+
+	# 2. 20x циклов открытия/закрытия Animation + Combat + Gameplay редакторов без утечек дочерних узлов!
+	var o2 := RefCounted.new()
+	var c2: PFStudioCore = PFStudioCore.acquire(o2, _tmp_root.path_join("s24_perf"), true)
+	var children_before: int = get_child_count()
+	var t0_usec: int = Time.get_ticks_usec()
+	for _r in 20:
+		var ae: PFStudioAnimationMainEditor = ANIM_ED_SCENE.instantiate() as PFStudioAnimationMainEditor
+		var ce: PFStudioCombatMainEditor = CMB_ED_SCENE.instantiate() as PFStudioCombatMainEditor
+		var ge: PFStudioGameplayMainEditor = GP_ED_SCENE.instantiate() as PFStudioGameplayMainEditor
+		add_child(ae); add_child(ce); add_child(ge)
+		ae.setup(c2); ce.setup(c2); ge.setup(c2)
+		ae.set_editor_visible(true); ce.set_editor_visible(true); ge.set_editor_visible(true)
+		ae.set_editor_visible(false); ce.set_editor_visible(false); ge.set_editor_visible(false)
+		ae.dispose(); ce.dispose(); ge.dispose()
+		ae.free(); ce.free(); ge.free()
+	var total_ms: float = float(Time.get_ticks_usec() - t0_usec) * 0.001
+	var avg_cycle_ms: float = total_ms / 20.0
+	var child_delta: int = get_child_count() - children_before
+	PFStudioCore.release(o2, true)
+	_metrics["open_close_20x"] = {"total_ms": snappedf(total_ms, 0.1), "avg_cycle_ms": snappedf(avg_cycle_ms, 0.2), "child_delta": child_delta}
+
+	_check(
+		order_ok and core_off_restores_fw and child_delta == 0 and avg_cycle_ms < 250.0,
+		"S24 (5-Plugin Lifecycle & 20x Open/Close Perf): late_bind=%s core_off_restores_fw=%s child_delta=%d avg_cycle=%.2fms (20x=%.1fms)" % [
+			str(order_ok), str(core_off_restores_fw), child_delta, avg_cycle_ms, total_ms
 		]
 	)
 

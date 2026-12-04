@@ -1,15 +1,14 @@
 @tool
 class_name PFStudioAnimationMainEditor
 extends VBoxContainer
-## Нативный главный редактор «Animation» (§§27-33, Golden Workflow B, §82).
+## Нативный главный редактор «Animation» (Pixel Forge Studio v1.0.2, §§12-20).
 ##
-## БЕЗ дублирующего Resource Browser, БЕЗ второго Inspector, БЕЗ вложенного Bottom Panel,
-## БЕЗ дублирующего ползунка времени (ScrubBar скрыт — время редактируется в «PF Animation»!):
-## - Слева: штатный Scene Tree + FileSystem Godot;
-## - Справа: штатный Inspector Godot (синхронизируется при выборе клипа / события / ключевой позы);
-## - Снизу: штатная нижняя панель Godot «PF Animation» (общий PFStudioTimelineEditor + панель создания ключей);
-## - В центре: Actor-first тулбар + полноразмерный РЕАЛЬНЫЙ художественный Character Preview (с PFPixelSkin2D!)
-##   и интерактивным режимом редактирования позы (`Edit Pose`) перетаскиванием суставов!
+## 100% универсальный:
+## - ZERO хардкода showcase-персонажей или `res://game/`;
+## - Работает с любым персонажем из Scene Tree (полный арт, Skeleton-Only без скина, Rig-Only, 0 клипов),
+##   опциональными Preview Providers, а также со standalone `.tres` клипами и чистыми Empty States;
+## - Поддерживает создание нового клипа с нуля (`+ Clip`), интерактивное редактирование позы (`Edit Pose`)
+##   включая безопасную отмену первого ключа на пустом клипе (Esc), Save / Save As / SubResource Save.
 
 signal clip_changed(clip_res: Resource, rig: PFStudioActorPreviewRig)
 signal clip_mutated(clip_res: Resource)
@@ -19,8 +18,10 @@ const POSE_HANDLES: Array[String] = ["pelvis", "neck", "hand_n", "hand_f", "ankl
 
 @onready var _actor_lbl: Label = $Toolbar/ActorLbl
 @onready var _actor_opt: OptionButton = $Toolbar/ActorOption
+@onready var _pin_btn: Button = get_node_or_null("Toolbar/PinActorBtn") as Button
 @onready var _clip_lbl: Label = $Toolbar/ClipLbl
 @onready var _clip_opt: OptionButton = $Toolbar/ClipOption
+@onready var _new_clip_btn: Button = get_node_or_null("Toolbar/NewClipBtn") as Button
 @onready var _mode_lbl: Label = $Toolbar/ModeLbl
 @onready var _disp_opt: OptionButton = $Toolbar/DisplayModeOption
 @onready var _skel_chk: CheckBox = $Toolbar/SkelCheck
@@ -49,6 +50,7 @@ var _show_contacts: bool = true
 # Интерактивное редактирование позы прямо в Preview Viewport
 var _pose_edit_mode: bool = false
 var _pose_dragging: bool = false
+var _pose_drag_has_snapshot: bool = false
 var _pose_drag_joint: String = ""
 var _pose_drag_key_idx: int = -1
 var _hover_joint: String = ""
@@ -61,8 +63,15 @@ func _ready() -> void:
 	_apply_l10n_and_icons()
 	if _actor_opt != null:
 		_actor_opt.item_selected.connect(_on_actor_selected)
+	if _pin_btn != null:
+		_pin_btn.toggled.connect(func(on: bool) -> void:
+			if _core != null:
+				_core.pin_active_actor(on)
+		)
 	if _clip_opt != null:
 		_clip_opt.item_selected.connect(_on_clip_selected)
+	if _new_clip_btn != null:
+		_new_clip_btn.pressed.connect(func() -> void: create_new_clip())
 	if _disp_opt != null:
 		_disp_opt.item_selected.connect(_on_display_mode_selected)
 	if _skel_chk != null:
@@ -94,11 +103,17 @@ func setup(core: PFStudioCore) -> void:
 	if _core != null:
 		if not _core.active_actor_changed.is_connected(_on_core_actor_changed):
 			_core.active_actor_changed.connect(_on_core_actor_changed)
+		if not _core.actor_pin_changed.is_connected(_on_core_pin_changed):
+			_core.actor_pin_changed.connect(_on_core_pin_changed)
+		if not _core.preview_providers_changed.is_connected(_on_providers_changed):
+			_core.preview_providers_changed.connect(_on_providers_changed)
 		if not _core.edit_requested.is_connected(_on_core_edit_requested):
 			_core.edit_requested.connect(_on_core_edit_requested)
 
 
 func dispose() -> void:
+	if _pose_dragging:
+		_cancel_pose_drag()
 	_disconnect_active_clip()
 	if _save_dialog != null and is_instance_valid(_save_dialog):
 		_save_dialog.queue_free()
@@ -106,6 +121,10 @@ func dispose() -> void:
 	if _core != null:
 		if _core.active_actor_changed.is_connected(_on_core_actor_changed):
 			_core.active_actor_changed.disconnect(_on_core_actor_changed)
+		if _core.actor_pin_changed.is_connected(_on_core_pin_changed):
+			_core.actor_pin_changed.disconnect(_on_core_pin_changed)
+		if _core.preview_providers_changed.is_connected(_on_providers_changed):
+			_core.preview_providers_changed.disconnect(_on_providers_changed)
 		if _core.edit_requested.is_connected(_on_core_edit_requested):
 			_core.edit_requested.disconnect(_on_core_edit_requested)
 	_rig.dispose()
@@ -114,6 +133,8 @@ func dispose() -> void:
 
 
 func set_editor_visible(vis: bool) -> void:
+	if not vis and _pose_dragging:
+		_cancel_pose_drag()
 	_is_visible_screen = vis
 	visible = vis
 	if _preview != null:
@@ -122,10 +143,10 @@ func set_editor_visible(vis: bool) -> void:
 		if _core != null and _core.ctx != null:
 			_core.ctx.selection_service.set_active_editor_context("animation")
 		refresh_actor_list()
-		if _rig.rig_root == null:
+		if not _rig.has_valid_preview():
 			_rebuild_for_active_context()
 		_sync_bottom_timeline()
-		if _preview != null:
+		if _preview != null and _rig.has_valid_preview():
 			_preview.fit_bounds(_rig.compute_character_bounds())
 
 
@@ -161,12 +182,45 @@ func set_playhead_from_timeline(t_sec: float) -> void:
 		_preview.request_redraw()
 
 
-## Вызывается после правок клипа в Timeline / Inspector / Pose Edit для мгновенной синхронизации Preview!
 func notify_clip_mutated() -> void:
 	_on_active_clip_changed()
 
 
+## Создаёт новый пустой PFPixelPoseClip с нуля (работает в чистом проекте без каких-либо пресетов, §20).
+func create_new_clip(clip_name: String = "new_clip") -> Resource:
+	if _core == null or _core.ctx == null:
+		return null
+	var clip_scr: Script = _core.ctx.module_bridge.load_optional_script("res://addons/pixel_forge/animation/skinning/pf_pixel_pose_clip.gd")
+	if clip_scr == null:
+		return null
+	var clip: Resource = clip_scr.new() as Resource
+	if clip == null:
+		return null
+	clip.set("clip_name", clip_name)
+	clip.set("duration", 0.5)
+	clip.set("loop", true)
+	clip.resource_name = clip_name
+	_set_active_clip_resource(clip)
+	if _rig.has_valid_preview():
+		_rig.bind_edited_clip_resource(clip)
+	_rebuild_clip_list()
+	_refresh_display_modes()
+	if _preview != null:
+		_preview.stop_and_reset()
+		_preview.set_duration(_rig.get_active_clip_duration())
+		_preview.set_loop_enabled(_rig.is_active_clip_looping())
+	_rig.sample_at(0.0)
+	_update_status_bar(0.0)
+	if _preview != null:
+		_preview.request_redraw()
+	_sync_bottom_timeline()
+	_core.inspect_object_natively(clip, "animation_new_clip")
+	return clip
+
+
 func open_target(target_obj: Variant) -> void:
+	if _pose_dragging:
+		_cancel_pose_drag()
 	if target_obj is Node:
 		var r: Dictionary = PFStudioActorContextResolver.resolve_from_node(target_obj as Node)
 		if bool(r.get("valid", false)):
@@ -179,10 +233,11 @@ func open_target(target_obj: Variant) -> void:
 		var res: Resource = target_obj as Resource
 		if PFStudioModuleBridge.is_script_class(res, "PFPixelPoseClip"):
 			_set_active_clip_resource(res)
-			if _active_actor_ctx.is_empty() and _core != null:
+			if not bool(_active_actor_ctx.get("valid", false)) and _core != null:
 				_active_actor_ctx = _core.get_active_actor_context()
 			_rebuild_for_active_context()
-			_rig.bind_edited_clip_resource(res)
+			if _rig.has_valid_preview():
+				_rig.bind_edited_clip_resource(res)
 			_select_clip_in_dropdown(String(res.get("clip_name")))
 			_refresh_display_modes()
 			if _preview != null:
@@ -196,7 +251,12 @@ func open_target(target_obj: Variant) -> void:
 				_core.inspect_object_natively(res, "animation_editor")
 			return
 		elif PFStudioModuleBridge.is_script_class(res, "PFRigProfile"):
-			_active_actor_ctx = {"valid": true, "actor_name": res.resource_name if res.resource_name != "" else res.resource_path.get_file(), "rig_profile": res}
+			_active_actor_ctx = {
+				"valid": true,
+				"actor_name": res.resource_name if res.resource_name != "" else res.resource_path.get_file().get_basename(),
+				"rig_profile": res,
+				"has_skin_override": false,
+			}
 			_rebuild_for_active_context()
 			if _core != null:
 				_core.inspect_object_natively(res, "animation_editor")
@@ -209,43 +269,90 @@ func refresh_actor_list() -> void:
 	_actor_opt.clear()
 	_actor_entries.clear()
 
-	# 1. Реальные персонажи открытой сцены Godot
+	# 1. Реальные персонажи текущей открытой сцены Godot
 	if Engine.is_editor_hint() and EditorInterface != null:
 		var root: Node = EditorInterface.get_edited_scene_root()
 		for act in PFStudioActorContextResolver.find_actors_in_scene(root):
-			if act.get("anim_controller") != null or act.get("skeleton") != null or act.get("skin") != null:
+			var caps: Dictionary = PFStudioActorContextResolver.get_actor_capabilities(act)
+			if bool(caps.get("has_rig", false)) or bool(caps.get("has_skin", false)) or bool(caps.get("has_controller", false)) or bool(caps.get("has_animator", false)):
 				_actor_entries.append({"label": "%s (Scene)" % String(act["actor_name"]), "ctx": act, "preset": ""})
 
-	# 2. Пресеты проекта для работы со standalone .tres клипами (Mira / Watchman)
-	_actor_entries.append({"label": "Mira (Project Preset)", "ctx": {}, "preset": "mira"})
-	_actor_entries.append({"label": "Watchman (Project Preset)", "ctx": {}, "preset": "watchman"})
+	# 2. Опциональные пресеты, зарегистрированные внешним проектом через PFStudioPreviewProvider (пусто в чистом проекте!)
+	if _core != null:
+		for pe in _core.get_all_preview_presets():
+			_actor_entries.append({
+				"label": String(pe.get("label", pe.get("id", "Preset"))),
+				"ctx": {},
+				"preset": String(pe.get("id", "")),
+			})
 
+	# 3. Если выбран PFRigProfile напрямую (без сцены) — сохраняем его запись
+	if bool(_active_actor_ctx.get("valid", false)) and _active_actor_ctx.get("actor_node", null) == null and not bool(_active_actor_ctx.get("is_preview_preset", false)):
+		_actor_entries.push_front({
+			"label": "%s (Rig Profile)" % String(_active_actor_ctx.get("actor_name", "Rig")),
+			"ctx": _active_actor_ctx,
+			"preset": "",
+		})
+
+	if _actor_entries.is_empty():
+		_actor_opt.add_item(PFStudioL10n.tr_key("anim.no_actor_short", "No Actor"), 0)
+		_actor_opt.selected = 0
+		_actor_opt.disabled = true
+		_active_actor_ctx = PFStudioActorContextResolver.make_empty_context()
+		_syncing_ui = false
+		return
+
+	_actor_opt.disabled = false
 	var sel_idx: int = 0
 	var active_node: Variant = _active_actor_ctx.get("actor_node", null)
+	var active_preset: String = String(_active_actor_ctx.get("preview_preset_id", ""))
 	for i in _actor_entries.size():
 		var e: Dictionary = _actor_entries[i]
 		_actor_opt.add_item(String(e["label"]), i)
 		if active_node != null and (e["ctx"] as Dictionary).get("actor_node", null) == active_node:
 			sel_idx = i
+		elif active_preset != "" and String(e["preset"]) == active_preset:
+			sel_idx = i
 	_actor_opt.selected = sel_idx
-	if _active_actor_ctx.is_empty() and not _actor_entries.is_empty() and not (_actor_entries[sel_idx]["ctx"] as Dictionary).is_empty():
-		_active_actor_ctx = (_actor_entries[sel_idx]["ctx"] as Dictionary)
+	if not bool(_active_actor_ctx.get("valid", false)):
+		var chosen_ent: Dictionary = _actor_entries[sel_idx]
+		if not (chosen_ent["ctx"] as Dictionary).is_empty():
+			_active_actor_ctx = chosen_ent["ctx"] as Dictionary
+		elif String(chosen_ent["preset"]) != "" and _core != null:
+			_active_actor_ctx = _core.resolve_preview_preset(String(chosen_ent["preset"]))
 	_syncing_ui = false
 
 
 func _rebuild_for_active_context() -> void:
 	if _core == null or _core.ctx == null or _preview == null:
 		return
+	if _pose_dragging:
+		_cancel_pose_drag()
 	_preview.stop_and_reset()
-	var preset: String = "mira"
-	if _actor_opt != null and _actor_opt.selected >= 0 and _actor_opt.selected < _actor_entries.size():
+	var preset: String = ""
+	if _actor_opt != null and not _actor_entries.is_empty() and _actor_opt.selected >= 0 and _actor_opt.selected < _actor_entries.size():
 		var ent: Dictionary = _actor_entries[_actor_opt.selected]
 		if not (ent["ctx"] as Dictionary).is_empty():
 			_active_actor_ctx = ent["ctx"] as Dictionary
-		if String(ent["preset"]) != "":
+		elif String(ent["preset"]) != "":
 			preset = String(ent["preset"])
+			_active_actor_ctx = _core.resolve_preview_preset(preset)
 
-	_rig.build_in_sandbox(_preview, _core.ctx.module_bridge, _active_actor_ctx, preset)
+	var built: bool = _rig.build_in_sandbox(_preview, _core.ctx.module_bridge, _active_actor_ctx, preset, _core)
+	if not built:
+		_rebuild_clip_list()
+		_refresh_display_modes()
+		_update_status_bar(0.0)
+		_preview.request_redraw()
+		_sync_bottom_timeline()
+		return
+
+	# В честном Skeleton-Only / Rig-Only режиме автоматически включаем отрисовку скелета!
+	if _rig.preview_tier == "skeleton_only" or _rig.preview_tier == "rig_only":
+		_show_skeleton = true
+		if _skel_chk != null:
+			_skel_chk.set_pressed_no_signal(true)
+
 	_rebuild_clip_list()
 	if _active_clip_res != null:
 		_rig.bind_edited_clip_resource(_active_clip_res)
@@ -268,43 +375,101 @@ func _rebuild_clip_list() -> void:
 	_clip_opt.clear()
 	_clip_entries.clear()
 
-	# Сначала привязанные реальные .tres клипы для данного актёра, затем остальные клипы контроллера
-	var idx_clips: Array[Dictionary] = PFStudioActorContextResolver.get_actor_clips(_active_actor_ctx, _core.ctx.resource_index if _core != null else null)
-	var seen: Dictionary = {}
+	var scene_root: Node = EditorInterface.get_edited_scene_root() if (Engine.is_editor_hint() and EditorInterface != null) else null
+	var idx_clips: Array[Dictionary] = PFStudioActorContextResolver.get_actor_clips(
+		_active_actor_ctx,
+		_core.ctx.resource_index if (_core != null and _core.ctx != null) else null,
+		true,
+		scene_root
+	)
+	var seen_keys: Dictionary = {}
+
+	# Если открыт явно созданный/выбранный клип, которого ещё нет в индексе — добавляем первым!
+	if _active_clip_res != null:
+		var ac_nm: String = String(_active_clip_res.get("clip_name"))
+		if ac_nm == "":
+			ac_nm = _active_clip_res.resource_name if _active_clip_res.resource_name != "" else "untitled_clip"
+		var ac_key: String = _active_clip_res.resource_path if _active_clip_res.resource_path != "" else ("mem:" + str(_active_clip_res.get_instance_id()))
+		seen_keys[ac_key] = true
+		_clip_entries.append({
+			"name": ac_nm,
+			"resource": _active_clip_res,
+			"path": _active_clip_res.resource_path,
+			"source": "explicit",
+			"ownership": "explicit",
+		})
+
 	for c in idx_clips:
-		var nm: String = String(c["name"])
-		seen[nm] = true
-		_clip_entries.append(c)
+		var ck: String = String(c.get("path", ""))
+		if ck == "":
+			ck = "name:" + String(c["name"])
+		if not seen_keys.has(ck):
+			seen_keys[ck] = true
+			_clip_entries.append(c)
+
 	for nm2 in _rig.get_available_clip_names():
 		var s2: String = String(nm2)
-		if not seen.has(s2):
-			seen[s2] = true
-			_clip_entries.append({"name": s2, "resource": null, "path": "", "source": "rig"})
+		if not _has_clip_name_entry(s2):
+			_clip_entries.append({"name": s2, "resource": null, "path": "", "source": "rig", "ownership": "actor"})
 
+	if _clip_entries.is_empty():
+		_clip_opt.add_item(PFStudioL10n.tr_key("anim.no_clips", "(no clips — click '+ Clip')"), 0)
+		_clip_opt.selected = 0
+		_clip_opt.disabled = true
+		_syncing_ui = false
+		return
+
+	_clip_opt.disabled = false
 	var sel_i: int = 0
-	var wanted: String = String(_active_clip_res.get("clip_name")) if _active_clip_res != null else _rig.current_clip_name
+	var wanted_res: Resource = _active_clip_res
+	var wanted_name: String = String(_active_clip_res.get("clip_name")) if _active_clip_res != null else _rig.current_clip_name
 	for i in _clip_entries.size():
 		var c2: Dictionary = _clip_entries[i]
 		var nm3: String = String(c2["name"])
-		var suffix: String = " (.tres)" if String(c2.get("path", "")) != "" else ""
-		_clip_opt.add_item(nm3 + suffix, i)
-		if nm3 == wanted:
+		var own: String = String(c2.get("ownership", c2.get("source", "project")))
+		var badge: String = ""
+		match own:
+			"explicit": badge = "[Open] "
+			"actor": badge = "[Actor] "
+			"shared": badge = "[Shared] "
+			"project": badge = "[Project] "
+		var fname_suffix: String = " (%s)" % String(c2.get("path", "")).get_file() if String(c2.get("path", "")) != "" else ""
+		_clip_opt.add_item(badge + nm3 + fname_suffix, i)
+		if wanted_res != null and c2.get("resource") == wanted_res:
 			sel_i = i
-	if not _clip_entries.is_empty():
-		_clip_opt.selected = sel_i
-		var chosen: Dictionary = _clip_entries[sel_i]
-		if _active_clip_res == null and chosen.get("resource") is Resource:
-			_set_active_clip_resource(chosen["resource"] as Resource)
-		var sel_res: Resource = _rig.select_clip(String(chosen["name"]))
-		if _active_clip_res == null and sel_res != null:
-			_set_active_clip_resource(sel_res)
+		elif wanted_res == null and nm3 == wanted_name:
+			sel_i = i
+
+	_clip_opt.selected = sel_i
+	var chosen: Dictionary = _clip_entries[sel_i]
+	if _active_clip_res == null and chosen.get("resource") is Resource:
+		_set_active_clip_resource(chosen["resource"] as Resource)
+	if _rig.has_valid_preview():
+		if _active_clip_res != null:
+			_rig.bind_edited_clip_resource(_active_clip_res)
+		else:
+			var sel_res: Resource = _rig.select_clip(String(chosen["name"]))
+			if _active_clip_res == null and sel_res != null:
+				_set_active_clip_resource(sel_res)
 	_syncing_ui = false
+
+
+func _has_clip_name_entry(cname: String) -> bool:
+	for e in _clip_entries:
+		if String(e.get("name", "")) == cname and String(e.get("ownership", "")) != "project":
+			return true
+	return false
 
 
 func _select_clip_in_dropdown(clip_name: String) -> void:
 	if _clip_opt == null:
 		return
 	for i in _clip_entries.size():
+		if _active_clip_res != null and _clip_entries[i].get("resource") == _active_clip_res:
+			_syncing_ui = true
+			_clip_opt.selected = i
+			_syncing_ui = false
+			return
 		if String(_clip_entries[i]["name"]) == clip_name:
 			_syncing_ui = true
 			_clip_opt.selected = i
@@ -321,7 +486,7 @@ func _refresh_display_modes() -> void:
 	var specs := [
 		[0, PFStudioL10n.tr_key("anim.mode_full_sprite", "Full Sprite"), "full_sprite"],
 		[1, PFStudioL10n.tr_key("anim.mode_hybrid_parts", "Hybrid Parts"), "hybrid_parts"],
-		[2, PFStudioL10n.tr_key("anim.mode_procedural", "Procedural"), "procedural"],
+		[2, PFStudioL10n.tr_key("anim.mode_procedural", "Procedural") if _rig.skin != null else PFStudioL10n.tr_key("anim.mode_skeleton_only", "Skeleton Only"), "procedural" if _rig.skin != null else "skeleton_only"],
 	]
 	for sp in specs:
 		var mid: int = int(sp[0])
@@ -333,12 +498,15 @@ func _refresh_display_modes() -> void:
 		if not ok:
 			_disp_opt.set_item_tooltip(mid, String((avail[key] as Dictionary).get("reason", "Unavailable")))
 	_disp_opt.selected = clampi(_rig.current_display_mode, 0, 2)
+	_disp_opt.disabled = not _rig.has_valid_preview()
 	_syncing_ui = false
 
 
 func _set_active_clip_resource(clip_res: Resource) -> void:
 	if clip_res == _active_clip_res:
 		return
+	if _pose_dragging:
+		_cancel_pose_drag()
 	_disconnect_active_clip()
 	_active_clip_res = clip_res
 	if _active_clip_res != null and not _active_clip_res.changed.is_connected(_on_active_clip_changed):
@@ -355,7 +523,8 @@ func _on_active_clip_changed() -> void:
 	if _syncing_clip or _active_clip_res == null or not is_instance_valid(_active_clip_res):
 		return
 	_syncing_clip = true
-	_rig.sync_edited_clip_resource(_active_clip_res)
+	if _rig.has_valid_preview():
+		_rig.sync_edited_clip_resource(_active_clip_res)
 	var t_cur: float = _preview.preview_time if _preview != null else 0.0
 	if _preview != null:
 		_preview.set_duration(_rig.get_active_clip_duration())
@@ -375,8 +544,15 @@ func _on_active_clip_changed() -> void:
 func _on_actor_selected(idx: int) -> void:
 	if _syncing_ui or idx < 0 or idx >= _actor_entries.size():
 		return
+	if _pose_dragging:
+		_cancel_pose_drag()
 	var ent: Dictionary = _actor_entries[idx]
-	_active_actor_ctx = (ent["ctx"] as Dictionary) if not (ent["ctx"] as Dictionary).is_empty() else {}
+	if not (ent["ctx"] as Dictionary).is_empty():
+		_active_actor_ctx = ent["ctx"] as Dictionary
+	elif String(ent["preset"]) != "" and _core != null:
+		_active_actor_ctx = _core.resolve_preview_preset(String(ent["preset"]))
+	else:
+		_active_actor_ctx = PFStudioActorContextResolver.make_empty_context()
 	_set_active_clip_resource(null)
 	_rebuild_for_active_context()
 
@@ -384,13 +560,16 @@ func _on_actor_selected(idx: int) -> void:
 func _on_clip_selected(idx: int) -> void:
 	if _syncing_ui or idx < 0 or idx >= _clip_entries.size():
 		return
+	if _pose_dragging:
+		_cancel_pose_drag()
 	if _preview != null:
 		_preview.stop_and_reset()
 	var ent: Dictionary = _clip_entries[idx]
 	var cname: String = String(ent["name"])
 	if ent.get("resource") is Resource:
 		_set_active_clip_resource(ent["resource"] as Resource)
-		_rig.bind_edited_clip_resource(_active_clip_res)
+		if _rig.has_valid_preview():
+			_rig.bind_edited_clip_resource(_active_clip_res)
 	else:
 		var rig_clip: Resource = _rig.select_clip(cname)
 		_set_active_clip_resource(rig_clip)
@@ -437,8 +616,11 @@ func _on_preview_time_changed(t: float, _mode: int) -> void:
 
 
 func _on_pose_edit_toggled(on: bool) -> void:
+	if not on and _pose_dragging:
+		_cancel_pose_drag()
 	_pose_edit_mode = on
 	_pose_dragging = false
+	_pose_drag_has_snapshot = false
 	_pose_drag_joint = ""
 	_pose_drag_key_idx = -1
 	_hover_joint = ""
@@ -450,8 +632,6 @@ func _on_pose_edit_toggled(on: bool) -> void:
 		_show_skeleton = true
 		if _skel_chk != null:
 			_skel_chk.set_pressed_no_signal(true)
-		# В Full Sprite отображаются готовые растровые кадры — переключаемся на Hybrid Parts / Procedural,
-		# чтобы изменения позы при перетаскивании суставов были сразу видны на персонаже!
 		if _rig.current_display_mode == 0:
 			if not set_display_mode(1):
 				set_display_mode(2)
@@ -532,6 +712,7 @@ func _begin_pose_drag(joint_name: String) -> void:
 	if _active_clip_res != clip:
 		_set_active_clip_resource(clip)
 	_drag_old_kfs = _clone_keyframes_typed(clip.get("keyframes"))
+	_pose_drag_has_snapshot = true
 	var dur: float = _rig.get_active_clip_duration()
 	var u: float = clampf(_preview.preview_time / dur, 0.0, 1.0)
 	var cur_kfs: Array[Dictionary] = _clone_keyframes_typed(clip.get("keyframes"))
@@ -547,6 +728,8 @@ func _begin_pose_drag(joint_name: String) -> void:
 	if best_idx < 0:
 		var pose_copy: Resource = _rig.sample_current_pose_copy()
 		if pose_copy == null:
+			_pose_drag_has_snapshot = false
+			_drag_old_kfs.clear()
 			return
 		var entry: Dictionary = {
 			"time": u,
@@ -563,7 +746,6 @@ func _begin_pose_drag(joint_name: String) -> void:
 		best_idx = cur_kfs.find(entry)
 		clip.set("keyframes", cur_kfs)
 	else:
-		# Ставим playhead точно на редактируемый ключ, чтобы предпросмотр совпадал с ключом без смешения
 		var kf_u: float = clampf(float(cur_kfs[best_idx].get("time", 0.0)), 0.0, 1.0)
 		_preview.set_preview_time(kf_u * dur, false)
 		playhead_changed.emit(kf_u * dur)
@@ -622,26 +804,32 @@ func _apply_pose_drag_world(world_p: Vector2) -> void:
 	_preview.request_redraw()
 
 
+## Корректно откатывает перетаскивание позы ДАЖЕ при отмене авто-созданного 1-го ключа на пустом клипе (v1.0.2 §19)!
 func _cancel_pose_drag() -> void:
 	var clip: Resource = get_active_clip()
+	var had_snap: bool = _pose_drag_has_snapshot
 	_pose_dragging = false
+	_pose_drag_has_snapshot = false
 	_pose_drag_joint = ""
 	_pose_drag_key_idx = -1
-	if clip != null and not _drag_old_kfs.is_empty():
+	if clip != null and is_instance_valid(clip) and had_snap:
 		clip.set("keyframes", _drag_old_kfs)
+		clip.emit_changed()
 		_on_active_clip_changed()
-	_drag_old_kfs.clear()
+	_drag_old_kfs = []
 
 
 func _finish_pose_drag() -> void:
 	var clip: Resource = get_active_clip()
 	var dragged_j: String = _pose_drag_joint
 	var kidx: int = _pose_drag_key_idx
+	var had_snap: bool = _pose_drag_has_snapshot
 	_pose_dragging = false
+	_pose_drag_has_snapshot = false
 	_pose_drag_joint = ""
 	_pose_drag_key_idx = -1
-	if clip == null:
-		_drag_old_kfs.clear()
+	if clip == null or not had_snap:
+		_drag_old_kfs = []
 		return
 	var new_kfs: Array[Dictionary] = _clone_keyframes_typed(clip.get("keyframes"))
 	var old_kfs: Array[Dictionary] = _drag_old_kfs
@@ -690,12 +878,27 @@ func _inspect_keyframe_index(clip: Resource, idx: int) -> void:
 
 func _on_core_actor_changed(actor_ctx: Dictionary) -> void:
 	if not bool(actor_ctx.get("valid", false)):
+		_active_actor_ctx = PFStudioActorContextResolver.make_empty_context()
+		if _is_visible_screen:
+			refresh_actor_list()
+			_rebuild_for_active_context()
 		return
-	if actor_ctx.get("anim_controller") != null or actor_ctx.get("skeleton") != null or actor_ctx.get("skin") != null:
+	var caps: Dictionary = PFStudioActorContextResolver.get_actor_capabilities(actor_ctx)
+	if bool(caps.get("has_rig", false)) or bool(caps.get("has_skin", false)) or bool(caps.get("has_controller", false)) or bool(caps.get("has_animator", false)):
 		_active_actor_ctx = actor_ctx
 		if _is_visible_screen:
 			refresh_actor_list()
 			_rebuild_for_active_context()
+
+
+func _on_core_pin_changed(pinned: bool, _actor_ctx: Dictionary) -> void:
+	if _pin_btn != null:
+		_pin_btn.set_pressed_no_signal(pinned)
+
+
+func _on_providers_changed() -> void:
+	if _is_visible_screen:
+		refresh_actor_list()
 
 
 func _on_core_edit_requested(editor_kind: String, target_obj: Variant) -> void:
@@ -703,16 +906,32 @@ func _on_core_edit_requested(editor_kind: String, target_obj: Variant) -> void:
 		open_target(target_obj)
 
 
-## Сохраняет .tres клип напрямую или открывает штатный диалог Save As для встроенных клипов рига!
+## Сохранение клипа с полным Save Contract (Save / SubResource Scene Save / Save As / Error handling, §29).
 func save_active_clip() -> void:
 	var clip: Resource = get_active_clip()
 	if clip == null:
 		return
-	if clip.resource_path != "":
-		var err: Error = ResourceSaver.save(clip, clip.resource_path)
-		if err == OK and _status_lbl != null:
-			_status_lbl.text = "Saved: " + clip.resource_path
+	var rp: String = clip.resource_path
+	if rp != "" and rp.find("::") < 0:
+		var err: Error = ResourceSaver.save(clip, rp)
+		if err == OK:
+			var shared_note: String = _get_shared_resource_note(clip)
+			if _status_lbl != null:
+				_status_lbl.text = "Saved: %s%s" % [rp, shared_note]
+			if _core != null and _core.ctx != null:
+				_core.ctx.resource_index.update_file(rp)
+		else:
+			if _status_lbl != null:
+				_status_lbl.text = "Save failed (%s): %s" % [error_string(err), rp]
 		return
+
+	# Встроенный SubResource сцены -> сохраняем текущую сцену через EditorInterface
+	if rp.find("::") >= 0 and Engine.is_editor_hint() and EditorInterface != null:
+		var serr: Error = EditorInterface.save_scene()
+		if _status_lbl != null:
+			_status_lbl.text = "Saved scene (embedded clip)" if serr == OK else ("Scene save failed: " + error_string(serr))
+		return
+
 	if not Engine.is_editor_hint():
 		return
 	if _save_dialog == null or not is_instance_valid(_save_dialog):
@@ -723,11 +942,12 @@ func save_active_clip() -> void:
 		_save_dialog.title = PFStudioL10n.tr_key("anim.save_as", "Save Clip As...")
 		_save_dialog.file_selected.connect(_on_save_as_file_selected)
 		add_child(_save_dialog)
-	var actor_slug: String = _rig.actor_label.to_lower().replace(" ", "_")
+	var actor_slug: String = _rig.actor_label.to_lower().replace(" ", "_") if _rig.actor_label != "" else "actor"
 	var clip_slug: String = String(clip.get("clip_name")).to_lower().replace(" ", "_")
 	if clip_slug == "":
 		clip_slug = "clip"
-	_save_dialog.current_path = "res://game/resources/animation/%s_%s_clip.tres" % [actor_slug, clip_slug]
+	var base_dir: String = _infer_default_save_dir()
+	_save_dialog.current_path = base_dir.path_join("%s_%s_clip.tres" % [actor_slug, clip_slug])
 	_save_dialog.popup_centered_ratio(0.55)
 
 
@@ -739,10 +959,34 @@ func _on_save_as_file_selected(chosen_path: String) -> void:
 	if err == OK:
 		clip.take_over_path(chosen_path)
 		_set_active_clip_resource(clip)
+		if _core != null and _core.ctx != null:
+			_core.ctx.resource_index.update_file(chosen_path)
 		if _status_lbl != null:
 			_status_lbl.text = "Saved: " + chosen_path
 		if Engine.is_editor_hint() and EditorInterface != null and EditorInterface.get_resource_filesystem() != null:
 			EditorInterface.get_resource_filesystem().scan()
+		_rebuild_clip_list()
+	elif _status_lbl != null:
+		_status_lbl.text = "Save failed (%s): %s" % [error_string(err), chosen_path]
+
+
+func _infer_default_save_dir() -> String:
+	var sc_p: String = String(_active_actor_ctx.get("scene_file_path", ""))
+	if sc_p != "":
+		return sc_p.get_base_dir()
+	var prof: Resource = _active_actor_ctx.get("rig_profile", null) as Resource
+	if prof != null and prof.resource_path != "" and prof.resource_path.find("::") < 0:
+		return prof.resource_path.get_base_dir()
+	return "res://"
+
+
+func _get_shared_resource_note(res: Resource) -> String:
+	if not Engine.is_editor_hint() or EditorInterface == null:
+		return ""
+	var owners: Array[String] = PFStudioActorContextResolver.find_resource_owners_in_scene(res, EditorInterface.get_edited_scene_root())
+	if owners.size() >= 2:
+		return " [Shared by: %s]" % ", ".join(owners)
+	return ""
 
 
 func _sync_bottom_timeline() -> void:
@@ -753,18 +997,23 @@ func _sync_bottom_timeline() -> void:
 func _update_status_bar(t_sec: float) -> void:
 	if _status_lbl == null:
 		return
+	if not _rig.has_valid_preview():
+		_status_lbl.text = PFStudioL10n.tr_key("anim.no_actor")
+		return
 	var rd: Dictionary = _rig.get_render_diagnostics()
 	var mode_names := [
 		PFStudioL10n.tr_key("anim.mode_full_sprite", "Full Sprite"),
 		PFStudioL10n.tr_key("anim.mode_hybrid_parts", "Hybrid Parts"),
-		PFStudioL10n.tr_key("anim.mode_procedural", "Procedural"),
+		PFStudioL10n.tr_key("anim.mode_procedural", "Procedural") if bool(rd["has_skin"]) else PFStudioL10n.tr_key("anim.mode_skeleton_only", "Skeleton Only"),
 	]
 	var m_str: String = mode_names[clampi(int(rd["display_mode"]), 0, 2)]
 	var dur: float = _rig.get_active_clip_duration()
 	var u: float = clampf(t_sec / dur, 0.0, 1.0)
+	var clip_label: String = String(rd["clip_name"]) if String(rd["clip_name"]) != "" else "(0 clips)"
 	var pose_hint: String = " | [POSE EDIT: LMB drag joints, Esc cancels]" if _pose_edit_mode else ""
-	_status_lbl.text = "%s | %s | %s | t=%.3fs / %.3fs (u=%.2f) | SkinParts=%d ArtClips=%d%s" % [
-		_rig.actor_label, String(rd["clip_name"]), m_str, t_sec, dur, u,
+	var tier_tag: String = " [Skeleton-Only]" if String(rd["preview_tier"]) == "skeleton_only" else (" [Rig-Only]" if String(rd["preview_tier"]) == "rig_only" else "")
+	_status_lbl.text = "%s%s | %s | %s | t=%.3fs / %.3fs (u=%.2f) | SkinParts=%d ArtClips=%d%s" % [
+		_rig.actor_label, tier_tag, clip_label, m_str, t_sec, dur, u,
 		int(rd["hybrid_parts_count"]), int(rd["art_clips_attached"]), pose_hint,
 	]
 
@@ -779,7 +1028,7 @@ func _draw_animation_overlays(canvas: Node2D) -> void:
 	var get_j := func(jn: String) -> Vector2:
 		return sk.call("get_joint_world", jn) as Vector2
 
-	if _show_skeleton or _pose_edit_mode:
+	if _show_skeleton or _pose_edit_mode or _rig.skin == null:
 		for b in PFStudioCanvasEditingTools.BONE_EDGES:
 			var a: Vector2 = get_j.call(b[0])
 			var c: Vector2 = get_j.call(b[1])
@@ -812,14 +1061,26 @@ func _draw_animation_overlays(canvas: Node2D) -> void:
 func _draw_animation_screen_labels(hud: Control) -> void:
 	if _preview == null:
 		return
+	var bounds := Rect2(Vector2.ZERO, hud.size)
+	var fsz: int = PFStudioEditorStyle.px(11)
+
+	if not _rig.has_valid_preview():
+		PFStudioEditorStyle.draw_overlay_tag(
+			hud,
+			Vector2(maxf(16.0, hud.size.x * 0.5 - 180.0), maxf(24.0, hud.size.y * 0.5 - 12.0)),
+			PFStudioL10n.tr_key("anim.no_actor_short", "No Pixel Forge Actor Selected"),
+			PFStudioEditorStyle.ROLE_MUTED,
+			PFStudioEditorStyle.px(13),
+			bounds
+		)
+		return
+
 	var sk: Node2D = _rig.skeleton
 	if sk == null or not is_instance_valid(sk):
 		return
 	var joints_v: Variant = sk.get("joints")
 	if not (joints_v is Dictionary) or (joints_v as Dictionary).is_empty():
 		return
-	var bounds := Rect2(Vector2.ZERO, hud.size)
-	var fsz: int = PFStudioEditorStyle.px(11)
 
 	if _show_sockets:
 		var s_tip: Vector2 = _rig.get_socket_world("item_tip")
@@ -828,7 +1089,6 @@ func _draw_animation_screen_labels(hud: Control) -> void:
 			var tip_sp: Vector2 = _preview.world_to_screen(s_tip)
 			PFStudioEditorStyle.draw_overlay_tag(hud, tip_sp + Vector2(12.0, 0.0), "item_tip", PFStudioEditorStyle.ROLE_SOCKET_VISUAL, fsz, bounds)
 
-	# В режиме Pose Edit рисуем крупные чёткие экранные ручки суставов + бейдж активного сустава!
 	if _pose_edit_mode:
 		for jn in POSE_HANDLES:
 			if not (joints_v as Dictionary).has(jn):
@@ -844,7 +1104,11 @@ func _draw_animation_screen_labels(hud: Control) -> void:
 
 func _apply_l10n_and_icons() -> void:
 	if _actor_lbl != null: _actor_lbl.text = PFStudioL10n.tr_key("anim.actor", "Actor:")
+	if _pin_btn != null: _pin_btn.text = PFStudioL10n.tr_key("anim.pin_actor", "Pin")
 	if _clip_lbl != null: _clip_lbl.text = PFStudioL10n.tr_key("anim.clip", "Clip:")
+	if _new_clip_btn != null:
+		_new_clip_btn.text = PFStudioL10n.tr_key("anim.new_clip", "+ Clip")
+		_new_clip_btn.icon = PFStudioEditorStyle.get_pf_icon("add", _new_clip_btn)
 	if _mode_lbl != null: _mode_lbl.text = PFStudioL10n.tr_key("anim.mode", "Display:")
 	if _skel_chk != null: _skel_chk.text = PFStudioL10n.tr_key("anim.skeleton", "Skeleton")
 	if _sock_chk != null: _sock_chk.text = PFStudioL10n.tr_key("anim.sockets", "Sockets")

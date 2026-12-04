@@ -76,6 +76,10 @@ modules/pixel_ui=true
 modules/spatial_audio=true
 modules/sprite_gen=true
 
+[pixel_forge_studio]
+
+preview_providers=PackedStringArray("res://game/scripts/showcase_studio_preview_provider.gd")
+
 [rendering]
 
 textures/canvas_textures/default_texture_filter=0

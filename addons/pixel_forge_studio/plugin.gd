@@ -39,7 +39,7 @@ func _enable_plugin() -> void:
 
 
 func _enter_tree() -> void:
-	_core = PFStudioCore.acquire(self)
+	_core = PFStudioCore.acquire(self, "", true)
 
 	# 1. Штатный Godot Inspector Extension (§§13-16)
 	_inspector_plugin = PFStudioInspectorPlugin.new()
@@ -164,7 +164,7 @@ func _exit_tree() -> void:
 	if _core != null:
 		if _core.ctx != null:
 			_core.ctx.feature_profiles.on_studio_disabled()
-		PFStudioCore.release(self)
+		PFStudioCore.release(self, true)
 		_core = null
 
 
@@ -217,24 +217,19 @@ func _on_editor_selection_changed() -> void:
 	if sel == null:
 		return
 	var nodes: Array[Node] = sel.get_selected_nodes()
-	var resolved: Dictionary = {"valid": false}
-	for n in nodes:
-		var r: Dictionary = PFStudioActorContextResolver.resolve_from_node(n)
-		if bool(r.get("valid", false)):
-			resolved = r
-			break
+	var resolved: Dictionary = _core.set_selected_actor_from_nodes(nodes) if _core != null else PFStudioActorContextResolver.make_empty_context()
 	if _canvas_tools != null:
 		_canvas_tools.set_actor_context(resolved)
 	if _canvas_toolbar != null:
 		_canvas_toolbar.set_contextual_visibility(resolved)
-	if bool(resolved.get("valid", false)) and _core != null:
-		_core.update_active_actor_from_node(resolved["actor_node"] as Node)
 	update_overlays()
 
 
-func _on_scene_changed(_scene_root: Node) -> void:
+func _on_scene_changed(scene_root: Node) -> void:
 	if _canvas_tools != null and _canvas_tools.is_dragging():
 		_canvas_tools.cancel_active_drag()
+	if _core != null:
+		_core.on_scene_changed(scene_root)
 	_on_editor_selection_changed()
 
 

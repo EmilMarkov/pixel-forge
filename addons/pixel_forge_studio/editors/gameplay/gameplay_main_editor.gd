@@ -1,17 +1,20 @@
 @tool
 class_name PFStudioGameplayMainEditor
 extends VBoxContainer
-## Нативный главный редактор «Gameplay» (§§34-39, Golden Workflow E, §81).
+## Нативный главный редактор «Gameplay» (Pixel Forge Studio v1.0.2, §§43-45).
 ##
-## БЕЗ дублирующего Inspector и БЕЗ копии FileSystem:
-## - Все числовые и ресурсные свойства редактируются в ШТАТНОМ Godot Inspector;
-## - Центральная область показывает структурную последовательность выполнения способности
-##   (Activation -> Cost/Cooldown/Commit -> Tasks/Timing -> Effects -> Cues -> Completion),
-##   граф зависимостей и компактную сворачиваемую панель изолированной симуляции;
-## - Клик по любому этапу / Ability Task / Effect немедленно синхронизирует штатный Godot Inspector!
+## Честное позиционирование v1.0.2:
+## - Ability Structure: read-only структурный обзор этапов способности с прямыми переходами в штатный Godot Inspector;
+## - Dependencies: граф ссылок между Ability / Effects / Cues;
+## - Activation Tester: изолированная проверка активации способности (требования тегов, стоимость, кулдаун, commit)
+##   с явным указанием тестовых атрибутов, точного кода ошибки GAS и честным указанием ограничений
+##   (без имитации async Ability Tasks, периодических эффектов и взаимодействий с целью);
+## - Создание новых ресурсов с нуля (`+ Ability`, `+ Effect`) и полный Save Contract (Save / Save As / SubResource).
 
 @onready var _scope_opt: OptionButton = $Toolbar/ScopeOption
 @onready var _res_opt: OptionButton = $Toolbar/ResourceOption
+@onready var _new_ab_btn: Button = get_node_or_null("Toolbar/NewAbilityBtn") as Button
+@onready var _new_eff_btn: Button = get_node_or_null("Toolbar/NewEffectBtn") as Button
 @onready var _tag_btn: Button = $Toolbar/TagBrowserBtn
 @onready var _sim_btn: Button = $Toolbar/SimulateBtn
 @onready var _val_btn: Button = $Toolbar/ValidateBtn
@@ -32,6 +35,7 @@ var _watched_resource: Resource = null
 var _active_task_proxy: Resource = null
 var _syncing_ui: bool = false
 var _is_visible_screen: bool = false
+var _save_dialog: EditorFileDialog = null
 
 
 func _ready() -> void:
@@ -48,6 +52,10 @@ func _ready() -> void:
 		)
 	if _res_opt != null:
 		_res_opt.item_selected.connect(_on_resource_option_selected)
+	if _new_ab_btn != null:
+		_new_ab_btn.pressed.connect(func() -> void: create_new_ability())
+	if _new_eff_btn != null:
+		_new_eff_btn.pressed.connect(func() -> void: create_new_effect())
 	if _tag_btn != null:
 		_tag_btn.pressed.connect(func() -> void: open_tag_browser_dialog(""))
 	if _sim_btn != null:
@@ -82,6 +90,9 @@ func setup(core: PFStudioCore) -> void:
 
 func dispose() -> void:
 	_disconnect_watched_resource()
+	if _save_dialog != null and is_instance_valid(_save_dialog):
+		_save_dialog.queue_free()
+		_save_dialog = null
 	if _core != null:
 		if _core.active_actor_changed.is_connected(_on_core_actor_changed):
 			_core.active_actor_changed.disconnect(_on_core_actor_changed)
@@ -97,7 +108,7 @@ func set_editor_visible(vis: bool) -> void:
 	if vis:
 		if _core != null and _core.ctx != null:
 			_core.ctx.selection_service.set_active_editor_context("gameplay")
-		if _active_actor_ctx.is_empty() and _core != null:
+		if not bool(_active_actor_ctx.get("valid", false)) and _core != null:
 			_active_actor_ctx = _core.get_active_actor_context()
 		refresh_resource_list()
 		if _active_resource != null and _core != null:
@@ -108,7 +119,49 @@ func get_active_resource() -> Resource:
 	return _active_resource
 
 
-## Программно выбирает этап Ability Task и синхронизирует штатный Inspector (используется и в UI, и в Inspector Sync QA §81!).
+## Создаёт новую пустую PFGameplayAbility с нуля (§20).
+func create_new_ability(ability_id: String = "new_ability") -> Resource:
+	if _core == null or _core.ctx == null:
+		return null
+	var scr: Script = _core.ctx.module_bridge.load_optional_script("res://addons/pixel_forge/gameplay/abilities/pf_gameplay_ability.gd")
+	if scr == null:
+		return null
+	var ab: Resource = scr.new() as Resource
+	if ab == null:
+		return null
+	ab.set("ability_id", ability_id)
+	ab.set("display_name", ability_id.capitalize())
+	ab.resource_name = ability_id
+	_active_resource = ab
+	_scope_mode = 1
+	if _scope_opt != null:
+		_scope_opt.selected = 1
+	refresh_resource_list()
+	_core.inspect_object_natively(ab, "gameplay_new_ability")
+	return ab
+
+
+## Создаёт новый пустой PFGameplayEffect с нуля (§20).
+func create_new_effect(effect_id: String = "new_effect") -> Resource:
+	if _core == null or _core.ctx == null:
+		return null
+	var scr: Script = _core.ctx.module_bridge.load_optional_script("res://addons/pixel_forge/gameplay/effects/pf_gameplay_effect.gd")
+	if scr == null:
+		return null
+	var eff: Resource = scr.new() as Resource
+	if eff == null:
+		return null
+	eff.set("effect_id", effect_id)
+	eff.resource_name = effect_id
+	_active_resource = eff
+	_scope_mode = 1
+	if _scope_opt != null:
+		_scope_opt.selected = 1
+	refresh_resource_list()
+	_core.inspect_object_natively(eff, "gameplay_new_effect")
+	return eff
+
+
 func select_ability_task_step(step_kind: String = "timing") -> Resource:
 	if _active_resource == null or not PFStudioModuleBridge.is_script_class(_active_resource, "PFGameplayAbility"):
 		return null
@@ -148,15 +201,21 @@ func refresh_resource_list() -> void:
 	_res_opt.clear()
 	_resource_entries.clear()
 
+	var scene_root: Node = EditorInterface.get_edited_scene_root() if (Engine.is_editor_hint() and EditorInterface != null) else null
 	if _scope_mode == 0 and bool(_active_actor_ctx.get("valid", false)):
-		for ab_d in PFStudioActorContextResolver.get_actor_abilities(_active_actor_ctx, _core.ctx.resource_index):
-			_resource_entries.append(ab_d)
+		for ab_d in PFStudioActorContextResolver.get_actor_abilities(_active_actor_ctx, _core.ctx.resource_index, false, scene_root):
+			var own: String = String(ab_d.get("ownership", "actor"))
+			var d_copy: Dictionary = ab_d.duplicate(true)
+			d_copy["display_name"] = "[%s] %s" % [own.capitalize(), String(ab_d["display_name"])]
+			_resource_entries.append(d_copy)
 	elif _scope_mode == 1 and _active_resource != null:
+		var lbl: String = _active_resource.resource_name if _active_resource.resource_name != "" else (_active_resource.resource_path.get_file() if _active_resource.resource_path != "" else "Untitled")
 		_resource_entries.append({
-			"id": String(_active_resource.get("ability_id")) if _active_resource.get("ability_id") != null else _active_resource.resource_name,
-			"display_name": _active_resource.resource_name if _active_resource.resource_name != "" else _active_resource.resource_path.get_file(),
+			"id": String(_active_resource.get("ability_id")) if _active_resource.get("ability_id") != null else lbl,
+			"display_name": "[Open] " + lbl,
 			"resource": _active_resource,
 			"path": _active_resource.resource_path,
+			"ownership": "explicit",
 		})
 	else:
 		for e in _core.ctx.resource_index.query("", "Gameplay"):
@@ -164,30 +223,39 @@ func refresh_resource_list() -> void:
 			if r != null:
 				_resource_entries.append({
 					"id": String(e["display_name"]),
-					"display_name": "[%s] %s" % [String(e["type_name"]).replace("PFGameplay", ""), String(e["display_name"])],
+					"display_name": "[Project][%s] %s" % [String(e["type_name"]).replace("PFGameplay", ""), String(e["display_name"])],
 					"resource": r,
 					"path": String(e["path"]),
+					"ownership": "project",
 				})
 
-	# Если у актёра нет явных initial_abilities, показываем проектные ресурсы Gameplay без пустого экрана
-	if _resource_entries.is_empty():
+	# Если выбран Actor scope, но у актора пока 0 initial_abilities, показываем библиотеку с ЧЕСТНОЙ пометкой [Project]
+	if _resource_entries.is_empty() and _scope_mode != 1:
 		for e2 in _core.ctx.resource_index.query("", "Gameplay"):
 			var r2: Resource = ResourceLoader.load(String(e2["path"]))
 			if r2 != null:
 				_resource_entries.append({
 					"id": String(e2["display_name"]),
-					"display_name": "%s (%s)" % [String(e2["display_name"]), String(e2["path"]).get_file()],
+					"display_name": "[Project] %s (%s)" % [String(e2["display_name"]), String(e2["path"]).get_file()],
 					"resource": r2,
 					"path": String(e2["path"]),
+					"ownership": "project",
 				})
 
-	var sel_idx: int = 0
-	for i in _resource_entries.size():
-		var ent: Dictionary = _resource_entries[i]
-		_res_opt.add_item(String(ent["display_name"]), i)
-		if _active_resource != null and ent.get("resource") == _active_resource:
-			sel_idx = i
-	if not _resource_entries.is_empty():
+	if _resource_entries.is_empty():
+		_res_opt.add_item("(none — click '+ Ability' or '+ Effect')", 0)
+		_res_opt.selected = 0
+		_res_opt.disabled = true
+		if _scope_mode != 1:
+			_active_resource = null
+	else:
+		_res_opt.disabled = false
+		var sel_idx: int = 0
+		for i in _resource_entries.size():
+			var ent: Dictionary = _resource_entries[i]
+			_res_opt.add_item(String(ent["display_name"]), i)
+			if _active_resource != null and ent.get("resource") == _active_resource:
+				sel_idx = i
 		_res_opt.selected = sel_idx
 		_active_resource = _resource_entries[sel_idx]["resource"] as Resource
 	_syncing_ui = false
@@ -247,7 +315,11 @@ func _rebuild_flow_canvas() -> void:
 
 
 func _build_ability_flow_cards(ab: Resource) -> void:
-	# Заголовок способности + кнопка выбора самого ресурса в Inspector
+	var note_lbl := Label.new()
+	note_lbl.text = PFStudioL10n.tr_key("gp.flow_title", "Ability Structure Overview (Read-Only — Edit via Godot Inspector)")
+	note_lbl.add_theme_color_override("font_color", PFStudioEditorStyle.ROLE_MUTED)
+	_flow_box.add_child(note_lbl)
+
 	var hdr_row := HBoxContainer.new()
 	hdr_row.add_theme_constant_override("separation", 8)
 	_flow_box.add_child(hdr_row)
@@ -267,7 +339,7 @@ func _build_ability_flow_cards(ab: Resource) -> void:
 	)
 	hdr_row.add_child(insp_ab_btn)
 
-	# 1. Activation Requirements (§36)
+	# 1. Activation Requirements
 	var req_t: PackedStringArray = ab.get("required_tags") as PackedStringArray if ab.get("required_tags") is PackedStringArray else PackedStringArray()
 	var blk_t: PackedStringArray = ab.get("blocked_tags") as PackedStringArray if ab.get("blocked_tags") is PackedStringArray else PackedStringArray()
 	_add_flow_stage_card(
@@ -298,7 +370,7 @@ func _build_ability_flow_cards(ab: Resource) -> void:
 	)
 	_add_flow_arrow()
 
-	# 3. Ability Tasks & Timing (§36, §37 — клик выбирает Task Step Proxy в штатном Inspector!)
+	# 3. Ability Tasks & Timing
 	var anim_clip: String = String(ab.get("animation_clip"))
 	var anim_ev: String = String(ab.get("animation_event_name"))
 	var dur_s: float = float(ab.get("duration_sec"))
@@ -320,7 +392,7 @@ func _build_ability_flow_cards(ab: Resource) -> void:
 	)
 	_add_flow_arrow()
 
-	# 4. Gameplay Effects (клик по любому Effect открывает РЕАЛЬНЫЙ PFGameplayEffect прямо в Inspector!)
+	# 4. Gameplay Effects
 	var eff_card := PanelContainer.new()
 	_flow_box.add_child(eff_card)
 	var eff_vb := VBoxContainer.new()
@@ -356,7 +428,7 @@ func _build_ability_flow_cards(ab: Resource) -> void:
 				erow.add_child(ebtn)
 	if found_effs == 0:
 		var no_e := Label.new()
-		no_e.text = "No linked Gameplay Effects (add effects in Inspector under Timing & Effects)."
+		no_e.text = "No linked Gameplay Effects (valid empty state; add effects in Inspector if needed)."
 		no_e.add_theme_color_override("font_color", PFStudioEditorStyle.ROLE_MUTED)
 		eff_vb.add_child(no_e)
 
@@ -383,11 +455,13 @@ func _build_ability_flow_cards(ab: Resource) -> void:
 func _build_effect_summary_cards(eff: Resource) -> void:
 	var pol_names := ["Instant", "Has Duration", "Infinite"]
 	var dp: int = clampi(int(eff.get("duration_policy")), 0, 2)
+	var mods_v: Variant = eff.get("modifiers")
+	var mod_cnt: int = (mods_v as Array).size() if mods_v is Array else 0
 	_add_flow_stage_card(
-		"PFGameplayEffect — %s" % String(eff.get("effect_id")),
+		"PFGameplayEffect — %s (Read-Only Summary)" % String(eff.get("effect_id")),
 		PFStudioEditorStyle.ROLE_OK,
-		"Policy: %s | Duration: %.2fs | Period: %.2fs | Max Stacks: %d\nEdit modifiers, tags, and stacking directly in the Godot Inspector." % [
-			pol_names[dp], float(eff.get("duration_sec")), float(eff.get("period_sec")), int(eff.get("max_stacks"))
+		"Policy: %s | Duration: %.2fs | Period: %.2fs | Max Stacks: %d | Modifiers: %d\nEdit modifiers, tags, and stacking directly in the Godot Inspector." % [
+			pol_names[dp], float(eff.get("duration_sec")), float(eff.get("period_sec")), int(eff.get("max_stacks")), mod_cnt
 		],
 		"Inspect Effect",
 		func() -> void:
@@ -437,7 +511,8 @@ func _add_flow_arrow() -> void:
 	_flow_box.add_child(l)
 
 
-## Безопасная изолированная симуляция способности на временном песочном PFAbilitySystemComponent (§39, Golden Workflow E).
+## Честный Activation Tester на изолированном PFAbilitySystemComponent (v1.0.2 §45).
+## Показывает точные тестовые атрибуты, реальный код отказа GAS и явные границы проверки.
 func run_isolated_ability_simulation() -> Dictionary:
 	if _active_resource == null or not PFStudioModuleBridge.is_script_class(_active_resource, "PFGameplayAbility") or _core == null or _core.ctx == null:
 		return {"ok": false, "reason": "no_ability"}
@@ -451,42 +526,63 @@ func run_isolated_ability_simulation() -> Dictionary:
 	var asc: Node = asc_scr.new() as Node
 	asc.set("simulation_mode", 2) # MANUAL
 	holder.add_child(asc)
+
+	var initial_attrs: Dictionary = {"health": 100.0, "stamina": 100.0, "mana": 100.0}
 	var aset: Object = asc.get("attributes") as Object
 	if aset != null:
-		aset.call("register_definition", adef_scr.call("make", "health", 100.0, 0.0, 100.0, true, "", true))
-		aset.call("register_definition", adef_scr.call("make", "stamina", 100.0, 0.0, 100.0, true, "", true))
-		aset.call("register_definition", adef_scr.call("make", "mana", 100.0, 0.0, 100.0, true, "", true))
+		for ak in initial_attrs.keys():
+			aset.call("register_definition", adef_scr.call("make", String(ak), float(initial_attrs[ak]), 0.0, float(initial_attrs[ak]), true, "", true))
+
 	var ab_copy: Resource = _active_resource.duplicate(true)
 	var aid: String = String(ab_copy.get("ability_id"))
 	asc.call("grant_ability", ab_copy)
 	var act_res: Object = asc.call("try_activate_ability", aid) as Object
 	var ok: bool = bool(act_res.get("success")) if act_res != null else false
+	var reason_code: String = String(act_res.call("get_reason_name")) if (act_res != null and act_res.has_method("get_reason_name")) else ("OK" if ok else "UNKNOWN")
+	var fail_msg: String = String(act_res.get("message")) if (act_res != null and not ok) else ""
+	var missing_tags: PackedStringArray = act_res.get("missing_tags") as PackedStringArray if (act_res != null and act_res.get("missing_tags") is PackedStringArray) else PackedStringArray()
+	var blocking_tags: PackedStringArray = act_res.get("blocking_tags") as PackedStringArray if (act_res != null and act_res.get("blocking_tags") is PackedStringArray) else PackedStringArray()
+	var missing_attrs: Dictionary = (act_res.get("missing_attributes") as Dictionary).duplicate(true) if (act_res != null and act_res.get("missing_attributes") is Dictionary) else {}
+
 	var stam_after: float = float(asc.call("get_attribute_value", "stamina"))
 	var mana_after: float = float(asc.call("get_attribute_value", "mana"))
+	var hp_after: float = float(asc.call("get_attribute_value", "health"))
 	var cd_info: Dictionary = asc.call("get_cooldown_info", aid) as Dictionary
 	var cd_rem: float = float(cd_info.get("remaining", 0.0))
-	var fail_msg: String = String(act_res.get("message")) if (act_res != null and not ok) else ""
 	holder.queue_free()
 
 	var summary := {
 		"ok": ok,
 		"ability_id": aid,
+		"reason_code": reason_code,
+		"failure_reason": fail_msg,
+		"missing_tags": Array(missing_tags),
+		"blocking_tags": Array(blocking_tags),
+		"missing_attributes": missing_attrs,
+		"test_attributes_initial": initial_attrs,
+		"health_after": hp_after,
 		"stamina_after": stam_after,
 		"mana_after": mana_after,
 		"cooldown_remaining": cd_rem,
-		"failure_reason": fail_msg,
+		"limitations_note": "Checks activation requirements, costs, cooldown & commit only. Async Ability Tasks, periodic effects, and target interactions are not simulated.",
 	}
 	if _sim_panel != null and _sim_rtl != null:
 		_sim_panel.visible = true
-		_sim_rtl.text = "[b]Ability:[/b] %s  |  [b]Activation:[/b] %s\n[b]Attributes After:[/b] Stamina = %.1f / 100.0 | Mana = %.1f / 100.0  |  [b]Cooldown:[/b] %.2fs" % [
+		var extra_diag: String = ""
+		if not missing_tags.is_empty():
+			extra_diag += " | Missing tags: %s" % ", ".join(missing_tags)
+		if not blocking_tags.is_empty():
+			extra_diag += " | Blocking tags: %s" % ", ".join(blocking_tags)
+		if not missing_attrs.is_empty():
+			extra_diag += " | Missing attrs: %s" % JSON.stringify(missing_attrs)
+		_sim_rtl.text = "[b]Ability:[/b] %s  |  [b]Activation:[/b] %s%s\n[b]Sandbox Test Attributes:[/b] health=%.1f/100, stamina=%.1f/100, mana=%.1f/100  |  [b]Cooldown:[/b] %.2fs\n[color=#9aa4b2][i]Scope: Activation Tester checks requirements, costs, cooldown & commit only. Async Ability Tasks, periodic effects, and target interactions are not simulated here.[/i][/color]" % [
 			aid,
-			"[color=#5ec98f]SUCCESS[/color]" if ok else ("[color=#ef6b73]FAILED (%s)[/color]" % fail_msg),
-			stam_after, mana_after, cd_rem,
+			"[color=#5ec98f]SUCCESS[/color]" if ok else ("[color=#ef6b73]FAILED [%s] (%s)[/color]" % [reason_code, fail_msg]),
+			extra_diag, hp_after, stam_after, mana_after, cd_rem,
 		]
 	return summary
 
 
-## Отдельное компактное окно Gameplay Tag Browser (§38 — не занимает место рядом с FileSystem!).
 func open_tag_browser_dialog(initial_filter: String = "") -> void:
 	var dlg := AcceptDialog.new()
 	dlg.title = "Pixel Forge — Gameplay Tag Browser"
@@ -586,6 +682,10 @@ func _on_core_actor_changed(actor_ctx: Dictionary) -> void:
 		_active_actor_ctx = actor_ctx
 		if _is_visible_screen and _scope_mode == 0:
 			refresh_resource_list()
+	elif not bool(actor_ctx.get("valid", false)):
+		_active_actor_ctx = PFStudioActorContextResolver.make_empty_context()
+		if _is_visible_screen and _scope_mode == 0:
+			refresh_resource_list()
 
 
 func _on_core_edit_requested(editor_kind: String, target_obj: Variant) -> void:
@@ -609,20 +709,65 @@ func _on_validate_pressed() -> void:
 
 
 func _on_save_pressed() -> void:
-	if _active_resource == null or _active_resource.resource_path == "":
+	if _active_resource == null:
 		return
-	ResourceSaver.save(_active_resource, _active_resource.resource_path)
+	var rp: String = _active_resource.resource_path
+	if rp != "" and rp.find("::") < 0:
+		var err: Error = ResourceSaver.save(_active_resource, rp)
+		if err == OK and _core != null and _core.ctx != null:
+			_core.ctx.resource_index.update_file(rp)
+		elif err != OK and _sim_panel != null and _sim_rtl != null:
+			_sim_panel.visible = true
+			_sim_rtl.text = "[color=#ef6b73]Save failed (%s): %s[/color]" % [error_string(err), rp]
+		return
+	if rp.find("::") >= 0 and Engine.is_editor_hint() and EditorInterface != null:
+		EditorInterface.save_scene()
+		return
+	if not Engine.is_editor_hint():
+		return
+	if _save_dialog == null or not is_instance_valid(_save_dialog):
+		_save_dialog = EditorFileDialog.new()
+		_save_dialog.file_mode = EditorFileDialog.FILE_MODE_SAVE_FILE
+		_save_dialog.access = EditorFileDialog.ACCESS_RESOURCES
+		_save_dialog.add_filter("*.tres ; Pixel Forge Gameplay Resource")
+		_save_dialog.title = "Save Gameplay Resource As..."
+		_save_dialog.file_selected.connect(_on_save_as_selected)
+		add_child(_save_dialog)
+	var slug: String = _active_resource.resource_name.to_lower().replace(" ", "_")
+	if slug == "":
+		slug = "gameplay_resource"
+	_save_dialog.current_path = "res://%s.tres" % slug
+	_save_dialog.popup_centered_ratio(0.55)
+
+
+func _on_save_as_selected(chosen_path: String) -> void:
+	if _active_resource == null or chosen_path == "":
+		return
+	var err: Error = ResourceSaver.save(_active_resource, chosen_path)
+	if err == OK:
+		_active_resource.take_over_path(chosen_path)
+		if _core != null and _core.ctx != null:
+			_core.ctx.resource_index.update_file(chosen_path)
+		if Engine.is_editor_hint() and EditorInterface != null and EditorInterface.get_resource_filesystem() != null:
+			EditorInterface.get_resource_filesystem().scan()
+		refresh_resource_list()
 
 
 func _apply_l10n_and_icons() -> void:
 	if _tabs != null and _tabs.get_tab_count() >= 2:
-		_tabs.set_tab_title(0, PFStudioL10n.tr_key("gp.tab_flow", "Ability Flow"))
+		_tabs.set_tab_title(0, PFStudioL10n.tr_key("gp.tab_flow", "Ability Structure"))
 		_tabs.set_tab_title(1, PFStudioL10n.tr_key("gp.tab_deps", "Dependencies"))
-	var sim_title: Label = get_node_or_null("SimResultPanel/SimBox/SimHeader/SimTitle") as Label
-	if sim_title != null: sim_title.text = PFStudioL10n.tr_key("gp.sandbox_title", "Isolated Gameplay Sandbox Result")
+	var sim_title: Label = get_node_or_null("SimPanel/SimVBox/SimHeaderRow/SimTitle") as Label
+	if sim_title != null: sim_title.text = PFStudioL10n.tr_key("gp.sandbox_title", "Activation Tester")
+	if _new_ab_btn != null:
+		_new_ab_btn.text = PFStudioL10n.tr_key("gp.new_ability", "+ Ability")
+		_new_ab_btn.icon = PFStudioEditorStyle.get_pf_icon("add", _new_ab_btn)
+	if _new_eff_btn != null:
+		_new_eff_btn.text = PFStudioL10n.tr_key("gp.new_effect", "+ Effect")
+		_new_eff_btn.icon = PFStudioEditorStyle.get_pf_icon("effect", _new_eff_btn)
 	if _tag_btn != null: _tag_btn.text = PFStudioL10n.tr_key("gp.tag_browser", "Tag Browser...")
 	if _sim_btn != null:
-		_sim_btn.text = PFStudioL10n.tr_key("gp.run_sim", "Test Ability in Sandbox")
+		_sim_btn.text = PFStudioL10n.tr_key("gp.run_sim", "Test Activation")
 		_sim_btn.icon = PFStudioEditorStyle.get_pf_icon("play", _sim_btn)
 	if _val_btn != null:
 		_val_btn.text = PFStudioL10n.tr_key("act.validate", "Validate")

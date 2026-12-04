@@ -15,12 +15,16 @@ const FAVORITES_SECTION := "favorites"
 const RECENT_SECTION := "recent"
 const MAX_RECENT := 20
 
+const SKIPPED_DIR_NAMES: PackedStringArray = [
+	".godot", ".git", ".import", ".mono", "addons", "orig", "builds", "export",
+]
+
 var _registered_types: Dictionary = {} # script_class -> { "category": String, "display_name": String, "icon": String, "workspace_id": String }
 var _entries: Dictionary = {}          # path -> Dictionary metadata
 var _sorted_entries: Array[Dictionary] = []
 var _favorites: Dictionary = {}        # path -> true
 var _recent_paths: Array[String] = []
-var _root_dirs: PackedStringArray = PackedStringArray(["res://game/resources"])
+var _root_dirs: PackedStringArray = PackedStringArray(["res://"])
 var _state_path: String = "user://pixel_forge_studio_resources.cfg"
 var _last_scan_usec: int = 0
 var _is_dirty: bool = true
@@ -242,7 +246,7 @@ func _scan_dir_recursive(dir_path: String) -> void:
 		if not fname.begins_with("."):
 			var full_p: String = dir_path.path_join(fname)
 			if da.current_is_dir():
-				if fname != ".godot" and fname != ".git" and fname != "orig":
+				if not SKIPPED_DIR_NAMES.has(fname):
 					_scan_dir_recursive(full_p)
 			elif fname.ends_with(".tres"):
 				var meta: Dictionary = _inspect_file_header(full_p)

@@ -144,9 +144,7 @@ func preview_edit(item_id: String, new_start: float, new_end: float) -> Variant:
 	if idx < 0 or idx >= data.size():
 		return snap
 	if kind == "events" or kind == "keyframes":
-		var entry: Dictionary = (data[idx] as Dictionary).duplicate(true)
-		if entry.has("pose") and entry["pose"] is Resource:
-			entry["pose"] = (entry["pose"] as Resource).duplicate(true)
+		var entry: Dictionary = (data[idx] as Dictionary).duplicate(false)
 		entry["time"] = u0
 		data[idx] = entry
 	elif kind == "contact_windows_near" or kind == "contact_windows_far":
@@ -159,10 +157,7 @@ static func _clone_keyframes_list(src: Array) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for d_v in src:
 		if d_v is Dictionary:
-			var d: Dictionary = (d_v as Dictionary).duplicate(true)
-			if d.has("pose") and d["pose"] is Resource:
-				d["pose"] = (d["pose"] as Resource).duplicate(true)
-			out.append(d)
+			out.append((d_v as Dictionary).duplicate(false))
 	return out
 
 
@@ -191,7 +186,7 @@ func apply_edit_snapshot(_item_id: String, snapshot: Variant) -> void:
 	elif kind == "keyframes":
 		var out_kf: Array[Dictionary] = []
 		for d in (snap["data"] as Array):
-			out_kf.append((d as Dictionary).duplicate(true))
+			out_kf.append((d as Dictionary).duplicate(false))
 		out_kf.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.get("time", 0.0)) < float(b.get("time", 0.0)))
 		source_resource.set("keyframes", out_kf)
 	elif kind == "contact_windows_near" or kind == "contact_windows_far":

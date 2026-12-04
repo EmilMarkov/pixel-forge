@@ -1,15 +1,23 @@
 @tool
 class_name PFStudioPoseKeyframeProxy
 extends Resource
-## Редакторский прокси-ресурс для ключевой позы в `PFPixelPoseClip.keyframes[index]`.
-## Позволяет нативно редактировать время, кривую интерполяции и всю анатомическую позу PFPixelPose
-## прямо через штатный Godot Inspector с поддержкой Undo/Redo и мгновенным обновлением предпросмотра.
+## Редакторский прокси-ресурс для ключевой позы в `PFPixelPoseClip.keyframes` (v1.0.2, §§24-25).
+##
+## Гарантии v1.0.2:
+## - Стабильная идентификация элемента по ссылке `PFPixelPose` (`_known_pose_refs`), а не по хрупкому сырому индексу:
+##   вставка, удаление или пересортировка соседних ключей НЕ приводят к порче чужого ключа!
+## - Безопасная инвалидация (`is_stale` / `is_proxy_stale()`): если связанный ключ удалён,
+##   запись в устаревший прокси безопасно игнорируется вместо перезаписи другого элемента.
 
 var source_clip: Resource = null
 var key_index: int = -1
+var is_stale: bool = false
 var _ur_service: PFStudioUndoRedoService = null
 var _on_changed_cb: Callable = Callable()
 var _syncing: bool = false
+var _bound_pose_ref: Resource = null
+var _known_pose_refs: Array[Resource] = []
+var _bound_time: float = -1.0
 
 @export_group("Keyframe Timing")
 @export_range(0.0, 1.0, 0.005) var normalized_time: float = 0.0:
@@ -166,23 +174,78 @@ var _syncing: bool = false
 func bind(clip: Resource, idx: int, ur: PFStudioUndoRedoService = null, on_changed: Callable = Callable()) -> void:
 	source_clip = clip
 	key_index = idx
+	is_stale = false
 	_ur_service = ur
 	_on_changed_cb = on_changed
+	_bound_pose_ref = null
+	_known_pose_refs.clear()
+	_bound_time = -1.0
+	if clip != null and idx >= 0:
+		var kfs_v: Variant = clip.get("keyframes")
+		if kfs_v is Array and idx < (kfs_v as Array).size():
+			var kf: Dictionary = (kfs_v as Array)[idx] as Dictionary
+			_bound_pose_ref = kf.get("pose", null) as Resource
+			if _bound_pose_ref != null:
+				_known_pose_refs.append(_bound_pose_ref)
+			_bound_time = float(kf.get("time", -1.0))
 	if _ur_service != null:
 		_ur_service.retain_proxy(self)
 	refresh_from_source()
 
 
+func is_proxy_stale() -> bool:
+	if source_clip == null or not is_instance_valid(source_clip):
+		is_stale = true
+		return true
+	var kfs_v: Variant = source_clip.get("keyframes")
+	if not (kfs_v is Array):
+		is_stale = true
+		return true
+	var idx: int = _resolve_current_index(kfs_v as Array)
+	is_stale = (idx < 0)
+	return is_stale
+
+
+func _resolve_current_index(kfs: Array) -> int:
+	if not _known_pose_refs.is_empty():
+		for i in kfs.size():
+			var d: Variant = kfs[i]
+			if d is Dictionary:
+				var p: Variant = (d as Dictionary).get("pose", null)
+				if p is Resource and _known_pose_refs.has(p as Resource):
+					key_index = i
+					return i
+		return -1
+	if key_index >= 0 and key_index < kfs.size():
+		var d2: Dictionary = kfs[key_index] as Dictionary
+		if _bound_time < 0.0 or absf(float(d2.get("time", -99.0)) - _bound_time) < 0.002:
+			return key_index
+	return -1
+
+
 func refresh_from_source() -> void:
-	if source_clip == null or key_index < 0:
+	if source_clip == null or not is_instance_valid(source_clip):
+		is_stale = true
 		return
 	var kfs_v: Variant = source_clip.get("keyframes")
-	if not (kfs_v is Array) or key_index >= (kfs_v as Array).size():
+	if not (kfs_v is Array):
+		is_stale = true
 		return
-	var kf: Dictionary = (kfs_v as Array)[key_index] as Dictionary
+	var idx: int = _resolve_current_index(kfs_v as Array)
+	if idx < 0:
+		is_stale = true
+		resource_name = "Key Pose [Removed / Stale]"
+		return
+	is_stale = false
+	key_index = idx
+	var kf: Dictionary = (kfs_v as Array)[idx] as Dictionary
 	var p: Resource = kf.get("pose", null) as Resource
+	if p != null and not _known_pose_refs.has(p):
+		_known_pose_refs.append(p)
+	_bound_pose_ref = p
+	_bound_time = clampf(float(kf.get("time", 0.0)), 0.0, 1.0)
 	_syncing = true
-	normalized_time = clampf(float(kf.get("time", 0.0)), 0.0, 1.0)
+	normalized_time = _bound_time
 	var raw_ease: String = String(kf.get("ease", ""))
 	ease = "inherit" if raw_ease == "" else raw_ease
 	hold = clampf(float(kf.get("hold", 0.0)), 0.0, 0.95)
@@ -207,55 +270,72 @@ func refresh_from_source() -> void:
 
 
 func _commit_to_source(action_name: String) -> void:
-	if source_clip == null or key_index < 0:
+	if source_clip == null or not is_instance_valid(source_clip):
+		is_stale = true
 		return
 	var kfs_v: Variant = source_clip.get("keyframes")
-	if not (kfs_v is Array) or key_index >= (kfs_v as Array).size():
+	if not (kfs_v is Array):
+		is_stale = true
 		return
-	var old_arr: Array[Dictionary] = _clone_keyframes(kfs_v as Array)
-	var new_arr: Array[Dictionary] = _clone_keyframes(kfs_v as Array)
-	var entry: Dictionary = new_arr[key_index]
+	var kfs_arr: Array = kfs_v as Array
+	var idx: int = _resolve_current_index(kfs_arr)
+	if idx < 0:
+		is_stale = true
+		resource_name = "Key Pose [Removed / Stale]"
+		return
+	is_stale = false
+	key_index = idx
+
+	# Сохраняем ссылки `pose` у соседних (нетронутых) ключей и клонируем `pose` только для редактируемого ключа!
+	var old_arr: Array[Dictionary] = _shallow_clone_keyframes(kfs_arr)
+	var new_arr: Array[Dictionary] = _shallow_clone_keyframes(kfs_arr)
+	var entry: Dictionary = new_arr[idx].duplicate(false)
 	entry["time"] = normalized_time
 	entry["ease"] = "" if ease == "inherit" else ease
 	entry["hold"] = hold
-	var p: Resource = entry.get("pose", null) as Resource
-	if p != null:
-		p.set("lean_deg", lean_deg)
-		p.set("crouch", crouch)
-		p.set("bob", bob)
-		p.set("pelvis_shift", pelvis_shift)
-		p.set("head_deg", head_deg)
-		p.set("arm_near", arm_near)
-		p.set("arm_far", arm_far)
-		p.set("leg_near", leg_near)
-		p.set("leg_far", leg_far)
-		p.set("item_hand", item_hand)
-		p.set("item_angle_deg", item_angle_deg)
-		p.set("smear_alpha", smear_alpha)
-		p.set("cloth_flare", cloth_flare)
-		p.set("contact_near", contact_near)
-		p.set("contact_far", contact_far)
-	new_arr[key_index] = entry
+	var old_p: Resource = entry.get("pose", null) as Resource
+	if old_p != null:
+		if not _known_pose_refs.has(old_p):
+			_known_pose_refs.append(old_p)
+		var new_p: Resource = old_p.duplicate(true)
+		new_p.set("lean_deg", lean_deg)
+		new_p.set("crouch", crouch)
+		new_p.set("bob", bob)
+		new_p.set("pelvis_shift", pelvis_shift)
+		new_p.set("head_deg", head_deg)
+		new_p.set("arm_near", arm_near)
+		new_p.set("arm_far", arm_far)
+		new_p.set("leg_near", leg_near)
+		new_p.set("leg_far", leg_far)
+		new_p.set("item_hand", item_hand)
+		new_p.set("item_angle_deg", item_angle_deg)
+		new_p.set("smear_alpha", smear_alpha)
+		new_p.set("cloth_flare", cloth_flare)
+		new_p.set("contact_near", contact_near)
+		new_p.set("contact_far", contact_far)
+		entry["pose"] = new_p
+		_bound_pose_ref = new_p
+		if not _known_pose_refs.has(new_p):
+			_known_pose_refs.append(new_p)
+	new_arr[idx] = entry
+	_bound_time = normalized_time
 	resource_name = "Key Pose #%d (%.0f%%)" % [key_index, normalized_time * 100.0]
+
 	var post_cb := func() -> void:
 		if is_instance_valid(source_clip):
 			source_clip.emit_changed()
 		if _on_changed_cb.is_valid():
 			_on_changed_cb.call()
 	if _ur_service != null:
-		_ur_service.commit_property_edit(action_name, source_clip, &"keyframes", old_arr, new_arr, post_cb)
+		_ur_service.commit_property_edit(action_name, source_clip, &"keyframes", old_arr, new_arr, post_cb, self)
 	else:
 		source_clip.set("keyframes", new_arr)
 		post_cb.call()
 
 
-static func _clone_keyframes(src: Array) -> Array[Dictionary]:
+static func _shallow_clone_keyframes(src: Array) -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
 	for d_v in src:
 		if d_v is Dictionary:
-			var d: Dictionary = (d_v as Dictionary).duplicate(true)
-			var p: Variant = (d_v as Dictionary).get("pose", null)
-			if p is Resource:
-				d["pose"] = (p as Resource).duplicate(true)
-			out.append(d)
+			out.append((d_v as Dictionary).duplicate(false))
 	return out

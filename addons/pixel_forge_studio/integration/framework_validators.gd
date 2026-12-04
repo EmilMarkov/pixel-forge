@@ -109,6 +109,8 @@ static func validate_attack(res: Resource, ctx: Dictionary) -> Array[Dictionary]
 
 	var hb_ids: Dictionary = {}
 	var hbs: Array = res.get("hitboxes") as Array if res.get("hitboxes") is Array else []
+	if hbs.is_empty():
+		out.append(PFStudioValidationService.make_issue("info", "ATTACK_NO_HITBOXES", "Attack '%s' has no Hitbox definitions yet." % atk_id, res, "hitboxes"))
 	var has_socket_hb: bool = false
 	for hb_v in hbs:
 		var hb: Resource = hb_v as Resource
@@ -202,6 +204,8 @@ static func validate_pose_clip(res: Resource, _ctx: Dictionary) -> Array[Diction
 	if dur <= 0.0:
 		out.append(PFStudioValidationService.make_issue("error", "CLIP_INVALID_DURATION", "Clip duration must be > 0 (got %.3f)." % dur, res, "duration"))
 	var kfs: Array = res.get("keyframes") as Array if res.get("keyframes") is Array else []
+	if kfs.is_empty():
+		out.append(PFStudioValidationService.make_issue("info", "CLIP_EMPTY_KEYFRAMES", "Pose clip has 0 keyframes (valid empty clip; add keyframes in Timeline or Edit Pose).", res, "keyframes"))
 	for i in kfs.size():
 		var kf: Dictionary = kfs[i] as Dictionary
 		var t: float = float(kf.get("time", -1.0))

@@ -35,6 +35,11 @@ text = "Attack / Combo:"
 layout_mode = 2
 size_flags_horizontal = 3
 
+[node name="NewAttackBtn" type="Button" parent="Toolbar"]
+layout_mode = 2
+tooltip_text = "Create a new empty PFAttackDefinition from scratch"
+text = "+ Attack"
+
 [node name="SimBtn" type="Button" parent="Toolbar"]
 layout_mode = 2
 tooltip_text = "Run isolated swept combat simulation against sandbox dummy"

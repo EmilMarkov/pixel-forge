@@ -99,8 +99,12 @@ func refresh_from_source() -> void:
 	_syncing = false
 
 
+func is_proxy_stale() -> bool:
+	return source_ability == null or not is_instance_valid(source_ability)
+
+
 func _commit_prop(action_name: String, prop: StringName, old_v: Variant, new_v: Variant) -> void:
-	if source_ability == null:
+	if is_proxy_stale():
 		return
 	var post_cb := func() -> void:
 		if is_instance_valid(source_ability):
@@ -108,7 +112,7 @@ func _commit_prop(action_name: String, prop: StringName, old_v: Variant, new_v: 
 		if _on_changed_cb.is_valid():
 			_on_changed_cb.call()
 	if _ur_service != null:
-		_ur_service.commit_property_edit(action_name, source_ability, prop, old_v, new_v, post_cb)
+		_ur_service.commit_property_edit(action_name, source_ability, prop, old_v, new_v, post_cb, self)
 	else:
 		source_ability.set(prop, new_v)
 		post_cb.call()

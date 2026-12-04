@@ -39,7 +39,7 @@ func _can_handle(object: Object) -> bool:
 	]:
 		if PFStudioModuleBridge.is_script_class(object, cls):
 			return true
-	# 2. Персонажи сцены (например Hero / Watchman), содержащие компоненты Pixel Forge (§73)!
+	# 2. Персонажи сцены, содержащие компоненты Pixel Forge!
 	if object is Node:
 		var act: Dictionary = PFStudioActorContextResolver.resolve_from_node(object as Node)
 		if bool(act.get("valid", false)) and act.get("actor_node") == object:
@@ -176,7 +176,7 @@ func _collect_contextual_actions(object: Object) -> Array[Dictionary]:
 		out.append({"label": PFStudioL10n.tr_key("act.edit_combat", "Edit in Combat"), "icon": "combat_tab", "cb": func() -> void: _core.open_native_editor("combat", nd_h)})
 		return out
 
-	# Корневой персонаж сцены (Hero / Watchman — Golden Workflow A, §73!)
+	# Корневой персонаж сцены (любой актор с компонентами Pixel Forge)
 	if object is Node:
 		var act_ctx: Dictionary = PFStudioActorContextResolver.resolve_from_node(object as Node)
 		if bool(act_ctx.get("valid", false)):

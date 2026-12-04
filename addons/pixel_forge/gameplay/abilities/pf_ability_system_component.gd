@@ -134,6 +134,8 @@ var _dead_handled: bool = false
 var _processing_tag_reactions: bool = false
 var _tags_reaction_dirty: bool = false
 var _owner_actor_override: Node = null
+var _dbg_last_snap_msec: int = 0
+const DBG_SNAP_INTERVAL_MSEC := 100
 
 
 func _init() -> void:
@@ -540,6 +542,10 @@ func step_gameplay_tick(dt: float) -> void:
 	# 3. Шаг Cue Manager в manual-режиме
 	if simulation_mode == SimulationMode.MANUAL and cue_manager != null and is_instance_valid(cue_manager):
 		cue_manager.step_cues(step_dt)
+
+	# 4. Опциональный rate-limited снимок в Godot Debugger (0 нагрузки в релизе и без активного отладчика!)
+	if OS.is_debug_build() and not Engine.is_editor_hint() and EngineDebugger.is_active():
+		_emit_runtime_debug_snapshot(false)
 
 
 func _tick_active_effect(ae: PFActiveGameplayEffect, step_dt: float) -> void:
@@ -1945,6 +1951,8 @@ func try_activate_ability(
 		_last_activation_failure = check.to_dict()
 		_record_failed_operation("try_activate_ability", check.get_reason_name(), check.message, {"ability_id": check.ability_id})
 		ability_activation_failed.emit(check)
+		if OS.is_debug_build() and not Engine.is_editor_hint() and EngineDebugger.is_active():
+			_emit_runtime_debug_snapshot(true)
 		return check
 
 	var spec: PFAbilitySpec = _resolve_spec(ability_id_or_handle)
@@ -2758,3 +2766,61 @@ func get_debug_snapshot() -> Dictionary:
 			"pending_commands": _deferred_commands.size(),
 		},
 	}
+
+
+func _emit_runtime_debug_snapshot(force: bool = false) -> void:
+	var now: int = Time.get_ticks_msec()
+	if not force and _dbg_last_snap_msec > 0 and (now - _dbg_last_snap_msec) < DBG_SNAP_INTERVAL_MSEC:
+		return
+	_dbg_last_snap_msec = now
+	var snap: Dictionary = get_debug_snapshot()
+	var owner_n: Node = get_owner_actor()
+	var target_n: Node = owner_n if (owner_n != null and is_instance_valid(owner_n)) else self
+	var inst_id: int = target_n.get_instance_id()
+	var npath: String = String(target_n.get_path()) if target_n.is_inside_tree() else String(target_n.name)
+	var actor_nm: String = String(snap.get("actor_name", target_n.name))
+	var actor_key: String = "%d:%s" % [inst_id, npath]
+
+	var attr_map: Dictionary = {}
+	var attr_snap: Dictionary = snap.get("attributes", {}) as Dictionary
+	for ad_v in (attr_snap.get("attributes", []) as Array):
+		if ad_v is Dictionary:
+			var ad: Dictionary = ad_v as Dictionary
+			attr_map[String(ad.get("attribute_id", ""))] = {
+				"base": snappedf(float(ad.get("base", 0.0)), 0.01),
+				"current": snappedf(float(ad.get("effective", 0.0)), 0.01),
+				"min": snappedf(float(ad.get("min", 0.0)), 0.01),
+				"max": snappedf(float(ad.get("max", 0.0)), 0.01),
+			}
+
+	var tag_details: Array[Dictionary] = []
+	var tag_names: Array[String] = []
+	var tag_snap: Dictionary = snap.get("tags", {}) as Dictionary
+	for td_v in (tag_snap.get("tags", []) as Array):
+		if td_v is Dictionary:
+			var td: Dictionary = td_v as Dictionary
+			var t_nm: String = String(td.get("tag", ""))
+			tag_names.append(t_nm)
+			tag_details.append({
+				"tag": t_nm,
+				"count": int(td.get("count", 0)),
+				"sources": Array(td.get("sources", PackedStringArray())),
+			})
+
+	var payload: Dictionary = {
+		"actor": actor_nm,
+		"actor_instance_id": inst_id,
+		"actor_node_path": npath,
+		"stable_actor_key": String(snap.get("stable_actor_key", actor_nm)),
+		"actor_key": actor_key,
+		"tick": int(snap.get("simulation_tick", 0)),
+		"game_time": snappedf(float(snap.get("game_time", 0.0)), 0.001),
+		"attributes": attr_map,
+		"tags": tag_names,
+		"tag_sources": tag_details,
+		"active_abilities": snap.get("active_abilities", []),
+		"active_effects": snap.get("active_effects", []),
+		"cooldowns": snap.get("cooldowns", []),
+		"last_activation_failure": snap.get("last_activation_failure", {}),
+	}
+	EngineDebugger.send_message("pixel_forge:gameplay_snap", [payload])

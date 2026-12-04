@@ -232,11 +232,11 @@ func _populate_preset_attacks() -> void:
 	if _attack_opt == null:
 		return
 	_attack_opt.clear()
-	_attack_opt.add_item("Mira Light I (Preset)")
-	_attack_opt.add_item("Mira Light III Finisher (Preset)")
-	_attack_opt.add_item("Mira Heavy Strike (Preset)")
-	_attack_opt.add_item("Watchman Mace Sweep (Preset)")
-	_attack_opt.add_item("Spider Limb Jab (Preset)")
+	_attack_opt.add_item("Light Combo Starter (Template)")
+	_attack_opt.add_item("Light Combo Finisher (Template)")
+	_attack_opt.add_item("Heavy Strike (Template)")
+	_attack_opt.add_item("Heavy Sweep (Template)")
+	_attack_opt.add_item("Fast Limb Jab (Template)")
 
 
 func _on_attack_selected(idx: int) -> void:

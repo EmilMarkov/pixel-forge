@@ -25,7 +25,13 @@ text = "Actor:"
 
 [node name="ActorOption" type="OptionButton" parent="Toolbar"]
 layout_mode = 2
-tooltip_text = "Active character from Scene Tree or preview preset"
+tooltip_text = "Active character from Scene Tree or registered preview provider"
+
+[node name="PinActorBtn" type="Button" parent="Toolbar"]
+layout_mode = 2
+toggle_mode = true
+tooltip_text = "Pin current actor context so Scene Tree clicks do not switch it"
+text = "Pin"
 
 [node name="ClipLbl" type="Label" parent="Toolbar"]
 layout_mode = 2
@@ -33,7 +39,12 @@ text = "Clip:"
 
 [node name="ClipOption" type="OptionButton" parent="Toolbar"]
 layout_mode = 2
-tooltip_text = "Animation clip on selected character"
+tooltip_text = "Animation clip on selected character or project library"
+
+[node name="NewClipBtn" type="Button" parent="Toolbar"]
+layout_mode = 2
+tooltip_text = "Create a new empty PFPixelPoseClip from scratch"
+text = "+ Clip"
 
 [node name="ModeLbl" type="Label" parent="Toolbar"]
 layout_mode = 2

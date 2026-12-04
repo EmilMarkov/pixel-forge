@@ -1,14 +1,13 @@
 @tool
 class_name PFStudioCombatMainEditor
 extends VBoxContainer
-## Нативный главный редактор «Combat» (§§40-44, Golden Workflow D, §82).
+## Нативный главный редактор «Combat» (Pixel Forge Studio v1.0.2, §§12-20, §§40-44).
 ##
-## БЕЗ дублирующего FileSystem, БЕЗ второго Inspector, БЕЗ вложенного Bottom Panel:
-## - В центре: РЕАЛЬНЫЙ художественный персонаж (PFStudioActorPreviewRig с PFPixelSkin2D!)
-##   в Attack Preview (Static Authoring + Isolated Simulation), интерактивный Combo Graph
-##   и совместимая вкладка Classic Panel (PFCombatEditorPanel v5.1.1);
-## - Справа: штатный Godot Inspector (синхронизируется при выборе PFAttackDefinition, PFAttackWindow, ComboNode/Transition!);
-## - Снизу: штатная нижняя панель Godot «PF Combat» (общий PFStudioTimelineEditor + Frame Inspector!).
+## 100% универсальный:
+## - ZERO хардкода showcase-персонажей (`Mira` / `Watchman` / `res://game/`);
+## - Работает с любым персонажем из Scene Tree (включая Skeleton-Only и без персонажа — только таймлайн/хитбоксы),
+##   опциональными PFStudioPreviewProvider, standalone PFAttackDefinition / PFComboDefinition и созданием с нуля (`+ Attack`);
+## - Честно разделяет владение ресурсами (`[Actor]` / `[Shared]` / `[Project]`).
 
 signal attack_changed(attack_res: Resource)
 signal attack_mutated(attack_res: Resource)
@@ -17,6 +16,7 @@ signal frame_inspector_updated(summary: String, trace_text: String)
 
 @onready var _actor_opt: OptionButton = $Toolbar/ActorOption
 @onready var _atk_opt: OptionButton = $Toolbar/AttackOption
+@onready var _new_atk_btn: Button = get_node_or_null("Toolbar/NewAttackBtn") as Button
 @onready var _sim_btn: Button = $Toolbar/SimBtn
 @onready var _timeline_btn: Button = $Toolbar/TimelineBtn
 @onready var _save_btn: Button = $Toolbar/SaveBtn
@@ -39,8 +39,9 @@ var _syncing_ui: bool = false
 var _syncing_attack: bool = false
 var _is_visible_screen: bool = false
 var _watched_attack: Resource = null
+var _save_dialog: EditorFileDialog = null
 
-# Изолированная боевая симуляция в собственном World2D песочницы (§42)
+# Изолированная боевая симуляция в собственном World2D песочницы
 var _sim_attacker: Node2D = null
 var _sim_dummy: Node2D = null
 var _sim_attacker_combat: Node = null
@@ -56,6 +57,8 @@ func _ready() -> void:
 		_actor_opt.item_selected.connect(_on_actor_selected)
 	if _atk_opt != null:
 		_atk_opt.item_selected.connect(_on_attack_option_selected)
+	if _new_atk_btn != null:
+		_new_atk_btn.pressed.connect(func() -> void: create_new_attack())
 	if _sim_btn != null:
 		_sim_btn.pressed.connect(run_isolated_simulation_burst)
 	if _timeline_btn != null:
@@ -86,9 +89,10 @@ func setup(core: PFStudioCore) -> void:
 	if _core != null:
 		if not _core.active_actor_changed.is_connected(_on_core_actor_changed):
 			_core.active_actor_changed.connect(_on_core_actor_changed)
+		if not _core.preview_providers_changed.is_connected(_on_providers_changed):
+			_core.preview_providers_changed.connect(_on_providers_changed)
 		if not _core.edit_requested.is_connected(_on_core_edit_requested):
 			_core.edit_requested.connect(_on_core_edit_requested)
-		# Подключаем совместимую вкладку PFCombatEditorPanel v5.1.1 (§40)
 		if _classic_host != null and _classic_panel == null and _core.ctx != null:
 			var p_scr: Script = _core.ctx.module_bridge.load_optional_script("res://addons/pixel_forge/editor/pf_combat_editor_panel.gd")
 			if p_scr != null:
@@ -102,9 +106,14 @@ func setup(core: PFStudioCore) -> void:
 
 func dispose() -> void:
 	_disconnect_watched_attack()
+	if _save_dialog != null and is_instance_valid(_save_dialog):
+		_save_dialog.queue_free()
+		_save_dialog = null
 	if _core != null:
 		if _core.active_actor_changed.is_connected(_on_core_actor_changed):
 			_core.active_actor_changed.disconnect(_on_core_actor_changed)
+		if _core.preview_providers_changed.is_connected(_on_providers_changed):
+			_core.preview_providers_changed.disconnect(_on_providers_changed)
 		if _core.edit_requested.is_connected(_on_core_edit_requested):
 			_core.edit_requested.disconnect(_on_core_edit_requested)
 	_clear_isolated_simulation()
@@ -122,7 +131,7 @@ func set_editor_visible(vis: bool) -> void:
 		if _core != null and _core.ctx != null:
 			_core.ctx.selection_service.set_active_editor_context("combat")
 		refresh_actor_and_combat_lists()
-		if _rig.rig_root == null:
+		if not _rig.has_valid_preview():
 			_rebuild_character_rig()
 		_sync_attack_to_tools()
 		if _preview != null:
@@ -153,6 +162,31 @@ func set_playhead_from_timeline(t_sec: float) -> void:
 		_preview.request_redraw()
 
 
+## Создаёт новую пустую PFAttackDefinition с нуля (работает в чистом проекте, §20).
+func create_new_attack(attack_id: String = "new_attack") -> Resource:
+	if _core == null or _core.ctx == null:
+		return null
+	var atk_scr: Script = _core.ctx.module_bridge.load_optional_script("res://addons/pixel_forge/combat/attacks/pf_attack_definition.gd")
+	if atk_scr == null:
+		return null
+	var atk: Resource = atk_scr.new() as Resource
+	if atk == null:
+		return null
+	atk.set("attack_id", attack_id)
+	atk.set("display_name", attack_id.capitalize())
+	atk.set("startup_duration", 0.12)
+	atk.set("active_duration", 0.10)
+	atk.set("recovery_duration", 0.18)
+	atk.resource_name = attack_id
+	_active_attack = atk
+	if _tabs != null:
+		_tabs.current_tab = 0
+	refresh_actor_and_combat_lists()
+	_sync_attack_to_tools()
+	_core.inspect_object_natively(atk, "combat_new_attack")
+	return atk
+
+
 func open_target(target_obj: Variant) -> void:
 	if target_obj is Node:
 		var r: Dictionary = PFStudioActorContextResolver.resolve_from_node(target_obj as Node)
@@ -169,7 +203,7 @@ func open_target(target_obj: Variant) -> void:
 			if _tabs != null:
 				_tabs.current_tab = 0
 			refresh_actor_and_combat_lists()
-			if _rig.rig_root == null:
+			if not _rig.has_valid_preview():
 				_rebuild_character_rig()
 			_sync_attack_to_tools()
 			if _core != null:
@@ -178,6 +212,7 @@ func open_target(target_obj: Variant) -> void:
 			_active_combo = res
 			if _tabs != null:
 				_tabs.current_tab = 1
+			refresh_actor_and_combat_lists()
 			if _combo_graph != null:
 				_combo_graph.load_combo_definition(res)
 			if _core != null:
@@ -190,54 +225,96 @@ func refresh_actor_and_combat_lists() -> void:
 	_syncing_ui = true
 	_actor_opt.clear()
 	_actor_entries.clear()
-	if Engine.is_editor_hint() and EditorInterface != null:
-		var root: Node = EditorInterface.get_edited_scene_root()
-		for act in PFStudioActorContextResolver.find_actors_in_scene(root):
+
+	var scene_root: Node = EditorInterface.get_edited_scene_root() if (Engine.is_editor_hint() and EditorInterface != null) else null
+	if scene_root != null:
+		for act in PFStudioActorContextResolver.find_actors_in_scene(scene_root):
 			_actor_entries.append({"label": "%s (Scene)" % String(act["actor_name"]), "ctx": act, "preset": ""})
-	_actor_entries.append({"label": "Mira (Project Preset)", "ctx": {}, "preset": "mira"})
-	_actor_entries.append({"label": "Watchman (Project Preset)", "ctx": {}, "preset": "watchman"})
 
-	var sel_a: int = 0
-	var active_n: Variant = _active_actor_ctx.get("actor_node", null)
-	for i in _actor_entries.size():
-		_actor_opt.add_item(String(_actor_entries[i]["label"]), i)
-		if active_n != null and (_actor_entries[i]["ctx"] as Dictionary).get("actor_node", null) == active_n:
-			sel_a = i
-	_actor_opt.selected = sel_a
-	if _active_actor_ctx.is_empty() and not (_actor_entries[sel_a]["ctx"] as Dictionary).is_empty():
-		_active_actor_ctx = _actor_entries[sel_a]["ctx"] as Dictionary
+	# Опциональные пресеты от зарегистрированных PFStudioPreviewProvider (пусто в чистом проекте!)
+	for pe in _core.get_all_preview_presets():
+		_actor_entries.append({
+			"label": String(pe.get("label", pe.get("id", "Preset"))),
+			"ctx": {},
+			"preset": String(pe.get("id", "")),
+		})
 
-	# Список атак и комбо данного актёра (с fallback на проектные ресурсы Combat)
+	if _actor_entries.is_empty():
+		_actor_opt.add_item(PFStudioL10n.tr_key("cmb.no_actor_short", "No Actor (Timeline / Hitboxes Only)"), 0)
+		_actor_opt.selected = 0
+		_actor_opt.disabled = true
+		_active_actor_ctx = PFStudioActorContextResolver.make_empty_context()
+	else:
+		_actor_opt.disabled = false
+		var sel_a: int = 0
+		var active_n: Variant = _active_actor_ctx.get("actor_node", null)
+		var active_preset: String = String(_active_actor_ctx.get("preview_preset_id", ""))
+		for i in _actor_entries.size():
+			_actor_opt.add_item(String(_actor_entries[i]["label"]), i)
+			if active_n != null and (_actor_entries[i]["ctx"] as Dictionary).get("actor_node", null) == active_n:
+				sel_a = i
+			elif active_preset != "" and String(_actor_entries[i]["preset"]) == active_preset:
+				sel_a = i
+		_actor_opt.selected = sel_a
+		if not bool(_active_actor_ctx.get("valid", false)):
+			if not (_actor_entries[sel_a]["ctx"] as Dictionary).is_empty():
+				_active_actor_ctx = _actor_entries[sel_a]["ctx"] as Dictionary
+			elif String(_actor_entries[sel_a]["preset"]) != "":
+				_active_actor_ctx = _core.resolve_preview_preset(String(_actor_entries[sel_a]["preset"]))
+
+	# Список атак и комбо с явным разделением владения ([Actor] / [Shared] / [Project])!
 	_atk_opt.clear()
 	_combat_entries.clear()
-	var cr: Dictionary = PFStudioActorContextResolver.get_actor_combat_resources(_active_actor_ctx, _core.ctx.resource_index)
-	for ad in (cr.get("attacks", []) as Array):
-		_combat_entries.append({"kind": "attack", "label": "[Attack] " + String((ad as Dictionary)["display_name"]), "resource": (ad as Dictionary)["resource"]})
-	for cd in (cr.get("combos", []) as Array):
-		_combat_entries.append({"kind": "combo", "label": "[Combo] " + String((cd as Dictionary)["display_name"]), "resource": (cd as Dictionary)["resource"]})
-	if _combat_entries.is_empty():
-		for e in _core.ctx.resource_index.query("", "Combat"):
-			var tp: String = String(e["type_name"])
-			if tp == "PFAttackDefinition" or tp == "PFComboDefinition":
-				var r: Resource = ResourceLoader.load(String(e["path"]))
-				if r != null:
-					_combat_entries.append({
-						"kind": "attack" if tp == "PFAttackDefinition" else "combo",
-						"label": ("[%s] %s" % ["Attack" if tp == "PFAttackDefinition" else "Combo", String(e["display_name"])]),
-						"resource": r,
-					})
+	var seen_res: Array[Resource] = []
+	if _active_attack != null:
+		seen_res.append(_active_attack)
+		_combat_entries.append({
+			"kind": "attack",
+			"label": "[Open][Attack] " + _label_for_combat_res(_active_attack, "attack_id"),
+			"resource": _active_attack,
+			"ownership": "explicit",
+		})
+	if _active_combo != null and not seen_res.has(_active_combo):
+		seen_res.append(_active_combo)
+		_combat_entries.append({
+			"kind": "combo",
+			"label": "[Open][Combo] " + _label_for_combat_res(_active_combo, "combo_id"),
+			"resource": _active_combo,
+			"ownership": "explicit",
+		})
 
-	var sel_c: int = 0
-	for j in _combat_entries.size():
-		var ent: Dictionary = _combat_entries[j]
-		_atk_opt.add_item(String(ent["label"]), j)
-		if ent["kind"] == "attack" and _active_attack == null:
-			_active_attack = ent["resource"] as Resource
-		elif ent["kind"] == "combo" and _active_combo == null:
-			_active_combo = ent["resource"] as Resource
-		if ent["resource"] == _active_attack or (_tabs != null and _tabs.current_tab == 1 and ent["resource"] == _active_combo):
-			sel_c = j
-	if not _combat_entries.is_empty():
+	var cr: Dictionary = PFStudioActorContextResolver.get_actor_combat_resources(_active_actor_ctx, _core.ctx.resource_index, true, scene_root)
+	for ad in (cr.get("attacks", []) as Array):
+		var d: Dictionary = ad as Dictionary
+		var r: Resource = d.get("resource") as Resource
+		if r != null and not seen_res.has(r):
+			seen_res.append(r)
+			var ob: String = _ownership_badge(String(d.get("ownership", "project")))
+			_combat_entries.append({"kind": "attack", "label": "%s[Attack] %s" % [ob, String(d["display_name"])], "resource": r, "ownership": String(d.get("ownership", "project"))})
+	for cd in (cr.get("combos", []) as Array):
+		var d2: Dictionary = cd as Dictionary
+		var r2: Resource = d2.get("resource") as Resource
+		if r2 != null and not seen_res.has(r2):
+			seen_res.append(r2)
+			var ob2: String = _ownership_badge(String(d2.get("ownership", "project")))
+			_combat_entries.append({"kind": "combo", "label": "%s[Combo] %s" % [ob2, String(d2["display_name"])], "resource": r2, "ownership": String(d2.get("ownership", "project"))})
+
+	if _combat_entries.is_empty():
+		_atk_opt.add_item("(none — click '+ Attack')", 0)
+		_atk_opt.selected = 0
+		_atk_opt.disabled = true
+	else:
+		_atk_opt.disabled = false
+		var sel_c: int = 0
+		for j in _combat_entries.size():
+			var ent: Dictionary = _combat_entries[j]
+			_atk_opt.add_item(String(ent["label"]), j)
+			if ent["kind"] == "attack" and _active_attack == null:
+				_active_attack = ent["resource"] as Resource
+			elif ent["kind"] == "combo" and _active_combo == null:
+				_active_combo = ent["resource"] as Resource
+			if ent["resource"] == _active_attack or (_tabs != null and _tabs.current_tab == 1 and ent["resource"] == _active_combo):
+				sel_c = j
 		_atk_opt.selected = sel_c
 	_syncing_ui = false
 
@@ -245,14 +322,17 @@ func refresh_actor_and_combat_lists() -> void:
 func _rebuild_character_rig() -> void:
 	if _core == null or _core.ctx == null or _preview == null:
 		return
-	var preset: String = "mira"
-	if _actor_opt != null and _actor_opt.selected >= 0 and _actor_opt.selected < _actor_entries.size():
+	var preset: String = ""
+	if _actor_opt != null and not _actor_entries.is_empty() and _actor_opt.selected >= 0 and _actor_opt.selected < _actor_entries.size():
 		var ent: Dictionary = _actor_entries[_actor_opt.selected]
-		if String(ent["preset"]) != "":
+		if not (ent["ctx"] as Dictionary).is_empty():
+			_active_actor_ctx = ent["ctx"] as Dictionary
+		elif String(ent["preset"]) != "":
 			preset = String(ent["preset"])
-	_rig.build_in_sandbox(_preview, _core.ctx.module_bridge, _active_actor_ctx, preset)
-	if _rig.rig_root != null:
-		_rig.rig_root.position = Vector2(-18.0, 0.0)
+			_active_actor_ctx = _core.resolve_preview_preset(preset)
+	if _rig.build_in_sandbox(_preview, _core.ctx.module_bridge, _active_actor_ctx, preset, _core):
+		if _rig.rig_root != null:
+			_rig.rig_root.position = Vector2(-18.0, 0.0)
 
 
 func _sync_attack_to_tools() -> void:
@@ -260,16 +340,22 @@ func _sync_attack_to_tools() -> void:
 		_combo_graph.load_combo_definition(_active_combo)
 	_watch_active_attack(_active_attack)
 	if _active_attack == null:
+		if _info_bar != null:
+			_info_bar.text = PFStudioL10n.tr_key("cmb.no_context")
+		attack_changed.emit(null)
+		if _preview != null:
+			_preview.request_redraw()
 		return
 	var tot: float = _get_active_attack_duration()
 	if _preview != null:
 		_preview.set_duration(tot)
 		_preview.set_loop_enabled(false)
-	var clip_nm: String = String(_active_attack.get("animation_clip"))
-	if clip_nm != "":
-		_rig.select_clip(clip_nm)
-	else:
-		_rig.select_clip("strike")
+	if _rig.has_valid_preview():
+		var clip_nm: String = String(_active_attack.get("animation_clip"))
+		if clip_nm != "":
+			_rig.select_clip(clip_nm)
+		elif _rig.get_available_clip_names().has("strike"):
+			_rig.select_clip("strike")
 	if _classic_panel != null and _classic_panel.has_method("set_active_attack"):
 		_classic_panel.call("set_active_attack", _active_attack, _active_combo)
 	_evaluate_static_preview_at(_preview.preview_time if _preview != null else 0.0)
@@ -326,7 +412,8 @@ func _evaluate_static_preview_at(t: float) -> void:
 	if _active_attack == null or _core == null or _core.ctx == null:
 		return
 	var tot: float = _get_active_attack_duration()
-	_rig.sample_normalized(clampf(t / tot, 0.0, 1.0))
+	if _rig.has_valid_preview():
+		_rig.sample_normalized(clampf(t / tot, 0.0, 1.0))
 	var c_scr: Script = _core.ctx.module_bridge.load_optional_script("res://addons/pixel_forge/combat/attacks/pf_combat_timeline_contract.gd")
 	if c_scr != null and c_scr.has_method("evaluate_preview_at"):
 		_last_preview_state = c_scr.call("evaluate_preview_at", _active_attack, t) as Dictionary
@@ -343,7 +430,6 @@ func _evaluate_static_preview_at(t: float) -> void:
 		]
 
 
-## Изолированная боевая симуляция в собственном World2D песочницы (§42, S13).
 func run_isolated_simulation_burst() -> Dictionary:
 	if _active_attack == null or _preview == null:
 		return {"ok": false, "reason": "no_attack"}
@@ -450,7 +536,8 @@ func _on_simulation_step(dt: float, sim_t: float) -> void:
 		_sim_dummy_asc.call("step_gameplay_tick", dt)
 	_sim_attacker_combat.call("step_combat_tick", dt)
 	var tot_sim: float = _get_active_attack_duration()
-	_rig.sample_normalized(clampf(sim_t / tot_sim, 0.0, 1.0))
+	if _rig.has_valid_preview():
+		_rig.sample_normalized(clampf(sim_t / tot_sim, 0.0, 1.0))
 	if _preview != null:
 		_preview.request_redraw()
 
@@ -486,6 +573,15 @@ func _clear_isolated_simulation() -> void:
 
 
 func _draw_combat_overlays(canvas: Node2D) -> void:
+	# Если у персонажа нет скина (Skeleton-Only), рисуем его скелет на фоне атаки
+	if _rig.has_valid_preview() and _rig.skin == null and _rig.skeleton != null and is_instance_valid(_rig.skeleton):
+		var joints_v: Variant = _rig.skeleton.get("joints")
+		if joints_v is Dictionary and not (joints_v as Dictionary).is_empty():
+			for b in PFStudioCanvasEditingTools.BONE_EDGES:
+				var a: Vector2 = _rig.skeleton.call("get_joint_world", b[0]) as Vector2
+				var c: Vector2 = _rig.skeleton.call("get_joint_world", b[1]) as Vector2
+				canvas.draw_line(a, c, PFStudioEditorStyle.ROLE_BONE, 1.2)
+
 	# Тестовый Hurtbox цели справа (x=+22)
 	canvas.draw_rect(Rect2(12.0, -36.0, 20.0, 36.0), Color(PFStudioEditorStyle.ROLE_HURTBOX.r, PFStudioEditorStyle.ROLE_HURTBOX.g, PFStudioEditorStyle.ROLE_HURTBOX.b, 0.22), true)
 	canvas.draw_rect(Rect2(12.0, -36.0, 20.0, 36.0), PFStudioEditorStyle.ROLE_HURTBOX, false, 1.0)
@@ -552,8 +648,14 @@ func _on_actor_selected(idx: int) -> void:
 	if _syncing_ui or idx < 0 or idx >= _actor_entries.size():
 		return
 	var ent: Dictionary = _actor_entries[idx]
-	_active_actor_ctx = (ent["ctx"] as Dictionary) if not (ent["ctx"] as Dictionary).is_empty() else {}
+	if not (ent["ctx"] as Dictionary).is_empty():
+		_active_actor_ctx = ent["ctx"] as Dictionary
+	elif String(ent["preset"]) != "" and _core != null:
+		_active_actor_ctx = _core.resolve_preview_preset(String(ent["preset"]))
+	else:
+		_active_actor_ctx = PFStudioActorContextResolver.make_empty_context()
 	_rebuild_character_rig()
+	refresh_actor_and_combat_lists()
 	_sync_attack_to_tools()
 
 
@@ -584,12 +686,16 @@ func _on_preview_time_changed(t: float, mode: int) -> void:
 
 
 func _on_core_actor_changed(actor_ctx: Dictionary) -> void:
-	if bool(actor_ctx.get("valid", false)):
-		_active_actor_ctx = actor_ctx
-		if _is_visible_screen:
-			refresh_actor_and_combat_lists()
-			_rebuild_character_rig()
-			_sync_attack_to_tools()
+	_active_actor_ctx = actor_ctx if bool(actor_ctx.get("valid", false)) else PFStudioActorContextResolver.make_empty_context()
+	if _is_visible_screen:
+		refresh_actor_and_combat_lists()
+		_rebuild_character_rig()
+		_sync_attack_to_tools()
+
+
+func _on_providers_changed() -> void:
+	if _is_visible_screen:
+		refresh_actor_and_combat_lists()
 
 
 func _on_core_edit_requested(editor_kind: String, target_obj: Variant) -> void:
@@ -599,11 +705,55 @@ func _on_core_edit_requested(editor_kind: String, target_obj: Variant) -> void:
 
 func _on_save_pressed() -> void:
 	var target: Resource = _active_combo if (_tabs != null and _tabs.current_tab == 1 and _active_combo != null) else _active_attack
-	if target == null or target.resource_path == "":
+	if target == null:
 		return
-	var err: Error = ResourceSaver.save(target, target.resource_path)
-	if err == OK and _info_bar != null:
-		_info_bar.text = "Saved: " + target.resource_path
+	var rp: String = target.resource_path
+	if rp != "" and rp.find("::") < 0:
+		var err: Error = ResourceSaver.save(target, rp)
+		if err == OK:
+			if _info_bar != null:
+				_info_bar.text = "Saved: " + rp
+			if _core != null and _core.ctx != null:
+				_core.ctx.resource_index.update_file(rp)
+		elif _info_bar != null:
+			_info_bar.text = "Save failed (%s): %s" % [error_string(err), rp]
+		return
+	if rp.find("::") >= 0 and Engine.is_editor_hint() and EditorInterface != null:
+		var serr: Error = EditorInterface.save_scene()
+		if _info_bar != null:
+			_info_bar.text = "Saved scene (embedded resource)" if serr == OK else ("Scene save failed: " + error_string(serr))
+		return
+	if not Engine.is_editor_hint():
+		return
+	if _save_dialog == null or not is_instance_valid(_save_dialog):
+		_save_dialog = EditorFileDialog.new()
+		_save_dialog.file_mode = EditorFileDialog.FILE_MODE_SAVE_FILE
+		_save_dialog.access = EditorFileDialog.ACCESS_RESOURCES
+		_save_dialog.add_filter("*.tres ; Pixel Forge Combat Resource")
+		_save_dialog.title = "Save Combat Resource As..."
+		_save_dialog.file_selected.connect(_on_save_as_selected)
+		add_child(_save_dialog)
+	var slug: String = _label_for_combat_res(target, "attack_id").to_lower().replace(" ", "_")
+	_save_dialog.current_path = "res://%s.tres" % slug
+	_save_dialog.popup_centered_ratio(0.55)
+
+
+func _on_save_as_selected(chosen_path: String) -> void:
+	var target: Resource = _active_combo if (_tabs != null and _tabs.current_tab == 1 and _active_combo != null) else _active_attack
+	if target == null or chosen_path == "":
+		return
+	var err: Error = ResourceSaver.save(target, chosen_path)
+	if err == OK:
+		target.take_over_path(chosen_path)
+		if _core != null and _core.ctx != null:
+			_core.ctx.resource_index.update_file(chosen_path)
+		if _info_bar != null:
+			_info_bar.text = "Saved: " + chosen_path
+		if Engine.is_editor_hint() and EditorInterface != null and EditorInterface.get_resource_filesystem() != null:
+			EditorInterface.get_resource_filesystem().scan()
+		refresh_actor_and_combat_lists()
+	elif _info_bar != null:
+		_info_bar.text = "Save failed (%s): %s" % [error_string(err), chosen_path]
 
 
 func _apply_l10n_and_icons() -> void:
@@ -611,6 +761,9 @@ func _apply_l10n_and_icons() -> void:
 	if a_lbl != null: a_lbl.text = PFStudioL10n.tr_key("cmb.actor", "Actor:")
 	var k_lbl: Label = get_node_or_null("Toolbar/AttackLbl") as Label
 	if k_lbl != null: k_lbl.text = PFStudioL10n.tr_key("cmb.attack_combo", "Attack / Combo:")
+	if _new_atk_btn != null:
+		_new_atk_btn.text = PFStudioL10n.tr_key("cmb.new_attack", "+ Attack")
+		_new_atk_btn.icon = PFStudioEditorStyle.get_pf_icon("add", _new_atk_btn)
 	if _tabs != null and _tabs.get_tab_count() >= 3:
 		_tabs.set_tab_title(0, PFStudioL10n.tr_key("cmb.attack_preview", "Attack Preview"))
 		_tabs.set_tab_title(1, PFStudioL10n.tr_key("cmb.combo_graph", "Combo Graph"))
@@ -624,3 +777,23 @@ func _apply_l10n_and_icons() -> void:
 	if _save_btn != null:
 		_save_btn.text = PFStudioL10n.tr_key("act.save", "Save")
 		_save_btn.icon = PFStudioEditorStyle.get_pf_icon("save", _save_btn)
+
+
+static func _ownership_badge(own: String) -> String:
+	match own:
+		"actor": return "[Actor]"
+		"shared": return "[Shared]"
+		"explicit": return "[Open]"
+		_: return "[Project]"
+
+
+static func _label_for_combat_res(res: Resource, id_prop: String) -> String:
+	var dn: Variant = res.get("display_name")
+	if dn is String and String(dn).strip_edges() != "":
+		return String(dn)
+	var idv: Variant = res.get(id_prop)
+	if idv is String and String(idv).strip_edges() != "":
+		return String(idv)
+	if res.resource_name != "":
+		return res.resource_name
+	return res.resource_path.get_file().get_basename() if res.resource_path != "" else "untitled"

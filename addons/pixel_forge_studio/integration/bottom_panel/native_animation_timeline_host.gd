@@ -93,7 +93,22 @@ func setup(core: PFStudioCore) -> void:
 
 	if _core != null and not _core.timeline_reveal_requested.is_connected(_on_reveal_requested):
 		_core.timeline_reveal_requested.connect(_on_reveal_requested)
+	if _core != null and not _core.main_editor_registered.is_connected(_on_main_editor_registered):
+		_core.main_editor_registered.connect(_on_main_editor_registered)
 	_try_bind_main_editor()
+
+
+func _exit_tree() -> void:
+	if _core != null:
+		if _core.timeline_reveal_requested.is_connected(_on_reveal_requested):
+			_core.timeline_reveal_requested.disconnect(_on_reveal_requested)
+		if _core.main_editor_registered.is_connected(_on_main_editor_registered):
+			_core.main_editor_registered.disconnect(_on_main_editor_registered)
+
+
+func _on_main_editor_registered(editor_kind: String, _editor_plugin: Object) -> void:
+	if editor_kind == "animation":
+		call_deferred("_try_bind_main_editor")
 
 
 func bind_clip(clip_res: Resource) -> void:
@@ -171,7 +186,7 @@ func _update_delete_button_state(item_id: String) -> void:
 			can_del = true
 		elif item_id.begins_with("key:"):
 			var kfs: Variant = _active_clip.get("keyframes")
-			can_del = (kfs is Array and (kfs as Array).size() > 1)
+			can_del = (kfs is Array and not (kfs as Array).is_empty())
 	_delete_btn.disabled = not can_del
 
 
@@ -314,7 +329,7 @@ func delete_selected_item() -> bool:
 	match kind:
 		"key":
 			var old_k: Array[Dictionary] = _clone_keyframes_typed(_active_clip.get("keyframes"))
-			if old_k.size() <= 1 or idx < 0 or idx >= old_k.size():
+			if old_k.is_empty() or idx < 0 or idx >= old_k.size():
 				return false
 			var new_k: Array[Dictionary] = _clone_keyframes_typed(_active_clip.get("keyframes"))
 			new_k.remove_at(idx)
@@ -357,11 +372,7 @@ static func _clone_keyframes_typed(v: Variant) -> Array[Dictionary]:
 	if v is Array:
 		for d_v in (v as Array):
 			if d_v is Dictionary:
-				var d: Dictionary = (d_v as Dictionary).duplicate(true)
-				var p: Variant = (d_v as Dictionary).get("pose", null)
-				if p is Resource:
-					d["pose"] = (p as Resource).duplicate(true)
-				out.append(d)
+				out.append((d_v as Dictionary).duplicate(false))
 	return out
 
 

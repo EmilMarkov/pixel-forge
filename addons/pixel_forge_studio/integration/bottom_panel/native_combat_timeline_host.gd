@@ -82,7 +82,22 @@ func setup(core: PFStudioCore) -> void:
 
 	if _core != null and not _core.timeline_reveal_requested.is_connected(_on_reveal_requested):
 		_core.timeline_reveal_requested.connect(_on_reveal_requested)
+	if _core != null and not _core.main_editor_registered.is_connected(_on_main_editor_registered):
+		_core.main_editor_registered.connect(_on_main_editor_registered)
 	_try_bind_main_editor()
+
+
+func _exit_tree() -> void:
+	if _core != null:
+		if _core.timeline_reveal_requested.is_connected(_on_reveal_requested):
+			_core.timeline_reveal_requested.disconnect(_on_reveal_requested)
+		if _core.main_editor_registered.is_connected(_on_main_editor_registered):
+			_core.main_editor_registered.disconnect(_on_main_editor_registered)
+
+
+func _on_main_editor_registered(editor_kind: String, _editor_plugin: Object) -> void:
+	if editor_kind == "combat":
+		call_deferred("_try_bind_main_editor")
 
 
 func bind_attack(attack_res: Resource) -> void:
