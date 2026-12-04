@@ -164,6 +164,19 @@ func run_capture_sequence(plugin: EditorPlugin, out_dir: String) -> void:
 			"Shot06: Godot Inspector == AnimEventProxy after selecting timeline event"
 		)
 	await _capture_shot("06_animation_editor_bottom_timeline.png")
+
+	# Bonus 06b: Pose Edit Mode + PoseKeyframeProxy in real Godot Inspector!
+	if anim_ed != null and anim_bot != null:
+		anim_ed.set_pose_edit_enabled(true)
+		anim_bot.get_timeline_editor().select_item_by_id("key:0", true)
+		await _wait_frames(8)
+		_assert_check(
+			ei.get_inspector().get_edited_object() is PFStudioPoseKeyframeProxy,
+			"Shot06b: Godot Inspector == PFStudioPoseKeyframeProxy + Pose Edit active"
+		)
+		await _capture_shot("06b_animation_pose_edit_inspector.png")
+		anim_ed.set_pose_edit_enabled(false)
+
 	_hide_bottom_panel()
 	await _wait_frames(4)
 

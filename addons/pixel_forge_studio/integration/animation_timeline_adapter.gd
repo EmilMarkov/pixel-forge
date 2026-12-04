@@ -154,11 +154,13 @@ func apply_edit_snapshot(_item_id: String, snapshot: Variant) -> void:
 		var out_ev: Array[Dictionary] = []
 		for d in (snap["data"] as Array):
 			out_ev.append((d as Dictionary).duplicate(true))
+		out_ev.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.get("time", 0.0)) < float(b.get("time", 0.0)))
 		source_resource.set("events", out_ev)
 	elif kind == "keyframes":
 		var out_kf: Array[Dictionary] = []
 		for d in (snap["data"] as Array):
 			out_kf.append((d as Dictionary).duplicate(true))
+		out_kf.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return float(a.get("time", 0.0)) < float(b.get("time", 0.0)))
 		source_resource.set("keyframes", out_kf)
 	elif kind == "contact_windows_near" or kind == "contact_windows_far":
 		var out_v: Array[Vector2] = []
@@ -177,13 +179,24 @@ func get_edit_action_name(item_id: String) -> String:
 	return "Animation Timeline: Edit " + item_id
 
 
-## Возвращает реальный инспектируемый объект (AnimEventProxy / PFSpriteFrameMeta / PFPixelPoseClip) для штатного Godot Inspector (§16).
+## Возвращает реальный инспектируемый объект (PoseKeyframeProxy / AnimEventProxy / PFSpriteFrameMeta / PFPixelPoseClip) для штатного Godot Inspector (§16).
 func resolve_selection(item: Dictionary) -> Variant:
 	var iid: String = String(item.get("item_id", ""))
+	if iid.begins_with("key:") and source_resource != null:
+		var kidx: int = int(iid.split(":")[1])
+		var kproxy := PFStudioSubElementProxies.PoseKeyframeProxy.new()
+		kproxy.bind(source_resource, kidx, studio_context.undo_redo if studio_context != null else null, func() -> void:
+			if source_resource != null:
+				source_resource.emit_changed()
+		)
+		return kproxy
 	if iid.begins_with("ev:") and source_resource != null:
 		var idx: int = int(iid.split(":")[1])
 		var proxy := PFStudioSubElementProxies.AnimEventProxy.new()
-		proxy.bind(source_resource, idx, studio_context.undo_redo if studio_context != null else null)
+		proxy.bind(source_resource, idx, studio_context.undo_redo if studio_context != null else null, func() -> void:
+			if source_resource != null:
+				source_resource.emit_changed()
+		)
 		return proxy
 	var sr: Variant = item.get("source_ref", null)
 	if sr is Object:

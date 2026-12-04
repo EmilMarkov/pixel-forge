@@ -63,6 +63,7 @@ func _ready() -> void:
 	if _save_btn != null:
 		_save_btn.pressed.connect(_on_save_pressed)
 	if _preview != null:
+		_preview.set_scrub_bar_visible(false)
 		_preview.set_custom_overlay_drawer(Callable(self, "_draw_combat_overlays"))
 		_preview.set_screen_overlay_drawer(Callable(self, "_draw_combat_screen_labels"))
 		_preview.preview_time_changed.connect(_on_preview_time_changed)
@@ -502,6 +503,8 @@ func _on_attack_option_selected(idx: int) -> void:
 	if _syncing_ui or idx < 0 or idx >= _combat_entries.size():
 		return
 	var ent: Dictionary = _combat_entries[idx]
+	if _preview != null:
+		_preview.stop_and_reset()
 	if ent["kind"] == "attack":
 		_active_attack = ent["resource"] as Resource
 		if _tabs != null: _tabs.current_tab = 0
@@ -517,6 +520,8 @@ func _on_attack_option_selected(idx: int) -> void:
 func _on_preview_time_changed(t: float, mode: int) -> void:
 	if mode == PFStudioPreviewSandbox.PreviewMode.STATIC_AUTHORING:
 		_evaluate_static_preview_at(t)
+		if _preview != null:
+			_preview.request_redraw()
 	playhead_changed.emit(t)
 
 

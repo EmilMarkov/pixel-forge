@@ -15,6 +15,8 @@ signal preview_mode_changed(mode: int)
 signal simulation_step_requested(dt: float, sim_time: float)
 signal simulation_reset_requested()
 signal overlay_toggled(enabled: bool)
+signal viewport_input_received(event: InputEvent)
+signal playback_state_changed(playing: bool)
 
 enum PreviewMode {
 	STATIC_AUTHORING = 0,
@@ -37,6 +39,7 @@ enum PreviewMode {
 @onready var _sub_viewport: SubViewport = $ViewportFrame/SubViewportContainer/SubViewport
 @onready var _preview_root: Node2D = $ViewportFrame/SubViewportContainer/SubViewport/PreviewRoot
 @onready var _camera: Camera2D = $ViewportFrame/SubViewportContainer/SubViewport/PreviewCamera
+@onready var _scrub_bar: HBoxContainer = $ScrubBar
 @onready var _mode_badge: Label = $ScrubBar/ModeBadge
 @onready var _scrub_slider: HSlider = $ScrubBar/ScrubSlider
 @onready var _time_lbl: Label = $ScrubBar/TimeLabel
@@ -205,6 +208,26 @@ func world_to_screen(world_pos: Vector2) -> Vector2:
 	return sz * 0.5 + (world_pos - _camera.position) * _camera.zoom
 
 
+## Переводит экранные координаты SubViewportContainer обратно в мировые координаты песочницы.
+func screen_to_world(screen_pos: Vector2) -> Vector2:
+	if _camera == null:
+		return Vector2.ZERO
+	var sz: Vector2 = _screen_overlay.size if (_screen_overlay != null and _screen_overlay.size.x > 1.0) else (_vp_container.size if _vp_container != null else Vector2(512.0, 300.0))
+	var z: Vector2 = _camera.zoom
+	return _camera.position + Vector2((screen_pos.x - sz.x * 0.5) / maxf(0.1, z.x), (screen_pos.y - sz.y * 0.5) / maxf(0.1, z.y))
+
+
+## Скрывает дублирующую полосу ScrubBar, когда редактирование времени ведётся через штатный PF Animation / PF Combat Timeline.
+func set_scrub_bar_visible(vis: bool) -> void:
+	if _scrub_bar != null:
+		_scrub_bar.visible = vis
+
+
+func set_loop_enabled(enabled: bool) -> void:
+	if _loop_chk != null:
+		_loop_chk.button_pressed = enabled
+
+
 func set_duration(dur_sec: float) -> void:
 	duration_sec = maxf(0.05, dur_sec)
 	if _scrub_slider != null:
@@ -260,7 +283,7 @@ func fit_bounds(world_rect: Rect2) -> int:
 	if _camera == null:
 		return 4
 	_camera.position = world_rect.get_center()
-	var vp_sz: Vector2 = _vp_container.size if (_vp_container != null and _vp_container.size.y > 40.0) else Vector2(640.0, 360.0)
+	var vp_sz: Vector2 = _vp_container.size if (_vp_container != null and _vp_container.size.y >= 120.0 and _vp_container.size.x >= 160.0) else Vector2(640.0, 360.0)
 	var target_h: float = vp_sz.y * 0.64
 	var target_w: float = vp_sz.x * 0.64
 	var raw_z: float = minf(target_h / maxf(16.0, world_rect.size.y), target_w / maxf(16.0, world_rect.size.x))
@@ -280,19 +303,35 @@ func fit_camera() -> void:
 func play() -> void:
 	if is_suspended:
 		return
+	# Если нециклический клип уже дошёл до конца, автоматически начинаем с начала!
+	if preview_mode == PreviewMode.STATIC_AUTHORING and preview_time >= duration_sec - 0.002:
+		set_preview_time(0.0, true)
 	is_playing = true
+	_update_transport_visuals()
+	playback_state_changed.emit(true)
 
 
 func pause() -> void:
 	is_playing = false
+	_update_transport_visuals()
+	playback_state_changed.emit(false)
 
 
 func stop_and_reset() -> void:
 	is_playing = false
+	_update_transport_visuals()
 	if preview_mode == PreviewMode.ISOLATED_SIMULATION:
 		simulation_time = 0.0
 		simulation_reset_requested.emit()
 	set_preview_time(0.0, true)
+	playback_state_changed.emit(false)
+
+
+func _update_transport_visuals() -> void:
+	if _play_btn != null:
+		_play_btn.modulate = PFStudioEditorStyle.ROLE_OK if is_playing else Color.WHITE
+	if _pause_btn != null:
+		_pause_btn.modulate = PFStudioEditorStyle.ROLE_WARNING if (not is_playing and preview_time > 0.001) else Color.WHITE
 
 
 func step_single_frame(dt: float = 1.0 / 60.0) -> void:
@@ -362,6 +401,8 @@ func _process(delta: float) -> void:
 			else:
 				nt = duration_sec
 				is_playing = false
+				_update_transport_visuals()
+				playback_state_changed.emit(false)
 		set_preview_time(nt, true)
 
 
@@ -371,18 +412,23 @@ func _on_viewport_gui_input(ev: InputEvent) -> void:
 		if mb.button_index == MOUSE_BUTTON_MIDDLE or mb.button_index == MOUSE_BUTTON_RIGHT:
 			_panning = mb.pressed
 			_pan_last_mouse = mb.position
+			return
 		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_UP:
 			var cur_z: int = int(round(_camera.zoom.x)) if _camera != null else 4
 			set_integer_zoom(cur_z + 1)
+			return
 		elif mb.pressed and mb.button_index == MOUSE_BUTTON_WHEEL_DOWN:
 			var cur_z2: int = int(round(_camera.zoom.x)) if _camera != null else 4
 			set_integer_zoom(cur_z2 - 1)
+			return
 	elif ev is InputEventMouseMotion and _panning and _camera != null:
 		var mm: InputEventMouseMotion = ev as InputEventMouseMotion
 		var delta_px: Vector2 = mm.position - _pan_last_mouse
 		_pan_last_mouse = mm.position
 		_camera.position -= delta_px / maxf(1.0, _camera.zoom.x)
 		request_redraw()
+		return
+	viewport_input_received.emit(ev)
 
 
 func _update_mode_badge() -> void:

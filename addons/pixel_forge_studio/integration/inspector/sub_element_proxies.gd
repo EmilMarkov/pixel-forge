@@ -6,6 +6,7 @@ extends RefCounted
 ## Inspector нативно отображал их свойства и иконки без ошибок отсутствия пути скрипта.
 
 const AnimEventProxy := preload("res://addons/pixel_forge_studio/integration/inspector/proxies/pf_studio_anim_event_proxy.gd")
+const PoseKeyframeProxy := preload("res://addons/pixel_forge_studio/integration/inspector/proxies/pf_studio_pose_keyframe_proxy.gd")
 const ComboNodeProxy := preload("res://addons/pixel_forge_studio/integration/inspector/proxies/pf_studio_combo_node_proxy.gd")
 const ComboTransitionProxy := preload("res://addons/pixel_forge_studio/integration/inspector/proxies/pf_studio_combo_transition_proxy.gd")
 const AbilityTaskStepProxy := preload("res://addons/pixel_forge_studio/integration/inspector/proxies/pf_studio_ability_task_step_proxy.gd")

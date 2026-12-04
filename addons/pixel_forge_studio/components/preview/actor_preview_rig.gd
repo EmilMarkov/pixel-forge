@@ -141,6 +141,10 @@ func build_in_sandbox(sandbox: PFStudioPreviewSandbox, bridge: PFStudioModuleBri
 
 	controller = ctrl_scr.new() as Node2D
 	controller.name = "PreviewController"
+	# КРИТИЧНО: переводим контроллер в ручной пошаговый режим, чтобы _process() контроллера
+	# НЕ гонял клип сам в фоне мимо PreviewSandbox (иначе Stop не останавливает цикл, а оверлеи замирают!)
+	controller.set("manual_step_mode", true)
+	controller.set("paused", false)
 	controller.set("auto_locomotion_enabled", false)
 	controller.set("auto_load_standard_library", false)
 	controller.set("movement_style", move_style)
@@ -174,12 +178,17 @@ func build_in_sandbox(sandbox: PFStudioPreviewSandbox, bridge: PFStudioModuleBri
 
 
 func bind_edited_clip_resource(clip_res: Resource) -> void:
+	sync_edited_clip_resource(clip_res)
+
+
+## Ресинхронизирует изменённый ресурс PFPixelPoseClip в живой предпросмотр без сброса текущего времени!
+func sync_edited_clip_resource(clip_res: Resource) -> void:
 	_custom_clip_override = clip_res
 	if clip_res == null or animator == null or not is_instance_valid(animator):
 		return
 	var cname: String = String(clip_res.get("clip_name"))
 	if cname == "":
-		cname = "edited_clip"
+		cname = current_clip_name if current_clip_name != "" else "edited_clip"
 	# Если редактируемый .tres не содержит встроенных sprite_frames, аккуратно сохраняем
 	# уже загруженные sprite_frames из манифеста актёра с тем же именем клипа (не меняя исходный .tres!)
 	var existing: Resource = animator.call("get_pose_clip", cname) as Resource if animator.has_method("get_pose_clip") else null
@@ -190,12 +199,15 @@ func bind_edited_clip_resource(clip_res: Resource) -> void:
 		if (not (sf_new is Array) or (sf_new as Array).is_empty()) and (sf_old is Array and not (sf_old as Array).is_empty()):
 			clip_copy.set("sprite_frames", (sf_old as Array).duplicate(true))
 	animator.call("register_pose_clip", clip_copy)
-	select_clip(cname)
+	current_clip_name = cname
+	_active_clip_res = clip_copy
+	animator.call("play_pose", cname, "base", 0.0, false, "ease_out", true)
 
 
 func select_clip(clip_name: String) -> Resource:
 	if animator == null or not is_instance_valid(animator):
 		return null
+	_custom_clip_override = null
 	var target_name: String = clip_name
 	var found: Resource = animator.call("get_pose_clip", target_name) as Resource if animator.has_method("get_pose_clip") else null
 	if found == null:
@@ -228,10 +240,54 @@ func get_active_clip_resource() -> Resource:
 
 
 func get_active_clip_duration() -> float:
-	var c: Resource = _active_clip_res
+	var c: Resource = get_active_clip_resource()
 	if c == null:
 		return 0.5
 	return maxf(0.05, float(c.get("duration")))
+
+
+func is_active_clip_looping() -> bool:
+	var c: Resource = get_active_clip_resource()
+	if c == null:
+		return true
+	return bool(c.get("loop"))
+
+
+## Возвращает актуальную мировую позицию сокета (Rendered Pose / SpriteFrameMeta в Full Sprite, иначе логический сустав).
+func get_socket_world(socket_name: String) -> Vector2:
+	if controller != null and is_instance_valid(controller) and controller.has_method("get_visual_socket_world"):
+		var has_vis: bool = bool(controller.call("has_visual_socket", socket_name)) if controller.has_method("has_visual_socket") else false
+		if has_vis or current_display_mode == 0:
+			return controller.call("get_visual_socket_world", socket_name) as Vector2
+	if skeleton != null and is_instance_valid(skeleton) and skeleton.has_method("get_joint_world"):
+		return skeleton.call("get_joint_world", socket_name) as Vector2
+	return Vector2.ZERO
+
+
+## Возвращает актуальную мировую позицию точки контакта стопы.
+func get_contact_world(is_near: bool) -> Vector2:
+	var c_name: String = "sole_n" if is_near else "sole_f"
+	var j_name: String = "ankle_n" if is_near else "ankle_f"
+	if controller != null and is_instance_valid(controller) and controller.has_method("get_visual_contact_world"):
+		var pos: Vector2 = controller.call("get_visual_contact_world", c_name) as Vector2
+		if pos != Vector2.ZERO:
+			return pos
+	if skeleton != null and is_instance_valid(skeleton) and skeleton.has_method("get_joint_world"):
+		return skeleton.call("get_joint_world", j_name) as Vector2
+	return Vector2.ZERO
+
+
+## Создаёт глубокую копию текущей позы скелета (используется для вставки нового ключа позы!).
+func sample_current_pose_copy() -> Resource:
+	if skeleton != null and is_instance_valid(skeleton):
+		var cp: Resource = skeleton.get("current_pose") as Resource
+		if cp != null:
+			return cp.duplicate(true)
+	if _module_bridge != null:
+		var pose_scr: Script = _module_bridge.load_optional_script("res://addons/pixel_forge/animation/skinning/pf_pixel_pose.gd")
+		if pose_scr != null:
+			return pose_scr.new() as Resource
+	return null
 
 
 ## Честная проверка доступности каждого художественного режима (§30, §82 — ZERO фейковых режимов!).
@@ -274,16 +330,20 @@ func set_display_mode(mode_idx: int) -> bool:
 	return true
 
 
-## Детерминированный шаг предпросмотра на точное время t_sec (ZERO двойного обновления!).
+## Детерминированный шаг предпросмотра на точное время t_sec (ZERO двойного обновления и ZERO дрейфа времени!).
 func sample_at(t_sec: float) -> void:
 	if controller == null or not is_instance_valid(controller) or animator == null or not is_instance_valid(animator):
 		return
+	var active_nm: String = String(animator.call("get_active_pose_clip_name", "base")) if animator.has_method("get_active_pose_clip_name") else ""
+	var is_pl: bool = bool(animator.call("is_pose_layer_playing", "base")) if animator.has_method("is_pose_layer_playing") else true
+	if current_clip_name != "" and ((not is_pl) or active_nm != current_clip_name):
+		animator.call("play_pose", current_clip_name, "base", 0.0, false, "ease_out", true)
 	var dur: float = get_active_clip_duration()
 	var u: float = clampf(t_sec / dur, 0.0, 1.0)
 	if animator.has_method("scrub_pose_layer"):
 		animator.call("scrub_pose_layer", "base", u)
 	if controller.has_method("step_pipeline"):
-		controller.call("step_pipeline", 0.0001)
+		controller.call("step_pipeline", 0.0)
 	if skin != null and is_instance_valid(skin):
 		skin.queue_redraw()
 

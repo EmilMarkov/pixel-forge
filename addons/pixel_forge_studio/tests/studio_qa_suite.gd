@@ -17,6 +17,7 @@ extends Control
 ## - S13: Validation Service & EN/RU Localization Cleanliness (§58 — 0 prompt leakage)
 ## - S14: Optional Dependencies & Parse-Level Decoupling (0 hard preloads in core/editors)
 ## - S15: Resource Index Performance Benchmark (100 / 1000 / 5000 .tres files)
+## - S16: Playback Stop/Loop Accuracy, Overlay Follow, ScrubBar Removal & Live Animation Authoring
 
 const ANIM_ED_SCENE := preload("res://addons/pixel_forge_studio/editors/animation/animation_main_editor.tscn")
 const GP_ED_SCENE := preload("res://addons/pixel_forge_studio/editors/gameplay/gameplay_main_editor.tscn")
@@ -77,6 +78,7 @@ func _run_full_suite() -> void:
 	await _qa_s13_validation_and_l10n_cleanliness()
 	await _qa_s14_optional_deps_and_parse_decoupling()
 	await _qa_s15_performance_benchmark()
+	await _qa_s16_playback_overlays_and_animation_editing()
 
 	print("[STUDIO v1.0.1 QA METRICS] " + JSON.stringify(_metrics))
 	print("[STUDIO v1.0.1 QA SUMMARY] PASS=%d FAIL=%d" % [_pass_count, _fail_count])
@@ -702,6 +704,98 @@ func _qa_s15_performance_benchmark() -> void:
 	_check(ok, "S15 (Performance Scaling): 100=%.1fms | 1000=%.1fms | 5000=%.1fms (search_5k=%.2fms)" % [
 		float(bench["100"]["scan_ms"]), float(bench["1000"]["scan_ms"]), float(bench["5000"]["scan_ms"]), float(bench["5000"]["search_ms"])
 	])
+
+
+# ============================================================================== S16: PLAYBACK STOP/LOOP, OVERLAYS, NO DUP SCRUBBAR & ANIMATION EDITING
+func _qa_s16_playback_overlays_and_animation_editing() -> void:
+	var owner := RefCounted.new()
+	var core: PFStudioCore = PFStudioCore.acquire(owner, _tmp_root.path_join("s16_state"))
+	var anim_ed: PFStudioAnimationMainEditor = ANIM_ED_SCENE.instantiate() as PFStudioAnimationMainEditor
+	var cmb_ed: PFStudioCombatMainEditor = CMB_ED_SCENE.instantiate() as PFStudioCombatMainEditor
+	var anim_bot := PFStudioNativeAnimationTimelineHost.new()
+	add_child(anim_ed); add_child(cmb_ed); add_child(anim_bot)
+	anim_ed.setup(core); cmb_ed.setup(core); anim_bot.setup(core)
+	anim_ed.set_editor_visible(true)
+	cmb_ed.set_editor_visible(true)
+	await _wait_frames(2)
+
+	# 1. Duplicate ScrubBar removed in both Animation and Combat editors
+	var anim_scrub: Control = anim_ed.get_preview_sandbox().get_node_or_null("ScrubBar") as Control
+	var cmb_scrub: Control = cmb_ed.get_preview_sandbox().get_node_or_null("ScrubBar") as Control
+	var no_dup_scrub: bool = (anim_scrub != null and not anim_scrub.visible) and (cmb_scrub != null and not cmb_scrub.visible)
+
+	# 2. Rig controller runs strictly in manual_step_mode (no background _process runaway!)
+	var run_clip: Resource = ResourceLoader.load("res://game/resources/animation/mira_run_clip.tres").duplicate(true)
+	anim_ed.open_target(run_clip)
+	anim_bot.bind_clip(run_clip)
+	await _wait_frames(2)
+	var rig: PFStudioActorPreviewRig = anim_ed.get_preview_rig()
+	var manual_ok: bool = rig.controller != null and bool(rig.controller.get("manual_step_mode"))
+
+	# 3. Play looping run -> joints follow playback -> Stop freezes at t=0 and STAYS frozen across frames!
+	var sb: PFStudioPreviewSandbox = anim_ed.get_preview_sandbox()
+	var ankle_t0: Vector2 = rig.skeleton.call("get_joint_world", "ankle_n") as Vector2
+	sb.play()
+	await _wait_frames(8)
+	var played_t: float = sb.preview_time
+	var ankle_mid: Vector2 = rig.skeleton.call("get_joint_world", "ankle_n") as Vector2
+	var moved_during_play: bool = played_t > 0.02 and ankle_mid.distance_to(ankle_t0) > 0.25
+
+	sb.stop_and_reset()
+	await _wait_frames(1)
+	var ankle_after_stop: Vector2 = rig.skeleton.call("get_joint_world", "ankle_n") as Vector2
+	await _wait_frames(8)
+	var ankle_later: Vector2 = rig.skeleton.call("get_joint_world", "ankle_n") as Vector2
+	var stop_stayed_stopped: bool = (not sb.is_playing) and is_zero_approx(sb.preview_time) and ankle_later.distance_to(ankle_after_stop) < 0.01
+
+	# 4. Live Animation Editing: + Key Pose + PoseKeyframeProxy live sync + Undo/Redo + Contact + Delete + Pose Edit toggle
+	var orig_k_cnt: int = (run_clip.get("keyframes") as Array).size()
+	anim_bot.get_timeline_editor().set_playhead(0.25, true)
+	var new_k_idx: int = anim_bot.add_keyframe_at_playhead()
+	var add_key_ok: bool = new_k_idx >= 0 and (run_clip.get("keyframes") as Array).size() == orig_k_cnt + 1
+	core.ctx.undo_redo.undo()
+	var undo_key_ok: bool = (run_clip.get("keyframes") as Array).size() == orig_k_cnt
+
+	# Select key:0 -> PoseKeyframeProxy -> edit lean_deg -> live skeleton updates immediately!
+	anim_ed.set_display_mode(1) # Hybrid Parts so pose deformation is rendered live
+	anim_bot.get_timeline_editor().set_playhead(0.0, true)
+	var kproxy_v: Variant = anim_bot.get_timeline_editor().select_item_by_id("key:0", true)
+	var proxy_ok: bool = kproxy_v is PFStudioPoseKeyframeProxy and core.ctx.selection_service.get_actual_inspected_object() == kproxy_v
+	var old_lean: float = float((kproxy_v as Resource).get("lean_deg"))
+	var target_lean: float = 28.0 if absf(old_lean - 28.0) > 5.0 else -20.0
+	(kproxy_v as Resource).set("lean_deg", target_lean)
+	await _wait_frames(1)
+	var live_pose: Resource = rig.skeleton.get("current_pose") as Resource
+	var live_sync_ok: bool = live_pose != null and absf(float(live_pose.get("lean_deg")) - target_lean) < 1.5
+	core.ctx.undo_redo.undo()
+	var undo_pose_ok: bool = absf(float((((run_clip.get("keyframes") as Array)[0] as Dictionary)["pose"] as Resource).get("lean_deg")) - old_lean) < 0.2
+
+	# + Contact & Delete with Undo/Redo
+	var orig_c_cnt: int = (run_clip.get("contact_windows_near") as Array).size()
+	anim_bot.add_contact_at_playhead(false)
+	var add_c_ok: bool = (run_clip.get("contact_windows_near") as Array).size() == orig_c_cnt + 1
+	var del_c_ok: bool = anim_bot.delete_selected_item() and (run_clip.get("contact_windows_near") as Array).size() == orig_c_cnt
+
+	# Pose Edit mode switches away from Full Sprite so drags deform Mira live
+	anim_ed.set_display_mode(0)
+	anim_ed.set_pose_edit_enabled(true)
+	var pose_mode_ok: bool = anim_ed.is_pose_edit_enabled() and rig.current_display_mode != 0 and not sb.is_playing
+	anim_ed.set_pose_edit_enabled(false)
+
+	anim_ed.dispose(); cmb_ed.dispose()
+	anim_ed.queue_free(); cmb_ed.queue_free(); anim_bot.queue_free()
+	PFStudioCore.release(owner)
+	await _wait_frames(1)
+
+	var all_ok: bool = no_dup_scrub and manual_ok and moved_during_play and stop_stayed_stopped and add_key_ok and undo_key_ok and proxy_ok and live_sync_ok and undo_pose_ok and add_c_ok and del_c_ok and pose_mode_ok
+	_check(
+		all_ok,
+		"S16 (Playback/Overlays/NoDupScrub/AnimEditing): no_scrub=%s manual=%s play_follow=%s stop_frozen=%s key_add+undo=%s proxy+live_sync+undo=%s contact+del=%s pose_edit=%s" % [
+			str(no_dup_scrub), str(manual_ok), str(moved_during_play), str(stop_stayed_stopped),
+			str(add_key_ok and undo_key_ok), str(proxy_ok and live_sync_ok and undo_pose_ok),
+			str(add_c_ok and del_c_ok), str(pose_mode_ok)
+		]
+	)
 
 
 static func _remove_dir_recursive(path: String) -> void:

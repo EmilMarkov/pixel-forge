@@ -58,6 +58,12 @@ layout_mode = 2
 button_pressed = true
 text = "Contacts"
 
+[node name="PoseEditBtn" type="Button" parent="Toolbar"]
+layout_mode = 2
+toggle_mode = true
+tooltip_text = "Directly drag skeleton joints in Preview to edit pose keyframes (Escape cancels drag)"
+text = "Edit Pose"
+
 [node name="TimelineBtn" type="Button" parent="Toolbar"]
 layout_mode = 2
 tooltip_text = "Open native PF Animation Timeline in Godot Bottom Panel"
