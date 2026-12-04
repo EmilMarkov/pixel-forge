@@ -78,6 +78,8 @@ func bind(ability: Resource, kind: String = "timing", ur: PFStudioUndoRedoServic
 	step_kind = kind
 	_ur_service = ur
 	_on_changed_cb = on_changed
+	if _ur_service != null:
+		_ur_service.retain_proxy(self)
 	refresh_from_source()
 
 
@@ -100,9 +102,13 @@ func refresh_from_source() -> void:
 func _commit_prop(action_name: String, prop: StringName, old_v: Variant, new_v: Variant) -> void:
 	if source_ability == null:
 		return
-	if _ur_service != null:
-		_ur_service.commit_property_edit(action_name, source_ability, prop, old_v, new_v, _on_changed_cb)
-	else:
-		source_ability.set(prop, new_v)
+	var post_cb := func() -> void:
+		if is_instance_valid(source_ability):
+			source_ability.emit_changed()
 		if _on_changed_cb.is_valid():
 			_on_changed_cb.call()
+	if _ur_service != null:
+		_ur_service.commit_property_edit(action_name, source_ability, prop, old_v, new_v, post_cb)
+	else:
+		source_ability.set(prop, new_v)
+		post_cb.call()

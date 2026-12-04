@@ -228,6 +228,10 @@ func set_loop_enabled(enabled: bool) -> void:
 		_loop_chk.button_pressed = enabled
 
 
+func is_loop_enabled() -> bool:
+	return _loop_chk != null and _loop_chk.button_pressed
+
+
 func set_duration(dur_sec: float) -> void:
 	duration_sec = maxf(0.05, dur_sec)
 	if _scrub_slider != null:
@@ -303,8 +307,13 @@ func fit_camera() -> void:
 func play() -> void:
 	if is_suspended:
 		return
-	# Если нециклический клип уже дошёл до конца, автоматически начинаем с начала!
-	if preview_mode == PreviewMode.STATIC_AUTHORING and preview_time >= duration_sec - 0.002:
+	# Если клип/симуляция уже дошли до конца, автоматически начинаем с t=0 (и перезапускаем симуляцию)!
+	if preview_mode == PreviewMode.ISOLATED_SIMULATION:
+		if simulation_time >= duration_sec - 0.002 or preview_time >= duration_sec - 0.002:
+			simulation_time = 0.0
+			simulation_reset_requested.emit()
+			set_preview_time(0.0, true)
+	elif preview_time >= duration_sec - 0.002:
 		set_preview_time(0.0, true)
 	is_playing = true
 	_update_transport_visuals()
@@ -336,14 +345,26 @@ func _update_transport_visuals() -> void:
 
 func step_single_frame(dt: float = 1.0 / 60.0) -> void:
 	is_playing = false
+	_update_transport_visuals()
 	if preview_mode == PreviewMode.ISOLATED_SIMULATION:
-		simulation_time += dt
-		simulation_step_requested.emit(dt, simulation_time)
-		set_preview_time(fmod(simulation_time, duration_sec), true)
+		var next_sim: float = simulation_time + dt
+		if next_sim > duration_sec:
+			if is_loop_enabled():
+				simulation_time = 0.0
+				simulation_reset_requested.emit()
+				set_preview_time(0.0, true)
+				return
+			else:
+				next_sim = duration_sec
+		var step_d: float = maxf(0.0, next_sim - simulation_time)
+		simulation_time = next_sim
+		if step_d > 0.0001:
+			simulation_step_requested.emit(step_d, simulation_time)
+		set_preview_time(simulation_time, true)
 	else:
 		var next_t: float = preview_time + dt
 		if next_t > duration_sec:
-			next_t = 0.0 if (_loop_chk != null and _loop_chk.button_pressed) else duration_sec
+			next_t = 0.0 if is_loop_enabled() else duration_sec
 		set_preview_time(next_t, true)
 
 
@@ -390,13 +411,31 @@ func _process(delta: float) -> void:
 		return
 	var step_dt: float = minf(delta, 0.05) * playback_speed
 	if preview_mode == PreviewMode.ISOLATED_SIMULATION:
-		simulation_time += step_dt
+		var next_sim: float = simulation_time + step_dt
+		if next_sim >= duration_sec:
+			if is_loop_enabled():
+				# В зацикленном режиме честно перезапускаем симуляцию атаки с t=0 синхронно с playhead!
+				simulation_time = 0.0
+				simulation_reset_requested.emit()
+				set_preview_time(0.0, true)
+				return
+			else:
+				var rem_dt: float = maxf(0.0, duration_sec - simulation_time)
+				simulation_time = duration_sec
+				if rem_dt > 0.0001:
+					simulation_step_requested.emit(rem_dt, simulation_time)
+				is_playing = false
+				_update_transport_visuals()
+				playback_state_changed.emit(false)
+				set_preview_time(duration_sec, true)
+				return
+		simulation_time = next_sim
 		simulation_step_requested.emit(step_dt, simulation_time)
-		set_preview_time(fmod(simulation_time, duration_sec), true)
+		set_preview_time(simulation_time, true)
 	else:
 		var nt: float = preview_time + step_dt
 		if nt >= duration_sec:
-			if _loop_chk != null and _loop_chk.button_pressed:
+			if is_loop_enabled():
 				nt = fmod(nt, duration_sec)
 			else:
 				nt = duration_sec

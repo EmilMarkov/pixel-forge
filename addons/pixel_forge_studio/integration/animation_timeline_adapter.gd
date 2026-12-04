@@ -104,26 +104,34 @@ func validate_edit(item_id: String, new_start: float, new_end: float) -> Diction
 	return {"ok": true}
 
 
+var _drag_base_item_id: String = ""
+var _drag_base_snap: Dictionary = {}
+
+
 func capture_edit_snapshot(item_id: String) -> Variant:
 	if source_resource == null:
 		return {}
+	var snap: Dictionary = {}
 	if item_id.begins_with("ev:"):
 		var evs: Array = source_resource.get("events") as Array
-		return {"kind": "events", "data": evs.duplicate(true)}
-	if item_id.begins_with("key:"):
+		snap = {"kind": "events", "data": evs.duplicate(true)}
+	elif item_id.begins_with("key:"):
 		var kfs: Array = source_resource.get("keyframes") as Array
-		return {"kind": "keyframes", "data": kfs.duplicate(true)}
-	if item_id.begins_with("cn:"):
+		snap = {"kind": "keyframes", "data": _clone_keyframes_list(kfs)}
+	elif item_id.begins_with("cn:"):
 		var arr: Array = source_resource.get("contact_windows_near") as Array
-		return {"kind": "contact_windows_near", "data": arr.duplicate()}
-	if item_id.begins_with("cf:"):
+		snap = {"kind": "contact_windows_near", "data": arr.duplicate()}
+	elif item_id.begins_with("cf:"):
 		var arr2: Array = source_resource.get("contact_windows_far") as Array
-		return {"kind": "contact_windows_far", "data": arr2.duplicate()}
-	return {}
+		snap = {"kind": "contact_windows_far", "data": arr2.duplicate()}
+	# Кэшируем базовый снимок начала drag, чтобы сортировка при перетаскивании ключа через соседа НЕ сдвигала idx!
+	_drag_base_item_id = item_id
+	_drag_base_snap = _clone_snap(snap)
+	return snap
 
 
 func preview_edit(item_id: String, new_start: float, new_end: float) -> Variant:
-	var snap: Dictionary = capture_edit_snapshot(item_id) as Dictionary
+	var snap: Dictionary = _clone_snap(_drag_base_snap) if (_drag_base_item_id == item_id and not _drag_base_snap.is_empty()) else (capture_edit_snapshot(item_id) as Dictionary)
 	if snap.is_empty() or source_resource == null:
 		return snap
 	var dur: float = maxf(0.05, float(source_resource.get("duration")))
@@ -137,12 +145,36 @@ func preview_edit(item_id: String, new_start: float, new_end: float) -> Variant:
 		return snap
 	if kind == "events" or kind == "keyframes":
 		var entry: Dictionary = (data[idx] as Dictionary).duplicate(true)
+		if entry.has("pose") and entry["pose"] is Resource:
+			entry["pose"] = (entry["pose"] as Resource).duplicate(true)
 		entry["time"] = u0
 		data[idx] = entry
 	elif kind == "contact_windows_near" or kind == "contact_windows_far":
 		data[idx] = Vector2(u0, maxf(u0 + 0.02, u1))
 	snap["data"] = data
 	return snap
+
+
+static func _clone_keyframes_list(src: Array) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for d_v in src:
+		if d_v is Dictionary:
+			var d: Dictionary = (d_v as Dictionary).duplicate(true)
+			if d.has("pose") and d["pose"] is Resource:
+				d["pose"] = (d["pose"] as Resource).duplicate(true)
+			out.append(d)
+	return out
+
+
+static func _clone_snap(snap: Dictionary) -> Dictionary:
+	if snap.is_empty():
+		return {}
+	var kind: String = String(snap.get("kind", ""))
+	if kind == "keyframes":
+		return {"kind": kind, "data": _clone_keyframes_list(snap.get("data", []) as Array)}
+	if kind == "events":
+		return {"kind": kind, "data": (snap.get("data", []) as Array).duplicate(true)}
+	return {"kind": kind, "data": (snap.get("data", []) as Array).duplicate()}
 
 
 func apply_edit_snapshot(_item_id: String, snapshot: Variant) -> void:

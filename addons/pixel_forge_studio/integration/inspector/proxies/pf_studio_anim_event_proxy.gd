@@ -41,6 +41,8 @@ func bind(clip: Resource, idx: int, ur: PFStudioUndoRedoService = null, on_chang
 	event_index = idx
 	_ur_service = ur
 	_on_changed_cb = on_changed
+	if _ur_service != null:
+		_ur_service.retain_proxy(self)
 	refresh_from_source()
 
 
@@ -65,17 +67,29 @@ func _commit_to_source(action_name: String) -> void:
 	var evs_v: Variant = source_clip.get("events")
 	if not (evs_v is Array) or event_index >= (evs_v as Array).size():
 		return
-	var old_arr: Array = (evs_v as Array).duplicate(true)
-	var new_arr: Array = (evs_v as Array).duplicate(true)
+	var old_arr: Array[Dictionary] = _clone_dicts(evs_v as Array)
+	var new_arr: Array[Dictionary] = _clone_dicts(evs_v as Array)
 	var d: Dictionary = (new_arr[event_index] as Dictionary).duplicate(true)
 	d["name"] = event_name
 	d["time"] = normalized_time
 	d["category"] = category
 	new_arr[event_index] = d
-	if _ur_service != null:
-		_ur_service.commit_property_edit(action_name, source_clip, &"events", old_arr, new_arr, _on_changed_cb)
-	else:
-		source_clip.set("events", new_arr)
+	var post_cb := func() -> void:
+		if is_instance_valid(source_clip):
+			source_clip.emit_changed()
 		if _on_changed_cb.is_valid():
 			_on_changed_cb.call()
+	if _ur_service != null:
+		_ur_service.commit_property_edit(action_name, source_clip, &"events", old_arr, new_arr, post_cb)
+	else:
+		source_clip.set("events", new_arr)
+		post_cb.call()
 	resource_name = "Event: %s" % (event_name if event_name != "" else "#%d" % event_index)
+
+
+static func _clone_dicts(src: Array) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for d in src:
+		if d is Dictionary:
+			out.append((d as Dictionary).duplicate(true))
+	return out

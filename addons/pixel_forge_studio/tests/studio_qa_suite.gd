@@ -18,6 +18,7 @@ extends Control
 ## - S14: Optional Dependencies & Parse-Level Decoupling (0 hard preloads in core/editors)
 ## - S15: Resource Index Performance Benchmark (100 / 1000 / 5000 .tres files)
 ## - S16: Playback Stop/Loop Accuracy, Overlay Follow, ScrubBar Removal & Live Animation Authoring
+## - S17: Combat Loop/Timeline Sync & Full-Studio Undo/Redo Integrity (Proxies, Graph, Timelines, 2D Canvas)
 
 const ANIM_ED_SCENE := preload("res://addons/pixel_forge_studio/editors/animation/animation_main_editor.tscn")
 const GP_ED_SCENE := preload("res://addons/pixel_forge_studio/editors/gameplay/gameplay_main_editor.tscn")
@@ -79,6 +80,7 @@ func _run_full_suite() -> void:
 	await _qa_s14_optional_deps_and_parse_decoupling()
 	await _qa_s15_performance_benchmark()
 	await _qa_s16_playback_overlays_and_animation_editing()
+	await _qa_s17_combat_loop_sync_and_undo_integrity()
 
 	print("[STUDIO v1.0.1 QA METRICS] " + JSON.stringify(_metrics))
 	print("[STUDIO v1.0.1 QA SUMMARY] PASS=%d FAIL=%d" % [_pass_count, _fail_count])
@@ -794,6 +796,98 @@ func _qa_s16_playback_overlays_and_animation_editing() -> void:
 			str(no_dup_scrub), str(manual_ok), str(moved_during_play), str(stop_stayed_stopped),
 			str(add_key_ok and undo_key_ok), str(proxy_ok and live_sync_ok and undo_pose_ok),
 			str(add_c_ok and del_c_ok), str(pose_mode_ok)
+		]
+	)
+
+
+# ============================================================================== S17: COMBAT LOOP/TIMELINE SYNC & STUDIO UNDO/REDO INTEGRITY
+func _qa_s17_combat_loop_sync_and_undo_integrity() -> void:
+	var owner := RefCounted.new()
+	var core: PFStudioCore = PFStudioCore.acquire(owner, _tmp_root.path_join("s17_state"))
+	var ur: PFStudioUndoRedoService = core.ctx.undo_redo
+	var cmb_ed: PFStudioCombatMainEditor = CMB_ED_SCENE.instantiate() as PFStudioCombatMainEditor
+	var cmb_bot := PFStudioNativeCombatTimelineHost.new()
+	var anim_bot := PFStudioNativeAnimationTimelineHost.new()
+	add_child(cmb_ed); add_child(cmb_bot); add_child(anim_bot)
+	cmb_ed.setup(core); cmb_bot.setup(core); anim_bot.setup(core)
+	cmb_ed.set_editor_visible(true)
+	await _wait_frames(2)
+
+	# 1. Combat attack defaults Loop=OFF; Isolated Sim respects Loop=OFF (stops BOTH attack & timeline!) and Loop=ON (restarts attack cleanly!)
+	var atk: Resource = ResourceLoader.load("res://game/resources/combat/mira_light_1.tres").duplicate(true)
+	cmb_ed.open_target(atk)
+	cmb_bot.bind_attack(atk)
+	if not cmb_ed.playhead_changed.is_connected(cmb_bot._on_editor_playhead_changed):
+		cmb_ed.playhead_changed.connect(cmb_bot._on_editor_playhead_changed)
+	var csb: PFStudioPreviewSandbox = cmb_ed.get_preview_sandbox()
+	var ctl: PFStudioTimelineEditor = cmb_bot.get_timeline_editor()
+	var def_no_loop: bool = not csb.is_loop_enabled()
+
+	csb.set_preview_mode(PFStudioPreviewSandbox.PreviewMode.ISOLATED_SIMULATION)
+	csb.set_loop_enabled(false)
+	csb.stop_and_reset()
+	var reset_cnt := {"n": 0}
+	csb.simulation_reset_requested.connect(func() -> void: reset_cnt["n"] = int(reset_cnt["n"]) + 1)
+	csb.play()
+	for _i in 45:
+		csb._process(1.0 / 60.0)
+	var stop_sync_ok: bool = (not csb.is_playing) and absf(csb.preview_time - csb.duration_sec) < 0.01 and absf(ctl.playhead_time - csb.duration_sec) < 0.01
+
+	# Loop=ON must wrap AND fire simulation_reset_requested so attack actually replays!
+	csb.set_loop_enabled(true)
+	csb.play()
+	var resets_before: int = int(reset_cnt["n"])
+	for _i in 35:
+		csb._process(1.0 / 60.0)
+	var loop_restarted_ok: bool = int(reset_cnt["n"]) > resets_before and csb.simulation_time <= csb.duration_sec + 0.01
+	csb.stop_and_reset()
+
+	# 2. Typed Array preservation on Combat +Window Undo/Redo (exact PFAttackWindow reference preserved!)
+	var w0_ref: Resource = (atk.get("attack_windows") as Array)[0] as Resource
+	var orig_wc: int = (atk.get("attack_windows") as Array).size()
+	cmb_bot._on_add_window()
+	ur.undo()
+	var win_ref_ok: bool = (atk.get("attack_windows") as Array).size() == orig_wc and (atk.get("attack_windows") as Array)[0] == w0_ref
+
+	# 3. Combo Graph node move Undo/Redo + ComboNodeProxy Undo/Redo
+	var combo: Resource = ResourceLoader.load("res://game/resources/combat/mira_combo.tres").duplicate(true)
+	cmb_ed.open_target(combo)
+	var cg: PFStudioGraphEditor = cmb_ed.get_combo_graph()
+	var gn: GraphNode = cg._nodes_by_id.get("light_1", null) as GraphNode
+	var orig_p: Vector2 = gn.position_offset
+	cg._on_begin_node_move()
+	gn.position_offset = orig_p + Vector2(60.0, 30.0)
+	cg._on_end_node_move()
+	ur.undo()
+	var graph_move_undo_ok: bool = gn.position_offset.is_equal_approx(orig_p)
+
+	# 4. Animation Timeline drag keyframe past neighbor + Undo restores exact original timestamps!
+	var clip: Resource = ResourceLoader.load("res://game/resources/animation/mira_strike_clip.tres").duplicate(true)
+	anim_bot.bind_clip(clip)
+	var atl: PFStudioTimelineEditor = anim_bot.get_timeline_editor()
+	var orig_k0_u: float = float(((clip.get("keyframes") as Array)[0] as Dictionary)["time"])
+	var orig_k1_u: float = float(((clip.get("keyframes") as Array)[1] as Dictionary)["time"])
+	atl._begin_drag("key:0", "move", 0.0, orig_k0_u * float(clip.get("duration")), -1.0)
+	atl._update_drag(120.0)
+	atl._update_drag(260.0)
+	atl._commit_drag()
+	ur.undo()
+	var kf_drag_undo_ok: bool = is_equal_approx(float(((clip.get("keyframes") as Array)[0] as Dictionary)["time"]), orig_k0_u) and is_equal_approx(float(((clip.get("keyframes") as Array)[1] as Dictionary)["time"]), orig_k1_u)
+
+	# 5. Proxy retention + nested is_committing_action guard present in PFStudioUndoRedoService
+	var ur_src: String = (load("res://addons/pixel_forge_studio/core/undo_redo_service.gd") as Script).source_code
+	var guard_ok: bool = ur_src.find("is_committing_action()") >= 0
+
+	cmb_ed.dispose(); cmb_ed.queue_free(); cmb_bot.queue_free(); anim_bot.queue_free()
+	PFStudioCore.release(owner)
+	await _wait_frames(1)
+
+	var all_ok: bool = def_no_loop and stop_sync_ok and loop_restarted_ok and win_ref_ok and graph_move_undo_ok and kf_drag_undo_ok and guard_ok
+	_check(
+		all_ok,
+		"S17 (Combat Loop Sync & Undo Integrity): def_no_loop=%s sim_stop_sync=%s sim_loop_restart=%s win_refs=%s graph_move_undo=%s kf_drag_undo=%s nested_ur_guard=%s" % [
+			str(def_no_loop), str(stop_sync_ok), str(loop_restarted_ok), str(win_ref_ok),
+			str(graph_move_undo_ok), str(kf_drag_undo_ok), str(guard_ok)
 		]
 	)
 

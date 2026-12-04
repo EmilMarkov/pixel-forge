@@ -332,14 +332,19 @@ func set_display_mode(mode_idx: int) -> bool:
 
 ## Детерминированный шаг предпросмотра на точное время t_sec (ZERO двойного обновления и ZERO дрейфа времени!).
 func sample_at(t_sec: float) -> void:
+	var dur: float = get_active_clip_duration()
+	sample_normalized(clampf(t_sec / dur, 0.0, 1.0))
+
+
+## Детерминированный шаг предпросмотра по нормализованной фазе u_01 (0..1) — удобно для синхронизации атаки с длительностью PFAttackDefinition!
+func sample_normalized(u_01: float) -> void:
 	if controller == null or not is_instance_valid(controller) or animator == null or not is_instance_valid(animator):
 		return
 	var active_nm: String = String(animator.call("get_active_pose_clip_name", "base")) if animator.has_method("get_active_pose_clip_name") else ""
 	var is_pl: bool = bool(animator.call("is_pose_layer_playing", "base")) if animator.has_method("is_pose_layer_playing") else true
 	if current_clip_name != "" and ((not is_pl) or active_nm != current_clip_name):
 		animator.call("play_pose", current_clip_name, "base", 0.0, false, "ease_out", true)
-	var dur: float = get_active_clip_duration()
-	var u: float = clampf(t_sec / dur, 0.0, 1.0)
+	var u: float = clampf(u_01, 0.0, 1.0)
 	if animator.has_method("scrub_pose_layer"):
 		animator.call("scrub_pose_layer", "base", u)
 	if controller.has_method("step_pipeline"):

@@ -28,6 +28,7 @@ var _scope_mode: int = 0 # 0=Selected Actor, 1=Current Resource, 2=Project Libra
 var _resource_entries: Array[Dictionary] = []
 var _active_actor_ctx: Dictionary = {}
 var _active_resource: Resource = null
+var _watched_resource: Resource = null
 var _active_task_proxy: Resource = null
 var _syncing_ui: bool = false
 var _is_visible_screen: bool = false
@@ -80,6 +81,7 @@ func setup(core: PFStudioCore) -> void:
 
 
 func dispose() -> void:
+	_disconnect_watched_resource()
 	if _core != null:
 		if _core.active_actor_changed.is_connected(_on_core_actor_changed):
 			_core.active_actor_changed.disconnect(_on_core_actor_changed)
@@ -192,7 +194,31 @@ func refresh_resource_list() -> void:
 	_rebuild_flow_canvas()
 
 
+func _watch_active_resource(res: Resource) -> void:
+	if res == _watched_resource:
+		return
+	_disconnect_watched_resource()
+	_watched_resource = res
+	if _watched_resource != null and not _watched_resource.changed.is_connected(_on_active_resource_changed):
+		_watched_resource.changed.connect(_on_active_resource_changed)
+
+
+func _disconnect_watched_resource() -> void:
+	if _watched_resource != null and is_instance_valid(_watched_resource):
+		if _watched_resource.changed.is_connected(_on_active_resource_changed):
+			_watched_resource.changed.disconnect(_on_active_resource_changed)
+	_watched_resource = null
+
+
+func _on_active_resource_changed() -> void:
+	if _active_task_proxy != null and is_instance_valid(_active_task_proxy) and _active_task_proxy.has_method("refresh_from_source"):
+		_active_task_proxy.call("refresh_from_source")
+		_active_task_proxy.notify_property_list_changed()
+	_rebuild_flow_canvas()
+
+
 func _rebuild_flow_canvas() -> void:
+	_watch_active_resource(_active_resource)
 	if _flow_box == null:
 		return
 	for ch in _flow_box.get_children():

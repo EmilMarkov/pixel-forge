@@ -168,6 +168,8 @@ func bind(clip: Resource, idx: int, ur: PFStudioUndoRedoService = null, on_chang
 	key_index = idx
 	_ur_service = ur
 	_on_changed_cb = on_changed
+	if _ur_service != null:
+		_ur_service.retain_proxy(self)
 	refresh_from_source()
 
 

@@ -3,18 +3,24 @@ class_name PFStudioUndoRedoService
 extends RefCounted
 ## Единый сервис Undo/Redo поверх Godot EditorUndoRedoManager (с полноценным UndoRedo fallback вне редактора, §§25-26).
 ##
-## Поддерживает составные операции редактирования (Compound Editing Operations):
-##   begin_compound_edit(action_name, target_obj, apply_cb, initial_snapshot)
-##   preview_compound_edit(current_snapshot)
-##   commit_compound_edit(final_snapshot) -> строго 1 логическая Undo Action!
-##   cancel_compound_edit() -> откат к initial_snapshot без загрязнения истории!
+## Ключевые гарантии v1.0.1:
+## - Защита от вложенных транзакций (`_editor_ur.is_committing_action()`): при редактировании Proxy
+##   через штатный Godot Inspector не создаёт вложенный create_action() и не ломает стек Cmd+Z/Ctrl+Z!
+## - Сохраняет строгую типизацию Godot 4 массивов (Array[Dictionary], Array[Vector2], Array[PFAttackWindow])
+##   без создания оторванных копий подресурсов;
+## - Удерживает недавние Proxy-объекты в памяти, чтобы Cmd+Z работал даже после переключения выбора;
+## - Поддерживает составные операции редактирования (Compound Editing Operations):
+##   begin_compound_edit -> preview_compound_edit -> commit_compound_edit / cancel_compound_edit.
 
 signal history_changed(action_name: String)
+
+const MAX_RETAINED_PROXIES := 64
 
 var _editor_ur: EditorUndoRedoManager = null
 var _local_ur: UndoRedo = null
 var _action_count: int = 0
 var _revision_counter: int = 0
+var _retained_proxies: Array[Resource] = []
 
 # Состояние активной составной операции (например, перетаскивание интервала Timeline)
 var _compound_active: bool = false
@@ -40,6 +46,7 @@ func dispose() -> void:
 	_compound_on_commit_cb = Callable()
 	_compound_initial_state = null
 	_compound_last_state = null
+	_retained_proxies.clear()
 	if _local_ur != null and is_instance_valid(_local_ur):
 		_local_ur.free()
 	_local_ur = null
@@ -62,6 +69,18 @@ func get_committed_action_count() -> int:
 	return _action_count
 
 
+## Удерживает прокси-ресурс в кольцевом буфере, чтобы Undo-стек Godot мог откатить его после смены выделения.
+func retain_proxy(proxy: Resource) -> void:
+	if proxy == null:
+		return
+	var idx: int = _retained_proxies.find(proxy)
+	if idx >= 0:
+		_retained_proxies.remove_at(idx)
+	_retained_proxies.append(proxy)
+	while _retained_proxies.size() > MAX_RETAINED_PROXIES:
+		_retained_proxies.pop_front()
+
+
 func commit_property_edit(
 	action_name: String,
 	target: Object,
@@ -76,6 +95,17 @@ func commit_property_edit(
 		return false
 	var safe_old: Variant = _clone_if_mutable(old_value)
 	var safe_new: Variant = _clone_if_mutable(new_value)
+
+	# КРИТИЧНО: если Godot Inspector уже выполняет commit_action() на Proxy-объекте,
+	# НЕ создаём вложенный create_action() (это ломает стек Undo/Redo Godot 4!).
+	# Применяем изменение напрямую: штатная транзакция Inspector сама вызовет сеттер при Cmd+Z / Cmd+Shift+Z!
+	if _editor_ur != null and _editor_ur.is_committing_action():
+		target.set(property_name, safe_new)
+		if on_changed_cb.is_valid():
+			on_changed_cb.call()
+		_revision_counter += 1
+		history_changed.emit(action_name)
+		return true
 
 	if _editor_ur != null:
 		_editor_ur.create_action(action_name, UndoRedo.MERGE_DISABLE, target)
@@ -112,6 +142,12 @@ func commit_custom_action(
 ) -> bool:
 	if not do_cb.is_valid() or not undo_cb.is_valid():
 		return false
+	if _editor_ur != null and _editor_ur.is_committing_action():
+		do_cb.call()
+		_revision_counter += 1
+		history_changed.emit(action_name)
+		return true
+
 	if _editor_ur != null:
 		_editor_ur.create_action(action_name, UndoRedo.MERGE_DISABLE, context_obj)
 		_editor_ur.add_do_method(self, "_invoke_cb", do_cb)
@@ -225,13 +261,12 @@ func undo() -> bool:
 		_revision_counter += 1
 		history_changed.emit("undo")
 		return true
-	if _editor_ur != null and _editor_ur.has_method("get_history_undo_redo"):
-		var hist: UndoRedo = _editor_ur.get_history_undo_redo(EditorUndoRedoManager.GLOBAL_HISTORY)
-		if hist != null and hist.has_undo():
-			hist.undo()
-			_revision_counter += 1
-			history_changed.emit("undo")
-			return true
+	var hist: UndoRedo = _pick_editor_history_for(true)
+	if hist != null and hist.has_undo():
+		hist.undo()
+		_revision_counter += 1
+		history_changed.emit("undo")
+		return true
 	return false
 
 
@@ -243,26 +278,48 @@ func redo() -> bool:
 		_revision_counter += 1
 		history_changed.emit("redo")
 		return true
-	if _editor_ur != null and _editor_ur.has_method("get_history_undo_redo"):
-		var hist: UndoRedo = _editor_ur.get_history_undo_redo(EditorUndoRedoManager.GLOBAL_HISTORY)
-		if hist != null and hist.has_redo():
-			hist.redo()
-			_revision_counter += 1
-			history_changed.emit("redo")
-			return true
+	var hist: UndoRedo = _pick_editor_history_for(false)
+	if hist != null and hist.has_redo():
+		hist.redo()
+		_revision_counter += 1
+		history_changed.emit("redo")
+		return true
 	return false
 
 
 func has_undo() -> bool:
 	if _local_ur != null:
 		return _local_ur.has_undo()
-	return false
+	return _pick_editor_history_for(true) != null
 
 
 func has_redo() -> bool:
 	if _local_ur != null:
 		return _local_ur.has_redo()
-	return false
+	return _pick_editor_history_for(false) != null
+
+
+func _pick_editor_history_for(want_undo: bool) -> UndoRedo:
+	if _editor_ur == null or not _editor_ur.has_method("get_history_undo_redo"):
+		return null
+	var candidates: Array[UndoRedo] = []
+	var g_hist: UndoRedo = _editor_ur.get_history_undo_redo(EditorUndoRedoManager.GLOBAL_HISTORY)
+	if g_hist != null:
+		candidates.append(g_hist)
+	if Engine.is_editor_hint() and EditorInterface != null:
+		var root: Node = EditorInterface.get_edited_scene_root()
+		if root != null:
+			var sid: int = _editor_ur.get_object_history_id(root)
+			if sid != EditorUndoRedoManager.GLOBAL_HISTORY:
+				var s_hist: UndoRedo = _editor_ur.get_history_undo_redo(sid)
+				if s_hist != null:
+					candidates.append(s_hist)
+	for h in candidates:
+		if want_undo and h.has_undo():
+			return h
+		if (not want_undo) and h.has_redo():
+			return h
+	return null
 
 
 func _invoke_cb(cb: Callable) -> void:
@@ -270,9 +327,37 @@ func _invoke_cb(cb: Callable) -> void:
 		cb.call()
 
 
+## Типобезопасное клонирование: сохраняет типизированные Array[...] и НЕ создаёт оторванные копии Resource-элементов!
 static func _clone_if_mutable(v: Variant) -> Variant:
 	if v is Dictionary:
 		return (v as Dictionary).duplicate(true)
 	if v is Array:
-		return (v as Array).duplicate(true)
+		var arr: Array = v as Array
+		if arr.is_typed():
+			var elem_t: int = arr.get_typed_builtin()
+			if elem_t == TYPE_OBJECT:
+				return arr.duplicate(false)
+			if elem_t == TYPE_DICTIONARY:
+				var out_d := Array(arr, TYPE_DICTIONARY, &"", null)
+				out_d.clear()
+				for item in arr:
+					if item is Dictionary:
+						var dc: Dictionary = (item as Dictionary).duplicate(true)
+						if dc.has("pose") and dc["pose"] is Resource:
+							dc["pose"] = (dc["pose"] as Resource).duplicate(true)
+						out_d.append(dc)
+					else:
+						out_d.append(item)
+				return out_d
+			return arr.duplicate(false)
+		var out_u: Array = []
+		for item in arr:
+			if item is Dictionary:
+				var dc2: Dictionary = (item as Dictionary).duplicate(true)
+				if dc2.has("pose") and dc2["pose"] is Resource:
+					dc2["pose"] = (dc2["pose"] as Resource).duplicate(true)
+				out_u.append(dc2)
+			else:
+				out_u.append(item)
+		return out_u
 	return v

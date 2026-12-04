@@ -68,6 +68,7 @@ func setup(core: PFStudioCore) -> void:
 	)
 	_timeline.resource_edited.connect(func(_iid: String) -> void:
 		if _bound_editor != null and is_instance_valid(_bound_editor):
+			_bound_editor.notify_attack_mutated()
 			_bound_editor.set_playhead_from_timeline(_timeline.playhead_time)
 	)
 	tl_tab.add_child(_timeline)
@@ -85,9 +86,13 @@ func setup(core: PFStudioCore) -> void:
 
 
 func bind_attack(attack_res: Resource) -> void:
-	_active_attack = attack_res
 	if _timeline == null:
+		_active_attack = attack_res
 		return
+	if attack_res == _active_attack and _adapter != null and _adapter.source_resource == attack_res:
+		_timeline.rebuild_from_adapter()
+		return
+	_active_attack = attack_res
 	_adapter = PFStudioCombatTimelineAdapter.new()
 	_adapter.bind(attack_res, _core.ctx if _core != null else null)
 	var aid: String = String(attack_res.get("attack_id")) if attack_res != null else "(none)"
@@ -108,6 +113,8 @@ func _try_bind_main_editor() -> void:
 			_bound_editor = view
 			if not view.attack_changed.is_connected(_on_editor_attack_changed):
 				view.attack_changed.connect(_on_editor_attack_changed)
+			if not view.attack_mutated.is_connected(_on_editor_attack_mutated):
+				view.attack_mutated.connect(_on_editor_attack_mutated)
 			if not view.playhead_changed.is_connected(_on_editor_playhead_changed):
 				view.playhead_changed.connect(_on_editor_playhead_changed)
 			if not view.frame_inspector_updated.is_connected(_on_frame_inspector_updated):
@@ -116,6 +123,13 @@ func _try_bind_main_editor() -> void:
 
 func _on_editor_attack_changed(atk: Resource) -> void:
 	bind_attack(atk)
+
+
+func _on_editor_attack_mutated(atk: Resource) -> void:
+	if atk == _active_attack and _timeline != null:
+		_timeline.rebuild_from_adapter()
+	else:
+		bind_attack(atk)
 
 
 func _on_editor_playhead_changed(t: float) -> void:
@@ -142,17 +156,15 @@ func _on_add_window() -> void:
 	var win_scr: Script = _core.ctx.module_bridge.load_optional_script("res://addons/pixel_forge/combat/attacks/pf_attack_window.gd")
 	if win_scr == null:
 		return
-	var old_w: Array = (_active_attack.get("attack_windows") as Array).duplicate() if _active_attack.get("attack_windows") is Array else []
-	var new_w: Array = old_w.duplicate()
+	var old_w: Array = _clone_typed_array(_active_attack.get("attack_windows"))
+	var new_w: Array = _clone_typed_array(_active_attack.get("attack_windows"))
 	var w: Resource = win_scr.new() as Resource
 	w.set("window_id", "window_%d" % new_w.size())
 	var st: float = _timeline.playhead_time if _timeline != null else 0.05
 	w.set("start_time_sec", st)
 	w.set("end_time_sec", st + 0.08)
 	new_w.append(w)
-	_core.ctx.undo_redo.commit_property_edit("Add Attack Window", _active_attack, &"attack_windows", old_w, new_w, func() -> void:
-		if _timeline != null: _timeline.rebuild_from_adapter()
-	)
+	_core.ctx.undo_redo.commit_property_edit("Add Attack Window", _active_attack, &"attack_windows", old_w, new_w, Callable(self, "_on_attack_windows_changed"))
 	_core.inspect_object_natively(w, "combat_add_window")
 
 
@@ -163,14 +175,12 @@ func _on_duplicate_selected_window() -> void:
 	var src_w: Resource = it.get("source_ref", null) as Resource
 	if src_w == null or not PFStudioModuleBridge.is_script_class(src_w, "PFAttackWindow"):
 		return
-	var old_w: Array = (_active_attack.get("attack_windows") as Array).duplicate() if _active_attack.get("attack_windows") is Array else []
-	var new_w: Array = old_w.duplicate()
+	var old_w: Array = _clone_typed_array(_active_attack.get("attack_windows"))
+	var new_w: Array = _clone_typed_array(_active_attack.get("attack_windows"))
 	var copy_w: Resource = src_w.duplicate(true)
 	copy_w.set("window_id", String(src_w.get("window_id")) + "_copy")
 	new_w.append(copy_w)
-	_core.ctx.undo_redo.commit_property_edit("Duplicate Attack Window", _active_attack, &"attack_windows", old_w, new_w, func() -> void:
-		_timeline.rebuild_from_adapter()
-	)
+	_core.ctx.undo_redo.commit_property_edit("Duplicate Attack Window", _active_attack, &"attack_windows", old_w, new_w, Callable(self, "_on_attack_windows_changed"))
 	_core.inspect_object_natively(copy_w, "combat_dup_window")
 
 
@@ -181,11 +191,24 @@ func _on_delete_selected_window() -> void:
 	var src_w: Resource = it.get("source_ref", null) as Resource
 	if src_w == null or not PFStudioModuleBridge.is_script_class(src_w, "PFAttackWindow"):
 		return
-	var old_w: Array = (_active_attack.get("attack_windows") as Array).duplicate() if _active_attack.get("attack_windows") is Array else []
+	var old_w: Array = _clone_typed_array(_active_attack.get("attack_windows"))
 	if not old_w.has(src_w):
 		return
-	var new_w: Array = old_w.duplicate()
+	var new_w: Array = _clone_typed_array(_active_attack.get("attack_windows"))
 	new_w.erase(src_w)
-	_core.ctx.undo_redo.commit_property_edit("Delete Attack Window", _active_attack, &"attack_windows", old_w, new_w, func() -> void:
+	_core.ctx.undo_redo.commit_property_edit("Delete Attack Window", _active_attack, &"attack_windows", old_w, new_w, Callable(self, "_on_attack_windows_changed"))
+
+
+func _on_attack_windows_changed() -> void:
+	if _active_attack != null and is_instance_valid(_active_attack):
+		_active_attack.emit_changed()
+	if _timeline != null:
 		_timeline.rebuild_from_adapter()
-	)
+	if _bound_editor != null and is_instance_valid(_bound_editor):
+		_bound_editor.notify_attack_mutated()
+
+
+static func _clone_typed_array(v: Variant) -> Array:
+	if v is Array:
+		return (v as Array).duplicate(false)
+	return []

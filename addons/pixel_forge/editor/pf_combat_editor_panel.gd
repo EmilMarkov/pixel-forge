@@ -206,18 +206,26 @@ func _add_phase_spin(parent: HBoxContainer, lbl_txt: String, prop_name: String) 
 		if absf(old_v - v) < 0.0001:
 			return
 		if _undo_redo != null:
-			_undo_redo.create_action("Edit Attack " + prop_name)
+			_undo_redo.create_action("Edit Attack " + prop_name, UndoRedo.MERGE_DISABLE, _active_attack)
 			_undo_redo.add_do_property(_active_attack, prop_name, v)
 			_undo_redo.add_undo_property(_active_attack, prop_name, old_v)
+			_undo_redo.add_do_method(self, "_refresh_after_phase_edit", prop_name)
+			_undo_redo.add_undo_method(self, "_refresh_after_phase_edit", prop_name)
 			_undo_redo.commit_action()
 		else:
 			_active_attack.set(prop_name, v)
-		_rebuild_contract()
-		_sync_attack_controls()
-		attack_resource_modified.emit(_active_attack, prop_name)
+			_refresh_after_phase_edit(prop_name)
 	)
 	parent.add_child(sp)
 	return sp
+
+
+func _refresh_after_phase_edit(prop_name: String) -> void:
+	if _active_attack != null and is_instance_valid(_active_attack):
+		_active_attack.emit_changed()
+	_rebuild_contract()
+	_sync_attack_controls()
+	attack_resource_modified.emit(_active_attack, prop_name)
 
 
 func _populate_preset_attacks() -> void:

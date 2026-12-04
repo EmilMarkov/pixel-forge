@@ -53,6 +53,7 @@ var _pose_drag_joint: String = ""
 var _pose_drag_key_idx: int = -1
 var _hover_joint: String = ""
 var _drag_old_kfs: Array[Dictionary] = []
+var _active_keyframe_proxy: PFStudioPoseKeyframeProxy = null
 var _save_dialog: EditorFileDialog = null
 
 
@@ -362,6 +363,9 @@ func _on_active_clip_changed() -> void:
 		t_cur = _preview.preview_time
 	_rig.sample_at(t_cur)
 	_update_status_bar(t_cur)
+	if _active_keyframe_proxy != null and is_instance_valid(_active_keyframe_proxy) and _active_keyframe_proxy.source_clip == _active_clip_res:
+		_active_keyframe_proxy.refresh_from_source()
+		_active_keyframe_proxy.notify_property_list_changed()
 	if _preview != null:
 		_preview.request_redraw()
 	clip_mutated.emit(_active_clip_res)
@@ -680,6 +684,7 @@ func _inspect_keyframe_index(clip: Resource, idx: int) -> void:
 		if is_instance_valid(clip):
 			clip.emit_changed()
 	)
+	_active_keyframe_proxy = proxy
 	_core.inspect_object_natively(proxy, "animation_pose_keyframe")
 
 

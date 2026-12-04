@@ -11,6 +11,7 @@ extends VBoxContainer
 ## - Снизу: штатная нижняя панель Godot «PF Combat» (общий PFStudioTimelineEditor + Frame Inspector!).
 
 signal attack_changed(attack_res: Resource)
+signal attack_mutated(attack_res: Resource)
 signal playhead_changed(t_sec: float)
 signal frame_inspector_updated(summary: String, trace_text: String)
 
@@ -35,7 +36,9 @@ var _active_combo: Resource = null
 var _last_preview_state: Dictionary = {}
 var _classic_panel: Control = null
 var _syncing_ui: bool = false
+var _syncing_attack: bool = false
 var _is_visible_screen: bool = false
+var _watched_attack: Resource = null
 
 # Изолированная боевая симуляция в собственном World2D песочницы (§42)
 var _sim_attacker: Node2D = null
@@ -98,6 +101,7 @@ func setup(core: PFStudioCore) -> void:
 
 
 func dispose() -> void:
+	_disconnect_watched_attack()
 	if _core != null:
 		if _core.active_actor_changed.is_connected(_on_core_actor_changed):
 			_core.active_actor_changed.disconnect(_on_core_actor_changed)
@@ -254,11 +258,13 @@ func _rebuild_character_rig() -> void:
 func _sync_attack_to_tools() -> void:
 	if _active_combo != null and _combo_graph != null:
 		_combo_graph.load_combo_definition(_active_combo)
+	_watch_active_attack(_active_attack)
 	if _active_attack == null:
 		return
-	var tot: float = maxf(0.05, float(_active_attack.call("get_total_duration")) if _active_attack.has_method("get_total_duration") else 0.4)
+	var tot: float = _get_active_attack_duration()
 	if _preview != null:
 		_preview.set_duration(tot)
+		_preview.set_loop_enabled(false)
 	var clip_nm: String = String(_active_attack.get("animation_clip"))
 	if clip_nm != "":
 		_rig.select_clip(clip_nm)
@@ -272,10 +278,55 @@ func _sync_attack_to_tools() -> void:
 		_preview.request_redraw()
 
 
+func notify_attack_mutated() -> void:
+	_on_active_attack_changed()
+
+
+func _watch_active_attack(atk: Resource) -> void:
+	if atk == _watched_attack:
+		return
+	_disconnect_watched_attack()
+	_watched_attack = atk
+	if _watched_attack != null and not _watched_attack.changed.is_connected(_on_active_attack_changed):
+		_watched_attack.changed.connect(_on_active_attack_changed)
+
+
+func _disconnect_watched_attack() -> void:
+	if _watched_attack != null and is_instance_valid(_watched_attack):
+		if _watched_attack.changed.is_connected(_on_active_attack_changed):
+			_watched_attack.changed.disconnect(_on_active_attack_changed)
+	_watched_attack = null
+
+
+func _on_active_attack_changed() -> void:
+	if _syncing_attack or _active_attack == null or not is_instance_valid(_active_attack):
+		return
+	_syncing_attack = true
+	var tot: float = _get_active_attack_duration()
+	var t_cur: float = _preview.preview_time if _preview != null else 0.0
+	if _preview != null:
+		_preview.set_duration(tot)
+		t_cur = _preview.preview_time
+	_evaluate_static_preview_at(t_cur)
+	if _classic_panel != null and _classic_panel.has_method("set_active_attack"):
+		_classic_panel.call("set_active_attack", _active_attack, _active_combo)
+	if _preview != null:
+		_preview.request_redraw()
+	attack_mutated.emit(_active_attack)
+	_syncing_attack = false
+
+
+func _get_active_attack_duration() -> float:
+	if _active_attack == null:
+		return 0.4
+	return maxf(0.05, float(_active_attack.call("get_total_duration")) if _active_attack.has_method("get_total_duration") else 0.4)
+
+
 func _evaluate_static_preview_at(t: float) -> void:
 	if _active_attack == null or _core == null or _core.ctx == null:
 		return
-	_rig.sample_at(t)
+	var tot: float = _get_active_attack_duration()
+	_rig.sample_normalized(clampf(t / tot, 0.0, 1.0))
 	var c_scr: Script = _core.ctx.module_bridge.load_optional_script("res://addons/pixel_forge/combat/attacks/pf_combat_timeline_contract.gd")
 	if c_scr != null and c_scr.has_method("evaluate_preview_at"):
 		_last_preview_state = c_scr.call("evaluate_preview_at", _active_attack, t) as Dictionary
@@ -300,10 +351,14 @@ func run_isolated_simulation_burst() -> Dictionary:
 	_reset_isolated_simulation()
 	if _sim_attacker_combat == null:
 		return {"ok": false, "reason": "combat_runtime_unavailable"}
-	var tot: float = maxf(0.10, float(_active_attack.call("get_total_duration")))
-	var steps: int = clampi(int(ceilf(tot / (1.0 / 60.0))) + 2, 4, 90)
+	var tot: float = _get_active_attack_duration()
+	var dt: float = 1.0 / 60.0
+	var steps: int = clampi(int(ceilf(tot / dt)) + 2, 4, 90)
+	_preview.simulation_time = 0.0
 	for _i in steps:
-		_on_simulation_step(1.0 / 60.0, _preview.simulation_time)
+		_preview.simulation_time = minf(tot, _preview.simulation_time + dt)
+		_on_simulation_step(dt, _preview.simulation_time)
+	_preview.set_preview_time(tot, true)
 	_preview.request_redraw()
 	return {
 		"ok": true,
@@ -394,7 +449,10 @@ func _on_simulation_step(dt: float, sim_t: float) -> void:
 	if _sim_dummy_asc != null:
 		_sim_dummy_asc.call("step_gameplay_tick", dt)
 	_sim_attacker_combat.call("step_combat_tick", dt)
-	_rig.sample_at(sim_t)
+	var tot_sim: float = _get_active_attack_duration()
+	_rig.sample_normalized(clampf(sim_t / tot_sim, 0.0, 1.0))
+	if _preview != null:
+		_preview.request_redraw()
 
 	var traces_v: Variant = _sim_attacker_combat.call("get_last_sweep_traces")
 	if traces_v is Array and not (traces_v as Array).is_empty():

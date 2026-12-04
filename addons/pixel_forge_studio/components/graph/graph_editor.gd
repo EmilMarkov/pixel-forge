@@ -27,6 +27,7 @@ var _nodes_by_id: Dictionary = {}
 var _entry_index_by_node_id: Dictionary = {}
 var _dep_res_by_node_id: Dictionary = {}
 var _active_proxy: Resource = null
+var _move_start_positions: Dictionary = {}
 
 
 func _ready() -> void:
@@ -45,6 +46,8 @@ func _ready() -> void:
 		_graph.connection_request.connect(_on_connection_request)
 		_graph.disconnection_request.connect(_on_disconnection_request)
 		_graph.node_selected.connect(_on_graph_node_selected)
+		_graph.begin_node_move.connect(_on_begin_node_move)
+		_graph.end_node_move.connect(_on_end_node_move)
 
 
 func setup(ctx: PFStudioContext) -> void:
@@ -246,14 +249,55 @@ func _create_node(nid: String, title_txt: String, lines: Array[String], accent: 
 	return gn
 
 
+func _on_begin_node_move() -> void:
+	_move_start_positions.clear()
+	for nid_v in _nodes_by_id.keys():
+		var gn: GraphNode = _nodes_by_id[nid_v] as GraphNode
+		if gn != null and is_instance_valid(gn):
+			_move_start_positions[String(nid_v)] = gn.position_offset
+
+
+func _on_end_node_move() -> void:
+	if _move_start_positions.is_empty():
+		return
+	var end_positions: Dictionary = {}
+	var any_changed: bool = false
+	for nid_v in _move_start_positions.keys():
+		var nid: String = String(nid_v)
+		var gn: GraphNode = _nodes_by_id.get(nid, null) as GraphNode
+		if gn != null and is_instance_valid(gn):
+			end_positions[nid] = gn.position_offset
+			if not (gn.position_offset as Vector2).is_equal_approx(_move_start_positions[nid] as Vector2):
+				any_changed = true
+	var start_copy: Dictionary = _move_start_positions.duplicate(true)
+	_move_start_positions.clear()
+	if not any_changed or _ctx == null or _ctx.undo_redo == null:
+		return
+	var ctx_obj: Object = _combo_resource if _combo_resource != null else self
+	var apply_pos := func(pos_map: Dictionary) -> void:
+		for k in pos_map.keys():
+			var nid2: String = String(k)
+			var p: Vector2 = pos_map[k] as Vector2
+			_saved_positions[nid2] = p
+			var gn2: GraphNode = _nodes_by_id.get(nid2, null) as GraphNode
+			if gn2 != null and is_instance_valid(gn2):
+				gn2.position_offset = p
+	_ctx.undo_redo.commit_custom_action(
+		"Move Graph Nodes",
+		ctx_obj,
+		func() -> void: apply_pos.call(end_positions),
+		func() -> void: apply_pos.call(start_copy)
+	)
+
+
 func _on_connection_request(from_node: StringName, from_port: int, to_node: StringName, to_port: int) -> void:
 	if _read_only or _combo_resource == null or String(from_node) == String(to_node) or String(from_node) == "ENTRY":
 		return
 	var trans_raw: Variant = _combo_resource.get("transitions")
-	var old_trans: Array = (trans_raw as Array).duplicate(true) if trans_raw is Array else []
-	var new_trans: Array = old_trans.duplicate(true)
+	var old_trans: Array[Dictionary] = _clone_dicts_typed(trans_raw)
+	var new_trans: Array[Dictionary] = _clone_dicts_typed(trans_raw)
 	for tr in new_trans:
-		if tr is Dictionary and String(tr.get("from_node_id", "")) == String(from_node) and String(tr.get("to_node_id", "")) == String(to_node):
+		if String(tr.get("from_node_id", "")) == String(from_node) and String(tr.get("to_node_id", "")) == String(to_node):
 			_set_status("Transition %s -> %s already exists." % [String(from_node), String(to_node)])
 			return
 	new_trans.append({
@@ -277,12 +321,12 @@ func _on_disconnection_request(from_node: StringName, _from_port: int, to_node: 
 	if _read_only or _combo_resource == null or String(from_node) == "ENTRY":
 		return
 	var trans_raw: Variant = _combo_resource.get("transitions")
-	var old_trans: Array = (trans_raw as Array).duplicate(true) if trans_raw is Array else []
-	var new_trans: Array = []
+	var old_trans: Array[Dictionary] = _clone_dicts_typed(trans_raw)
+	var new_trans: Array[Dictionary] = []
 	for tr in old_trans:
-		if tr is Dictionary and String(tr.get("from_node_id", "")) == String(from_node) and String(tr.get("to_node_id", "")) == String(to_node):
+		if String(tr.get("from_node_id", "")) == String(from_node) and String(tr.get("to_node_id", "")) == String(to_node):
 			continue
-		new_trans.append(tr)
+		new_trans.append(tr.duplicate(true))
 	if new_trans.size() == old_trans.size():
 		return
 	if _ctx != null and _ctx.undo_redo != null:
@@ -294,6 +338,15 @@ func _on_disconnection_request(from_node: StringName, _from_port: int, to_node: 
 		_combo_resource.set("transitions", new_trans)
 		load_combo_definition(_combo_resource)
 		graph_modified.emit(_combo_resource)
+
+
+static func _clone_dicts_typed(v: Variant) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	if v is Array:
+		for d in (v as Array):
+			if d is Dictionary:
+				out.append((d as Dictionary).duplicate(true))
+	return out
 
 
 func _on_graph_node_selected(node: Node) -> void:

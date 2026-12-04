@@ -56,6 +56,10 @@ func setup(core: PFStudioCore) -> void:
 
 
 func set_actor_context(actor_ctx: Dictionary) -> void:
+	# Если инспектор переключился на дочерний узел ТОГО ЖЕ актора во время перетаскивания (HeroSkeleton / Hurtbox),
+	# НЕ сбрасываем текущее перетаскивание!
+	if _dragging and actor_ctx.get("actor_node", null) == _actor_ctx.get("actor_node", null) and actor_ctx.get("actor_node", null) != null:
+		return
 	if _dragging:
 		cancel_active_drag()
 	_actor_ctx = actor_ctx.duplicate(true)
@@ -153,13 +157,28 @@ func finish_drag() -> bool:
 	match _drag_kind:
 		"bone", "ik":
 			var sk: Node2D = _actor_ctx.get("skeleton", null) as Node2D
+			var ctrl: Node = _actor_ctx.get("anim_controller", null) as Node
+			var skin_n: Node2D = _actor_ctx.get("skin", null) as Node2D
 			if sk != null and is_instance_valid(sk) and ur != null and _drag_start_snapshot != null:
 				var cur_pose: Variant = sk.get("current_pose")
 				var end_pose: Variant = cur_pose.call("clone_pose") if (cur_pose != null and cur_pose.has_method("clone_pose")) else cur_pose
 				var start_p: Variant = _drag_start_snapshot
 				ur.begin_compound_edit("PF 2D Drag %s (%s)" % [_drag_kind.to_upper(), _drag_target_id], sk, func(v: Variant) -> void:
-					if is_instance_valid(sk) and sk.has_method("set_target_pose"):
-						sk.call("set_target_pose", v, true)
+					if is_instance_valid(ctrl):
+						ctrl.set("paused", true)
+					if is_instance_valid(sk):
+						sk.set("preview_idle_in_editor", false)
+						var pose_copy: Variant = v.call("clone_pose") if (v != null and v.has_method("clone_pose")) else v
+						if sk.has_method("set_target_pose"):
+							sk.call("set_target_pose", pose_copy, true)
+						if sk.has_method("solve"):
+							sk.call("solve")
+						if is_instance_valid(skin_n):
+							if skin_n.has_method("prepare_rendered_pose"):
+								skin_n.call("prepare_rendered_pose", sk, null)
+							if skin_n.has_method("sync_and_redraw"):
+								skin_n.call("sync_and_redraw", true)
+							skin_n.queue_redraw()
 						overlays_need_redraw.emit()
 				, start_p)
 				ur.commit_compound_edit(end_pose)
@@ -216,7 +235,17 @@ func cancel_active_drag() -> bool:
 		"bone", "ik":
 			var sk: Node2D = _actor_ctx.get("skeleton", null) as Node2D
 			if sk != null and is_instance_valid(sk) and _drag_start_snapshot != null and sk.has_method("set_target_pose"):
-				sk.call("set_target_pose", _drag_start_snapshot, true)
+				var pose_copy: Variant = _drag_start_snapshot.call("clone_pose") if _drag_start_snapshot.has_method("clone_pose") else _drag_start_snapshot
+				sk.call("set_target_pose", pose_copy, true)
+				if sk.has_method("solve"):
+					sk.call("solve")
+				var skin_n: Node2D = _actor_ctx.get("skin", null) as Node2D
+				if skin_n != null and is_instance_valid(skin_n):
+					if skin_n.has_method("prepare_rendered_pose"):
+						skin_n.call("prepare_rendered_pose", sk, null)
+					if skin_n.has_method("sync_and_redraw"):
+						skin_n.call("sync_and_redraw", true)
+					skin_n.queue_redraw()
 		"socket":
 			var prof: Resource = _actor_ctx.get("rig_profile", null) as Resource
 			if prof != null and _drag_start_snapshot is Dictionary:
@@ -431,22 +460,35 @@ func _try_begin_bone_drag(screen_pos: Vector2, handles: Array, kind: String, hit
 	if not (joints_v is Dictionary) or (joints_v as Dictionary).is_empty():
 		return false
 	var xf: Transform2D = _get_canvas_xf(xf_ov)
+	var best_jn: String = ""
+	var best_d: float = hit_r
 	for jn in handles:
+		if not (joints_v as Dictionary).has(String(jn)):
+			continue
 		var sp: Vector2 = xf * (sk.call("get_joint_world", String(jn)) as Vector2)
-		if sp.distance_to(screen_pos) <= hit_r:
-			_dragging = true
-			_drag_kind = kind
-			_drag_target_id = String(jn)
-			_selected_handle_id = String(jn)
-			_drag_target_obj = sk
-			var cp: Variant = sk.get("current_pose")
-			_drag_start_snapshot = cp.call("clone_pose") if (cp != null and cp.has_method("clone_pose")) else cp
-			if _core != null:
-				_core.inspect_object_natively(sk, "canvas_" + kind)
-			element_selected.emit(sk, _drag_target_id)
-			overlays_need_redraw.emit()
-			return true
-	return false
+		var d: float = sp.distance_to(screen_pos)
+		if d <= best_d:
+			best_d = d
+			best_jn = String(jn)
+	if best_jn == "":
+		return false
+	_dragging = true
+	_drag_kind = kind
+	_drag_target_id = best_jn
+	_selected_handle_id = best_jn
+	_drag_target_obj = sk
+	# Приостанавливаем авто-анимацию в 2D Editor, чтобы контроллер не перетирал позу после перетаскивания и Cmd+Z!
+	var ctrl: Node = _actor_ctx.get("anim_controller", null) as Node
+	if ctrl != null and is_instance_valid(ctrl):
+		ctrl.set("paused", true)
+	sk.set("preview_idle_in_editor", false)
+	var cp: Variant = sk.get("current_pose")
+	_drag_start_snapshot = cp.call("clone_pose") if (cp != null and cp.has_method("clone_pose")) else cp
+	if _core != null:
+		_core.inspect_object_natively(sk, "canvas_" + kind)
+	element_selected.emit(sk, _drag_target_id)
+	overlays_need_redraw.emit()
+	return true
 
 
 func _try_begin_socket_drag(screen_pos: Vector2, hit_r: float, xf_ov: Variant) -> bool:
@@ -454,21 +496,27 @@ func _try_begin_socket_drag(screen_pos: Vector2, hit_r: float, xf_ov: Variant) -
 	if prof == null:
 		return false
 	var xf: Transform2D = _get_canvas_xf(xf_ov)
+	var best_name: String = ""
+	var best_d: float = hit_r
 	for si in _get_actor_sockets_world():
 		var sp: Vector2 = xf * (si["world"] as Vector2)
-		if sp.distance_to(screen_pos) <= hit_r:
-			_dragging = true
-			_drag_kind = "socket"
-			_drag_target_id = String(si["name"])
-			_selected_handle_id = _drag_target_id
-			_drag_target_obj = prof
-			_drag_start_snapshot = _capture_socket_snapshot(prof)
-			if _core != null:
-				_core.inspect_object_natively(prof, "canvas_socket")
-			element_selected.emit(prof, _drag_target_id)
-			overlays_need_redraw.emit()
-			return true
-	return false
+		var d: float = sp.distance_to(screen_pos)
+		if d <= best_d:
+			best_d = d
+			best_name = String(si["name"])
+	if best_name == "":
+		return false
+	_dragging = true
+	_drag_kind = "socket"
+	_drag_target_id = best_name
+	_selected_handle_id = best_name
+	_drag_target_obj = prof
+	_drag_start_snapshot = _capture_socket_snapshot(prof)
+	if _core != null:
+		_core.inspect_object_natively(prof, "canvas_socket")
+	element_selected.emit(prof, _drag_target_id)
+	overlays_need_redraw.emit()
+	return true
 
 
 func _try_begin_hitbox_drag(screen_pos: Vector2, hit_r: float, xf_ov: Variant) -> bool:
@@ -591,6 +639,13 @@ func _apply_bone_ik_drag(jn: String, world_p: Vector2) -> void:
 		p.set("lean_deg", clampf(rad_to_deg(atan2(d.x, -d.y)), -35.0, 40.0))
 	if sk.has_method("solve"):
 		sk.call("solve")
+	var skin_n: Node2D = _actor_ctx.get("skin", null) as Node2D
+	if skin_n != null and is_instance_valid(skin_n):
+		if skin_n.has_method("prepare_rendered_pose"):
+			skin_n.call("prepare_rendered_pose", sk, null)
+		if skin_n.has_method("sync_and_redraw"):
+			skin_n.call("sync_and_redraw", true)
+		skin_n.queue_redraw()
 
 
 func _apply_socket_drag(sock_name: String, world_p: Vector2) -> void:
@@ -715,6 +770,7 @@ static func _restore_socket_snapshot(prof: Resource, snap: Dictionary) -> void:
 	prof.set("weapon_length", float(snap.get("weapon_length", 18.0)))
 	if prof.get("weapon_back_len") != null:
 		prof.set("weapon_back_len", float(snap.get("weapon_back_len", 0.0)))
+	prof.emit_changed()
 
 
 static func _capture_hitbox_snapshot(hb: Resource) -> Dictionary:
@@ -727,6 +783,7 @@ static func _capture_hitbox_snapshot(hb: Resource) -> Dictionary:
 static func _restore_hitbox_snapshot(hb: Resource, snap: Dictionary) -> void:
 	hb.set("local_offset", snap.get("local_offset", Vector2.ZERO))
 	hb.set("radius_px", float(snap.get("radius_px", 10.0)))
+	hb.emit_changed()
 
 
 static func _capture_hurtbox_snapshot(hu: Node2D) -> Dictionary:

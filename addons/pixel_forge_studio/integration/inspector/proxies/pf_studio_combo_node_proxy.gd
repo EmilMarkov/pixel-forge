@@ -63,6 +63,8 @@ func bind_entry(combo: Resource, idx: int, ur: PFStudioUndoRedoService = null, o
 	entry_index = idx
 	_ur_service = ur
 	_on_changed_cb = on_changed
+	if _ur_service != null:
+		_ur_service.retain_proxy(self)
 	refresh_from_source()
 
 
@@ -101,8 +103,8 @@ func _commit_to_source(action_name: String) -> void:
 	var arr_v: Variant = source_combo.get("entry_nodes")
 	if not (arr_v is Array) or entry_index >= (arr_v as Array).size():
 		return
-	var old_arr: Array = (arr_v as Array).duplicate(true)
-	var new_arr: Array = (arr_v as Array).duplicate(true)
+	var old_arr: Array[Dictionary] = _clone_dicts(arr_v as Array)
+	var new_arr: Array[Dictionary] = _clone_dicts(arr_v as Array)
 	var d: Dictionary = (new_arr[entry_index] as Dictionary).duplicate(true)
 	d["node_id"] = node_id
 	d["attack_id"] = attack_id
@@ -111,9 +113,21 @@ func _commit_to_source(action_name: String) -> void:
 	d["required_tags"] = required_tags
 	d["blocked_tags"] = blocked_tags
 	new_arr[entry_index] = d
-	if _ur_service != null:
-		_ur_service.commit_property_edit(action_name, source_combo, &"entry_nodes", old_arr, new_arr, _on_changed_cb)
-	else:
-		source_combo.set("entry_nodes", new_arr)
+	var post_cb := func() -> void:
+		if is_instance_valid(source_combo):
+			source_combo.emit_changed()
 		if _on_changed_cb.is_valid():
 			_on_changed_cb.call()
+	if _ur_service != null:
+		_ur_service.commit_property_edit(action_name, source_combo, &"entry_nodes", old_arr, new_arr, post_cb)
+	else:
+		source_combo.set("entry_nodes", new_arr)
+		post_cb.call()
+
+
+static func _clone_dicts(src: Array) -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for d in src:
+		if d is Dictionary:
+			out.append((d as Dictionary).duplicate(true))
+	return out
