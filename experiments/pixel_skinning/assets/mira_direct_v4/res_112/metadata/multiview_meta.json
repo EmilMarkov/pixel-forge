@@ -1,0 +1,1111 @@
+{
+  "version": "v4_direct_artwork",
+  "target_height_px": 112,
+  "native_master_height_px": 112,
+  "art_scale_vs_logic": 2.28571,
+  "scale_vs_native": 1.0,
+  "is_native_1to1": true,
+  "is_upscaled_from_native": false,
+  "parts": {
+    "head_000": {
+      "file": "heads/head_000.png",
+      "size": [
+        42,
+        36
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "capelet_000": {
+      "file": "capelets/capelet_000.png",
+      "size": [
+        50,
+        28
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "torso_000": {
+      "file": "torsos/torso_000.png",
+      "size": [
+        38,
+        42
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "pelvis_000": {
+      "file": "pelvis/pelvis_000.png",
+      "size": [
+        48,
+        42
+      ],
+      "provenance": "extracted_from_master (trouser opening cutout)"
+    },
+    "head_045": {
+      "file": "heads/head_045.png",
+      "size": [
+        42,
+        36
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "capelet_045": {
+      "file": "capelets/capelet_045.png",
+      "size": [
+        50,
+        28
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "torso_045": {
+      "file": "torsos/torso_045.png",
+      "size": [
+        38,
+        42
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "pelvis_045": {
+      "file": "pelvis/pelvis_045.png",
+      "size": [
+        48,
+        42
+      ],
+      "provenance": "extracted_from_master (trouser opening cutout)"
+    },
+    "head_090": {
+      "file": "heads/head_090.png",
+      "size": [
+        42,
+        36
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "capelet_090": {
+      "file": "capelets/capelet_090.png",
+      "size": [
+        50,
+        28
+      ],
+      "provenance": "additional_artwork (armless profile)"
+    },
+    "torso_090": {
+      "file": "torsos/torso_090.png",
+      "size": [
+        38,
+        42
+      ],
+      "provenance": "additional_artwork (armless torso)"
+    },
+    "pelvis_090": {
+      "file": "pelvis/pelvis_090.png",
+      "size": [
+        48,
+        42
+      ],
+      "provenance": "additional_artwork (armless pelvis)"
+    },
+    "coat_tail_090_side": {
+      "file": "coat_tails/coat_tail_090_side.png",
+      "size": [
+        44,
+        42
+      ],
+      "provenance": "additional_artwork (armless 90° coat tail)"
+    },
+    "coat_tail_045_f34": {
+      "file": "coat_tails/coat_tail_045_f34.png",
+      "size": [
+        44,
+        42
+      ],
+      "provenance": "additional_artwork (shared side coat tail)"
+    },
+    "coat_tail_000_split_rear": {
+      "file": "coat_tails/coat_tail_000_split_rear.png",
+      "size": [
+        44,
+        42
+      ],
+      "provenance": "transparent_for_front_split_skirt"
+    },
+    "head_135": {
+      "file": "heads/head_135.png",
+      "size": [
+        42,
+        36
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "capelet_135": {
+      "file": "capelets/capelet_135.png",
+      "size": [
+        50,
+        28
+      ],
+      "provenance": "additional_artwork (armless profile)"
+    },
+    "torso_135": {
+      "file": "torsos/torso_135.png",
+      "size": [
+        38,
+        42
+      ],
+      "provenance": "additional_artwork (armless torso)"
+    },
+    "pelvis_135": {
+      "file": "pelvis/pelvis_135.png",
+      "size": [
+        48,
+        42
+      ],
+      "provenance": "additional_artwork (armless pelvis)"
+    },
+    "coat_tail_135_b34": {
+      "file": "coat_tails/coat_tail_135_b34.png",
+      "size": [
+        44,
+        42
+      ],
+      "provenance": "additional_artwork + manual_correction (satchel removed for dynamic tool_bag)"
+    },
+    "head_180": {
+      "file": "heads/head_180.png",
+      "size": [
+        42,
+        36
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "capelet_180": {
+      "file": "capelets/capelet_180.png",
+      "size": [
+        50,
+        28
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "torso_180": {
+      "file": "torsos/torso_180.png",
+      "size": [
+        38,
+        42
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "pelvis_180": {
+      "file": "pelvis/pelvis_180.png",
+      "size": [
+        48,
+        42
+      ],
+      "provenance": "extracted_from_master (trouser opening cutout)"
+    },
+    "coat_tail_180_full_vent": {
+      "file": "coat_tails/coat_tail_180_full_vent.png",
+      "size": [
+        44,
+        42
+      ],
+      "provenance": "extracted_from_master + manual_correction (satchel removed for dynamic tool_bag)"
+    },
+    "head_225": {
+      "file": "heads/head_225.png",
+      "size": [
+        42,
+        36
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "capelet_225": {
+      "file": "capelets/capelet_225.png",
+      "size": [
+        50,
+        28
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "torso_225": {
+      "file": "torsos/torso_225.png",
+      "size": [
+        38,
+        42
+      ],
+      "provenance": "extracted_from_master + manual_correction (consistent L-shoulder->R-hip bandolier & R-hip satchel from Master 180°)"
+    },
+    "pelvis_225": {
+      "file": "pelvis/pelvis_225.png",
+      "size": [
+        48,
+        42
+      ],
+      "provenance": "extracted_from_master (trouser opening cutout)"
+    },
+    "head_270": {
+      "file": "heads/head_270.png",
+      "size": [
+        42,
+        36
+      ],
+      "provenance": "transformed_from_master (H-flip 270°)"
+    },
+    "capelet_270": {
+      "file": "capelets/capelet_270.png",
+      "size": [
+        50,
+        28
+      ],
+      "provenance": "additional_artwork (armless profile)"
+    },
+    "torso_270": {
+      "file": "torsos/torso_270.png",
+      "size": [
+        38,
+        42
+      ],
+      "provenance": "additional_artwork (armless torso)"
+    },
+    "pelvis_270": {
+      "file": "pelvis/pelvis_270.png",
+      "size": [
+        48,
+        42
+      ],
+      "provenance": "additional_artwork (armless pelvis)"
+    },
+    "head_315": {
+      "file": "heads/head_315.png",
+      "size": [
+        42,
+        36
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "capelet_315": {
+      "file": "capelets/capelet_315.png",
+      "size": [
+        50,
+        28
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "torso_315": {
+      "file": "torsos/torso_315.png",
+      "size": [
+        38,
+        42
+      ],
+      "provenance": "extracted_from_master + manual_correction (consistent L-shoulder->R-hip chest bandolier from Master 000°)"
+    },
+    "pelvis_315": {
+      "file": "pelvis/pelvis_315.png",
+      "size": [
+        48,
+        42
+      ],
+      "provenance": "extracted_from_master (trouser opening cutout)"
+    },
+    "tool_bag_180_full_clasp": {
+      "file": "tool_bags/tool_bag_180_full_clasp.png",
+      "size": [
+        22,
+        22
+      ],
+      "provenance": "extracted_from_master (satchel 180_full_clasp)"
+    },
+    "tool_bag_135_angled": {
+      "file": "tool_bags/tool_bag_135_angled.png",
+      "size": [
+        22,
+        22
+      ],
+      "provenance": "extracted_from_master (satchel 135_angled)"
+    },
+    "tool_bag_090_side": {
+      "file": "tool_bags/tool_bag_090_side.png",
+      "size": [
+        22,
+        22
+      ],
+      "provenance": "extracted_from_master (satchel 090_side)"
+    },
+    "tool_bag_045_front_edge": {
+      "file": "tool_bags/tool_bag_045_front_edge.png",
+      "size": [
+        22,
+        22
+      ],
+      "provenance": "extracted_from_master (satchel 045_front_edge)"
+    },
+    "tool_bag_000_edge": {
+      "file": "tool_bags/tool_bag_000_edge.png",
+      "size": [
+        22,
+        22
+      ],
+      "provenance": "extracted_from_master (satchel 000_edge)"
+    },
+    "arm_right_000_front": {
+      "file": "arms/arm_right_000_front.png",
+      "size": [
+        22,
+        40
+      ],
+      "provenance": "additional_artwork (att3/att2 straight sleeve front width)"
+    },
+    "arm_right_045_f34": {
+      "file": "arms/arm_right_045_f34.png",
+      "size": [
+        22,
+        40
+      ],
+      "provenance": "additional_artwork (att3/att2 isolated straight sleeve)"
+    },
+    "arm_right_090_side": {
+      "file": "arms/arm_right_090_side.png",
+      "size": [
+        22,
+        40
+      ],
+      "provenance": "additional_artwork (att3/att2 isolated straight sleeve)"
+    },
+    "arm_right_135_b34": {
+      "file": "arms/arm_right_135_b34.png",
+      "size": [
+        22,
+        40
+      ],
+      "provenance": "additional_artwork (att3/att2 isolated straight sleeve)"
+    },
+    "arm_right_180_back": {
+      "file": "arms/arm_right_180_back.png",
+      "size": [
+        22,
+        40
+      ],
+      "provenance": "additional_artwork (att3/att2 straight sleeve back-shaded)"
+    },
+    "arm_right_toward_cam": {
+      "file": "arms/arm_right_toward_cam.png",
+      "size": [
+        22,
+        40
+      ],
+      "provenance": "additional_artwork (foreshortened sleeve)"
+    },
+    "arm_left_000_front": {
+      "file": "arms/arm_left_000_front.png",
+      "size": [
+        22,
+        40
+      ],
+      "provenance": "additional_artwork (att3/att2 straight sleeve front width)"
+    },
+    "arm_left_045_f34": {
+      "file": "arms/arm_left_045_f34.png",
+      "size": [
+        22,
+        40
+      ],
+      "provenance": "additional_artwork (att3/att2 isolated straight sleeve)"
+    },
+    "arm_left_090_side": {
+      "file": "arms/arm_left_090_side.png",
+      "size": [
+        22,
+        40
+      ],
+      "provenance": "additional_artwork (att3/att2 isolated straight sleeve)"
+    },
+    "arm_left_135_b34": {
+      "file": "arms/arm_left_135_b34.png",
+      "size": [
+        22,
+        40
+      ],
+      "provenance": "additional_artwork (att3/att2 isolated straight sleeve)"
+    },
+    "arm_left_180_back": {
+      "file": "arms/arm_left_180_back.png",
+      "size": [
+        22,
+        40
+      ],
+      "provenance": "additional_artwork (att3/att2 straight sleeve back-shaded)"
+    },
+    "arm_left_toward_cam": {
+      "file": "arms/arm_left_toward_cam.png",
+      "size": [
+        22,
+        40
+      ],
+      "provenance": "additional_artwork (foreshortened sleeve)"
+    },
+    "hand_right_side_grip": {
+      "file": "hands/hand_right_side_grip.png",
+      "size": [
+        22,
+        22
+      ],
+      "provenance": "extracted_from_master (90° right gauntlet)"
+    },
+    "hand_right_front_knuckles": {
+      "file": "hands/hand_right_front_knuckles.png",
+      "size": [
+        22,
+        22
+      ],
+      "provenance": "additional_artwork (att2 straight cream gauntlet hand)"
+    },
+    "hand_right_three_quarter": {
+      "file": "hands/hand_right_three_quarter.png",
+      "size": [
+        22,
+        22
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "hand_right_back_hand": {
+      "file": "hands/hand_right_back_hand.png",
+      "size": [
+        22,
+        22
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "hand_right_open_palm": {
+      "file": "hands/hand_right_open_palm.png",
+      "size": [
+        22,
+        22
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "hand_right_toward_cam": {
+      "file": "hands/hand_right_toward_cam.png",
+      "size": [
+        22,
+        22
+      ],
+      "provenance": "additional_artwork (att3 cream gauntlet fist)"
+    },
+    "hand_left_side_grip": {
+      "file": "hands/hand_left_side_grip.png",
+      "size": [
+        22,
+        22
+      ],
+      "provenance": "additional_artwork (att3 brown glove + jade resonator)"
+    },
+    "hand_left_front_knuckles": {
+      "file": "hands/hand_left_front_knuckles.png",
+      "size": [
+        22,
+        22
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "hand_left_three_quarter": {
+      "file": "hands/hand_left_three_quarter.png",
+      "size": [
+        22,
+        22
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "hand_left_back_hand": {
+      "file": "hands/hand_left_back_hand.png",
+      "size": [
+        22,
+        22
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "hand_left_open_palm": {
+      "file": "hands/hand_left_open_palm.png",
+      "size": [
+        22,
+        22
+      ],
+      "provenance": "additional_artwork (att3 open palm left hand)"
+    },
+    "hand_left_toward_cam": {
+      "file": "hands/hand_left_toward_cam.png",
+      "size": [
+        22,
+        22
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "leg_near_000_front": {
+      "file": "legs/leg_near_000_front.png",
+      "size": [
+        26,
+        56
+      ],
+      "provenance": "additional_artwork (att3 un-occluded front burgundy leg + boot cuff)"
+    },
+    "leg_near_045_f34": {
+      "file": "legs/leg_near_045_f34.png",
+      "size": [
+        26,
+        56
+      ],
+      "provenance": "additional_artwork (att3 un-occluded leg)"
+    },
+    "leg_near_090_side": {
+      "file": "legs/leg_near_090_side.png",
+      "size": [
+        26,
+        56
+      ],
+      "provenance": "additional_artwork (att3 un-occluded full burgundy leg + boot cuff)"
+    },
+    "leg_near_135_b34": {
+      "file": "legs/leg_near_135_b34.png",
+      "size": [
+        26,
+        56
+      ],
+      "provenance": "additional_artwork (att3 un-occluded leg)"
+    },
+    "leg_near_180_back": {
+      "file": "legs/leg_near_180_back.png",
+      "size": [
+        26,
+        56
+      ],
+      "provenance": "additional_artwork (att3 un-occluded leg)"
+    },
+    "leg_near_toward_cam": {
+      "file": "legs/leg_near_toward_cam.png",
+      "size": [
+        26,
+        56
+      ],
+      "provenance": "additional_artwork (att3 un-occluded leg)"
+    },
+    "leg_far_000_front": {
+      "file": "legs/leg_far_000_front.png",
+      "size": [
+        26,
+        56
+      ],
+      "provenance": "additional_artwork (att3 un-occluded front burgundy leg + boot cuff)"
+    },
+    "leg_far_045_f34": {
+      "file": "legs/leg_far_045_f34.png",
+      "size": [
+        26,
+        56
+      ],
+      "provenance": "additional_artwork (att3 un-occluded leg)"
+    },
+    "leg_far_090_side": {
+      "file": "legs/leg_far_090_side.png",
+      "size": [
+        26,
+        56
+      ],
+      "provenance": "additional_artwork (att3 un-occluded full burgundy leg + boot cuff)"
+    },
+    "leg_far_135_b34": {
+      "file": "legs/leg_far_135_b34.png",
+      "size": [
+        26,
+        56
+      ],
+      "provenance": "additional_artwork (att3 un-occluded leg)"
+    },
+    "leg_far_180_back": {
+      "file": "legs/leg_far_180_back.png",
+      "size": [
+        26,
+        56
+      ],
+      "provenance": "additional_artwork (att3 un-occluded leg)"
+    },
+    "leg_far_toward_cam": {
+      "file": "legs/leg_far_toward_cam.png",
+      "size": [
+        26,
+        56
+      ],
+      "provenance": "additional_artwork (att3 un-occluded leg)"
+    },
+    "boot_near_000_front": {
+      "file": "boots/boot_near_000_front.png",
+      "size": [
+        28,
+        20
+      ],
+      "provenance": "extracted_from_master (0° boot foot)"
+    },
+    "boot_near_045_f34": {
+      "file": "boots/boot_near_045_f34.png",
+      "size": [
+        28,
+        20
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "boot_near_090_side_r": {
+      "file": "boots/boot_near_090_side_r.png",
+      "size": [
+        28,
+        20
+      ],
+      "provenance": "extracted_from_master (90° boot foot)"
+    },
+    "boot_near_135_b34": {
+      "file": "boots/boot_near_135_b34.png",
+      "size": [
+        28,
+        20
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "boot_near_180_back": {
+      "file": "boots/boot_near_180_back.png",
+      "size": [
+        28,
+        20
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "boot_near_225_b34_l": {
+      "file": "boots/boot_near_225_b34_l.png",
+      "size": [
+        28,
+        20
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "boot_near_270_side_l": {
+      "file": "boots/boot_near_270_side_l.png",
+      "size": [
+        28,
+        20
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "boot_near_315_f34_l": {
+      "file": "boots/boot_near_315_f34_l.png",
+      "size": [
+        28,
+        20
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "boot_near_sole_kick": {
+      "file": "boots/boot_near_sole_kick.png",
+      "size": [
+        28,
+        20
+      ],
+      "provenance": "additional_artwork (att3 ribbed boot sole)"
+    },
+    "boot_far_000_front": {
+      "file": "boots/boot_far_000_front.png",
+      "size": [
+        28,
+        20
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "boot_far_045_f34": {
+      "file": "boots/boot_far_045_f34.png",
+      "size": [
+        28,
+        20
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "boot_far_090_side_r": {
+      "file": "boots/boot_far_090_side_r.png",
+      "size": [
+        28,
+        20
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "boot_far_135_b34": {
+      "file": "boots/boot_far_135_b34.png",
+      "size": [
+        28,
+        20
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "boot_far_180_back": {
+      "file": "boots/boot_far_180_back.png",
+      "size": [
+        28,
+        20
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "boot_far_225_b34_l": {
+      "file": "boots/boot_far_225_b34_l.png",
+      "size": [
+        28,
+        20
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "boot_far_270_side_l": {
+      "file": "boots/boot_far_270_side_l.png",
+      "size": [
+        28,
+        20
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "boot_far_315_f34_l": {
+      "file": "boots/boot_far_315_f34_l.png",
+      "size": [
+        28,
+        20
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "boot_far_sole_kick": {
+      "file": "boots/boot_far_sole_kick.png",
+      "size": [
+        28,
+        20
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "tuning_fork_flat_broad": {
+      "file": "weapons/tuning_fork_flat_broad.png",
+      "size": [
+        30,
+        62
+      ],
+      "provenance": "extracted_from_master (weapon ref 1)"
+    },
+    "tuning_fork_angle_34": {
+      "file": "weapons/tuning_fork_angle_34.png",
+      "size": [
+        30,
+        62
+      ],
+      "provenance": "extracted_from_master (weapon ref 2)"
+    },
+    "tuning_fork_edge_on": {
+      "file": "weapons/tuning_fork_edge_on.png",
+      "size": [
+        30,
+        62
+      ],
+      "provenance": "extracted_from_master (weapon ref 3)"
+    },
+    "tuning_fork_vertical_34": {
+      "file": "weapons/tuning_fork_vertical_34.png",
+      "size": [
+        30,
+        62
+      ],
+      "provenance": "extracted_from_master"
+    },
+    "tuning_fork_toward_cam": {
+      "file": "weapons/tuning_fork_toward_cam.png",
+      "size": [
+        30,
+        62
+      ],
+      "provenance": "additional_artwork (att3 foreshortened brass tuning fork)"
+    },
+    "tuning_fork_away_cam": {
+      "file": "weapons/tuning_fork_away_cam.png",
+      "size": [
+        30,
+        62
+      ],
+      "provenance": "transformed_from_master (receding perspective scale)"
+    }
+  },
+  "anchors": {
+    "arm": {
+      "u_start": 5.0,
+      "u_joint": 20.0,
+      "u_end": 34.0,
+      "v_center": 11.0,
+      "pad_start": 4.0,
+      "pad_end": 3.5
+    },
+    "leg": {
+      "u_start": 5.0,
+      "u_joint": 27.5,
+      "u_end": 50.0,
+      "v_center": 13.0,
+      "pad_start": 4.5,
+      "pad_end": 4.0
+    },
+    "torso": {
+      "u_start": 4.0,
+      "u_joint": 19.5,
+      "u_end": 35.0,
+      "v_center": 19.0,
+      "pad_start": 3.5,
+      "pad_end": 3.5
+    },
+    "pelvis": {
+      "u_start": 5.0,
+      "u_joint": 20.0,
+      "u_end": 37.0,
+      "v_center": 24.0,
+      "pad_start": 3.0,
+      "pad_end": 4.5
+    },
+    "capelet": {
+      "u_start": 5.0,
+      "u_joint": 25.0,
+      "u_end": 45.0,
+      "v_center": 14.0,
+      "pad_start": 4.0,
+      "pad_end": 4.0
+    },
+    "coat_tail": {
+      "u_start": 3.0,
+      "u_end": 37.0,
+      "v_center": 22.0,
+      "pad_start": 3.0,
+      "pad_end": 4.5
+    },
+    "hand": {
+      "pivot": [
+        11.0,
+        5.0
+      ]
+    },
+    "boot": {
+      "pivot_r": [
+        12.0,
+        5.0
+      ],
+      "pivot_c": [
+        14.0,
+        5.0
+      ],
+      "pivot_l": [
+        16.0,
+        5.0
+      ]
+    },
+    "tool_bag": {
+      "pivot": [
+        11.0,
+        4.0
+      ]
+    },
+    "tuning_fork": {
+      "pivot_x": 15.0,
+      "butt_y": 5.0,
+      "tip_y": 56.0,
+      "tip_y_toward": 46.0,
+      "tip_y_away": 42.0
+    }
+  },
+  "landmarks": {
+    "heads": {
+      "000": {
+        "left_edge": 10.0,
+        "nose_x": 20.0,
+        "right_edge": 32.0,
+        "face_vis": 1.0,
+        "pivot": [
+          21.0,
+          28.0
+        ]
+      },
+      "045": {
+        "left_edge": 5.0,
+        "nose_x": 27.0,
+        "right_edge": 35.0,
+        "face_vis": 1.0,
+        "pivot": [
+          21.0,
+          28.0
+        ]
+      },
+      "090": {
+        "left_edge": 4.0,
+        "nose_x": 36.0,
+        "right_edge": 37.0,
+        "face_vis": 1.0,
+        "pivot": [
+          21.0,
+          28.0
+        ]
+      },
+      "135": {
+        "left_edge": 6.0,
+        "nose_x": 32.0,
+        "right_edge": 35.0,
+        "face_vis": 1.0,
+        "pivot": [
+          21.0,
+          28.0
+        ]
+      },
+      "180": {
+        "left_edge": 10.0,
+        "nose_x": 21.0,
+        "right_edge": 32.0,
+        "face_vis": 0.0,
+        "pivot": [
+          21.0,
+          28.0
+        ]
+      },
+      "225": {
+        "left_edge": 8.0,
+        "nose_x": 13.5,
+        "right_edge": 37.0,
+        "face_vis": 1.0,
+        "pivot": [
+          21.0,
+          28.0
+        ]
+      },
+      "270": {
+        "left_edge": 5.0,
+        "nose_x": 6.0,
+        "right_edge": 37.0,
+        "face_vis": 1.0,
+        "pivot": [
+          21.0,
+          28.0
+        ]
+      },
+      "315": {
+        "left_edge": 8.0,
+        "nose_x": 15.0,
+        "right_edge": 37.0,
+        "face_vis": 1.0,
+        "pivot": [
+          21.0,
+          28.0
+        ]
+      }
+    },
+    "torsos": {
+      "000": {
+        "left_edge": -12.0,
+        "front_trim_x": -4.0,
+        "back_seam_x": -1.5,
+        "right_edge": 9.0,
+        "front_visible": 1.0
+      },
+      "045": {
+        "left_edge": -12.0,
+        "front_trim_x": 2.0,
+        "back_seam_x": 0.0,
+        "right_edge": 12.0,
+        "front_visible": 1.0
+      },
+      "090": {
+        "left_edge": -8.0,
+        "front_trim_x": 2.5,
+        "back_seam_x": 2.5,
+        "right_edge": 13.0,
+        "front_visible": 0.0
+      },
+      "135": {
+        "left_edge": -13.0,
+        "front_trim_x": 0.0,
+        "back_seam_x": 0.0,
+        "right_edge": 13.0,
+        "front_visible": 0.0
+      },
+      "180": {
+        "left_edge": -12.0,
+        "front_trim_x": 0.0,
+        "back_seam_x": 0.0,
+        "right_edge": 12.0,
+        "front_visible": 0.0
+      },
+      "225": {
+        "left_edge": -12.0,
+        "front_trim_x": 0.0,
+        "back_seam_x": 0.0,
+        "right_edge": 12.0,
+        "front_visible": 0.0
+      },
+      "270": {
+        "left_edge": -13.0,
+        "front_trim_x": -3.0,
+        "back_seam_x": -3.0,
+        "right_edge": 7.0,
+        "front_visible": 0.0
+      },
+      "315": {
+        "left_edge": -12.0,
+        "front_trim_x": -5.0,
+        "back_seam_x": -0.5,
+        "right_edge": 11.0,
+        "front_visible": 1.0
+      }
+    },
+    "pelvis": {
+      "000": {
+        "left_edge": -19.0,
+        "buckle_x": -0.5,
+        "right_edge": 18.0,
+        "buckle_vis": 0.0
+      },
+      "045": {
+        "left_edge": -18.0,
+        "buckle_x": 0.0,
+        "right_edge": 18.0,
+        "buckle_vis": 0.0
+      },
+      "090": {
+        "left_edge": -10.0,
+        "buckle_x": 2.0,
+        "right_edge": 14.0,
+        "buckle_vis": 0.0
+      },
+      "135": {
+        "left_edge": -12.0,
+        "buckle_x": 0.5,
+        "right_edge": 13.0,
+        "buckle_vis": 0.0
+      },
+      "180": {
+        "left_edge": -13.0,
+        "buckle_x": 0.0,
+        "right_edge": 13.0,
+        "buckle_vis": 0.0
+      },
+      "225": {
+        "left_edge": -14.0,
+        "buckle_x": -0.5,
+        "right_edge": 13.0,
+        "buckle_vis": 0.0
+      },
+      "270": {
+        "left_edge": -15.0,
+        "buckle_x": -3.0,
+        "right_edge": 9.0,
+        "buckle_vis": 0.0
+      },
+      "315": {
+        "left_edge": -18.0,
+        "buckle_x": 0.5,
+        "right_edge": 19.0,
+        "buckle_vis": 0.0
+      }
+    }
+  },
+  "provenance_summary": {
+    "primary_source": "experiments/pixel_skinning/assets/mira_multiview_v3/turnaround/mira_master_turnaround.png",
+    "secondary_hidden_surface_sources": [
+      "experiments/pixel_skinning/assets/mira_direct_v4/sources/mira_components_att2.jpg",
+      "experiments/pixel_skinning/assets/mira_direct_v4/sources/mira_components_att3.jpg"
+    ],
+    "programmatic_character_redrawing": false,
+    "detected_native_grid_pitch_px": 2.866,
+    "detected_native_height_px": 112
+  }
+}

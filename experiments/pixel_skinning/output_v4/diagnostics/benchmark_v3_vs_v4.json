@@ -1,0 +1,146 @@
+{
+  "assets_and_memory": {
+    "v3_orig": {
+      "load_ms": 75.33,
+      "masks": 72,
+      "subvp_size": [
+        112,
+        104
+      ],
+      "textures": 109,
+      "vram_kb": 1555.3
+    },
+    "v4_direct_112": {
+      "disk_kb": 114.2,
+      "load_ms": 10.74,
+      "subvp_size": [
+        256,
+        238
+      ],
+      "textures": 102,
+      "vram_kb": 464.6
+    },
+    "v4_direct_50": {
+      "disk_kb": 38.1,
+      "load_ms": 8.24,
+      "subvp_size": [
+        115,
+        107
+      ],
+      "textures": 102,
+      "vram_kb": 93.0
+    },
+    "v4_direct_96": {
+      "disk_kb": 91.2,
+      "load_ms": 9.17,
+      "subvp_size": [
+        220,
+        204
+      ],
+      "textures": 102,
+      "vram_kb": 341.8
+    }
+  },
+  "benchmarks": [
+    {
+      "characters": 1,
+      "cpu_skin_update_avg_ms": 0.442,
+      "cpu_skin_update_per_char_ms": 0.442,
+      "frame_wall_cpu_plus_gpu_avg_ms": 8.46,
+      "frame_wall_cpu_plus_gpu_p95_ms": 11.22,
+      "version": "v3_orig"
+    },
+    {
+      "characters": 10,
+      "cpu_skin_update_avg_ms": 3.322,
+      "cpu_skin_update_per_char_ms": 0.332,
+      "frame_wall_cpu_plus_gpu_avg_ms": 9.5,
+      "frame_wall_cpu_plus_gpu_p95_ms": 10.13,
+      "version": "v3_orig"
+    },
+    {
+      "characters": 25,
+      "cpu_skin_update_avg_ms": 8.466,
+      "cpu_skin_update_per_char_ms": 0.339,
+      "frame_wall_cpu_plus_gpu_avg_ms": 24.09,
+      "frame_wall_cpu_plus_gpu_p95_ms": 25.02,
+      "version": "v3_orig"
+    },
+    {
+      "characters": 1,
+      "cpu_skin_update_avg_ms": 0.391,
+      "cpu_skin_update_per_char_ms": 0.391,
+      "frame_wall_cpu_plus_gpu_avg_ms": 8.31,
+      "frame_wall_cpu_plus_gpu_p95_ms": 8.77,
+      "version": "v4_50"
+    },
+    {
+      "characters": 10,
+      "cpu_skin_update_avg_ms": 2.772,
+      "cpu_skin_update_per_char_ms": 0.277,
+      "frame_wall_cpu_plus_gpu_avg_ms": 8.27,
+      "frame_wall_cpu_plus_gpu_p95_ms": 8.92,
+      "version": "v4_50"
+    },
+    {
+      "characters": 25,
+      "cpu_skin_update_avg_ms": 6.868,
+      "cpu_skin_update_per_char_ms": 0.275,
+      "frame_wall_cpu_plus_gpu_avg_ms": 19.8,
+      "frame_wall_cpu_plus_gpu_p95_ms": 20.78,
+      "version": "v4_50"
+    },
+    {
+      "characters": 1,
+      "cpu_skin_update_avg_ms": 0.426,
+      "cpu_skin_update_per_char_ms": 0.426,
+      "frame_wall_cpu_plus_gpu_avg_ms": 9.5,
+      "frame_wall_cpu_plus_gpu_p95_ms": 12.59,
+      "version": "v4_96"
+    },
+    {
+      "characters": 10,
+      "cpu_skin_update_avg_ms": 2.741,
+      "cpu_skin_update_per_char_ms": 0.274,
+      "frame_wall_cpu_plus_gpu_avg_ms": 8.28,
+      "frame_wall_cpu_plus_gpu_p95_ms": 8.58,
+      "version": "v4_96"
+    },
+    {
+      "characters": 25,
+      "cpu_skin_update_avg_ms": 6.9,
+      "cpu_skin_update_per_char_ms": 0.276,
+      "frame_wall_cpu_plus_gpu_avg_ms": 19.81,
+      "frame_wall_cpu_plus_gpu_p95_ms": 21.29,
+      "version": "v4_96"
+    },
+    {
+      "characters": 1,
+      "cpu_skin_update_avg_ms": 0.47,
+      "cpu_skin_update_per_char_ms": 0.47,
+      "frame_wall_cpu_plus_gpu_avg_ms": 8.3,
+      "frame_wall_cpu_plus_gpu_p95_ms": 8.63,
+      "version": "v4_112"
+    },
+    {
+      "characters": 10,
+      "cpu_skin_update_avg_ms": 2.771,
+      "cpu_skin_update_per_char_ms": 0.277,
+      "frame_wall_cpu_plus_gpu_avg_ms": 8.2,
+      "frame_wall_cpu_plus_gpu_p95_ms": 8.84,
+      "version": "v4_112"
+    },
+    {
+      "characters": 25,
+      "cpu_skin_update_avg_ms": 6.998,
+      "cpu_skin_update_per_char_ms": 0.28,
+      "frame_wall_cpu_plus_gpu_avg_ms": 20.02,
+      "frame_wall_cpu_plus_gpu_p95_ms": 20.95,
+      "version": "v4_112"
+    }
+  ],
+  "godot_version": "4.7.2-stable (official)",
+  "gpu_adapter": "Apple M5 Pro (Apple9)",
+  "os_name": "macOS",
+  "rendering_method": "forward_plus"
+}
