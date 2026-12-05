@@ -1,0 +1,198 @@
+{
+  "version": "v5_algorithmic_direct_artwork",
+  "artifact_sizes_mb": {
+    "pixel_skinning_comparison_v5.gif": 9.72,
+    "pixel_skinning_comparison_v5.webp": 6.35,
+    "mira_hero_showcase_v5.gif": 3.61,
+    "mira_hero_showcase_v5.webp": 2.07,
+    "pixel_skinning_run_v5.gif": 1.16,
+    "pixel_skinning_roll_v5.gif": 1.05,
+    "pixel_skinning_combo_v5.gif": 2.2,
+    "pixel_skinning_aerial_kick_v5.gif": 1.97,
+    "pixel_skinning_whirling_assault_v5.gif": 1.95,
+    "mira_ablation_algorithms_v5.gif": 3.5,
+    "mira_timing_and_smear_v5.gif": 2.94,
+    "mira_multiview_rotation_v5.gif": 1.28,
+    "mira_25d_lighting_v5.gif": 2.26
+  },
+  "stability_metrics_112px_native": {
+    "rotation360_100f": {
+      "v4_direct_112": {
+        "frames_analyzed": 100,
+        "avg_opaque_pixels": 3313.9,
+        "aba_boiling_flicker_rate_pct": 0.614,
+        "aba_boiling_pixels_per_frame": 21.37,
+        "frame_to_frame_change_rate_pct": 16.78,
+        "mean_overlap_rgb_delta": 14.99,
+        "orphan_burrs_1px_avg_per_frame": 3.33,
+        "orphan_burrs_1px_max": 11,
+        "interior_pinholes_1px_avg_per_frame": 3.37,
+        "outline_2x2_blobs_avg_per_frame": 163.3
+      },
+      "v5_algorithmic_112": {
+        "frames_analyzed": 100,
+        "avg_opaque_pixels": 3438.7,
+        "aba_boiling_flicker_rate_pct": 0.739,
+        "aba_boiling_pixels_per_frame": 26.46,
+        "frame_to_frame_change_rate_pct": 16.49,
+        "mean_overlap_rgb_delta": 15.11,
+        "orphan_burrs_1px_avg_per_frame": 0.0,
+        "orphan_burrs_1px_max": 0,
+        "interior_pinholes_1px_avg_per_frame": 0.61,
+        "outline_2x2_blobs_avg_per_frame": 105.49
+      }
+    },
+    "dynamic_combat_run_40f": {
+      "v4_direct_112": {
+        "frames_analyzed": 40,
+        "avg_opaque_pixels": 3669.2,
+        "aba_boiling_flicker_rate_pct": 10.793,
+        "aba_boiling_pixels_per_frame": 590.39,
+        "frame_to_frame_change_rate_pct": 70.57,
+        "mean_overlap_rgb_delta": 79.25,
+        "orphan_burrs_1px_avg_per_frame": 4.85,
+        "orphan_burrs_1px_max": 10,
+        "interior_pinholes_1px_avg_per_frame": 8.5,
+        "outline_2x2_blobs_avg_per_frame": 156.0
+      },
+      "v5_algorithmic_112": {
+        "frames_analyzed": 40,
+        "avg_opaque_pixels": 3735.2,
+        "aba_boiling_flicker_rate_pct": 10.371,
+        "aba_boiling_pixels_per_frame": 568.63,
+        "frame_to_frame_change_rate_pct": 70.51,
+        "mean_overlap_rgb_delta": 74.09,
+        "orphan_burrs_1px_avg_per_frame": 0.0,
+        "orphan_burrs_1px_max": 0,
+        "interior_pinholes_1px_avg_per_frame": 2.52,
+        "outline_2x2_blobs_avg_per_frame": 99.95
+      }
+    }
+  },
+  "gpu_benchmark": {
+    "assets_and_memory": {
+      "v4_112": {
+        "load_ms": 8.92,
+        "textures": 102,
+        "vram_kb": 464.6
+      },
+      "v4_50": {
+        "load_ms": 15.92,
+        "textures": 102,
+        "vram_kb": 93.0
+      },
+      "v5_112": {
+        "load_ms": 16.42,
+        "textures": 204,
+        "vram_kb": 929.2
+      },
+      "v5_50": {
+        "load_ms": 27.36,
+        "textures": 204,
+        "vram_kb": 186.0
+      }
+    },
+    "benchmarks": [
+      {
+        "characters": 1,
+        "cpu_skin_update_avg_ms": 0.395,
+        "cpu_skin_update_per_char_ms": 0.395,
+        "frame_wall_cpu_plus_gpu_avg_ms": 8.5,
+        "frame_wall_cpu_plus_gpu_p95_ms": 13.12,
+        "version": "v4_50"
+      },
+      {
+        "characters": 10,
+        "cpu_skin_update_avg_ms": 2.719,
+        "cpu_skin_update_per_char_ms": 0.272,
+        "frame_wall_cpu_plus_gpu_avg_ms": 9.0,
+        "frame_wall_cpu_plus_gpu_p95_ms": 11.89,
+        "version": "v4_50"
+      },
+      {
+        "characters": 25,
+        "cpu_skin_update_avg_ms": 6.792,
+        "cpu_skin_update_per_char_ms": 0.272,
+        "frame_wall_cpu_plus_gpu_avg_ms": 19.55,
+        "frame_wall_cpu_plus_gpu_p95_ms": 20.72,
+        "version": "v4_50"
+      },
+      {
+        "characters": 1,
+        "cpu_skin_update_avg_ms": 0.699,
+        "cpu_skin_update_per_char_ms": 0.699,
+        "frame_wall_cpu_plus_gpu_avg_ms": 8.32,
+        "frame_wall_cpu_plus_gpu_p95_ms": 9.15,
+        "version": "v5_50"
+      },
+      {
+        "characters": 10,
+        "cpu_skin_update_avg_ms": 4.597,
+        "cpu_skin_update_per_char_ms": 0.46,
+        "frame_wall_cpu_plus_gpu_avg_ms": 16.6,
+        "frame_wall_cpu_plus_gpu_p95_ms": 17.87,
+        "version": "v5_50"
+      },
+      {
+        "characters": 25,
+        "cpu_skin_update_avg_ms": 11.418,
+        "cpu_skin_update_per_char_ms": 0.457,
+        "frame_wall_cpu_plus_gpu_avg_ms": 41.25,
+        "frame_wall_cpu_plus_gpu_p95_ms": 44.65,
+        "version": "v5_50"
+      },
+      {
+        "characters": 1,
+        "cpu_skin_update_avg_ms": 0.472,
+        "cpu_skin_update_per_char_ms": 0.472,
+        "frame_wall_cpu_plus_gpu_avg_ms": 8.3,
+        "frame_wall_cpu_plus_gpu_p95_ms": 9.35,
+        "version": "v4_112"
+      },
+      {
+        "characters": 10,
+        "cpu_skin_update_avg_ms": 2.751,
+        "cpu_skin_update_per_char_ms": 0.275,
+        "frame_wall_cpu_plus_gpu_avg_ms": 8.2,
+        "frame_wall_cpu_plus_gpu_p95_ms": 8.72,
+        "version": "v4_112"
+      },
+      {
+        "characters": 25,
+        "cpu_skin_update_avg_ms": 6.792,
+        "cpu_skin_update_per_char_ms": 0.272,
+        "frame_wall_cpu_plus_gpu_avg_ms": 19.94,
+        "frame_wall_cpu_plus_gpu_p95_ms": 21.21,
+        "version": "v4_112"
+      },
+      {
+        "characters": 1,
+        "cpu_skin_update_avg_ms": 0.664,
+        "cpu_skin_update_per_char_ms": 0.664,
+        "frame_wall_cpu_plus_gpu_avg_ms": 8.28,
+        "frame_wall_cpu_plus_gpu_p95_ms": 9.14,
+        "version": "v5_112"
+      },
+      {
+        "characters": 10,
+        "cpu_skin_update_avg_ms": 5.026,
+        "cpu_skin_update_per_char_ms": 0.503,
+        "frame_wall_cpu_plus_gpu_avg_ms": 21.92,
+        "frame_wall_cpu_plus_gpu_p95_ms": 26.16,
+        "version": "v5_112"
+      },
+      {
+        "characters": 25,
+        "cpu_skin_update_avg_ms": 12.435,
+        "cpu_skin_update_per_char_ms": 0.497,
+        "frame_wall_cpu_plus_gpu_avg_ms": 54.66,
+        "frame_wall_cpu_plus_gpu_p95_ms": 63.16,
+        "version": "v5_112"
+      }
+    ],
+    "godot_version": "4.7.2-stable (official)",
+    "gpu_adapter": "Apple M5 Pro (Apple9)",
+    "os_name": "macOS",
+    "rendering_method": "forward_plus"
+  }
+}
