@@ -176,9 +176,17 @@ func _process(delta: float) -> void:
 			if _focus_hold_t <= 0.0:
 				release_focus()
 	else:
-		var desired_ahead: float = _facing_dir * look_ahead_px
-		_look_ahead_cur = PFGrid.damp_float(_look_ahead_cur, desired_ahead, look_ahead_smooth, dt)
-		var base_pt: Vector2 = _target_node.global_position + follow_offset + Vector2(_look_ahead_cur, 0.0)
+		var look_off: Vector2
+		if look_ahead_2d:
+			var desired_vec: Vector2 = _facing_vec * look_ahead_px
+			_look_ahead_vec_cur = PFGrid.damp_vec2(_look_ahead_vec_cur, desired_vec, look_ahead_smooth, dt)
+			_look_ahead_cur = _look_ahead_vec_cur.x
+			look_off = _look_ahead_vec_cur
+		else:
+			var desired_ahead: float = _facing_dir * look_ahead_px
+			_look_ahead_cur = PFGrid.damp_float(_look_ahead_cur, desired_ahead, look_ahead_smooth, dt)
+			look_off = Vector2(_look_ahead_cur, 0.0)
+		var base_pt: Vector2 = _target_node.global_position + follow_offset + look_off
 		# Совместное кадрирование с боссом/целью
 		if _partner_node != null and is_instance_valid(_partner_node) and _partner_weight > 0.01:
 			base_pt = base_pt.lerp(_partner_node.global_position + follow_offset * 0.8, _partner_weight)

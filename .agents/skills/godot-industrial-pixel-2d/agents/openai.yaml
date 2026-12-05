@@ -1,4 +1,0 @@
-interface:
-  display_name: "2D-игры в стиле «Ниже звона» (Side-View + Top-Down)"
-  short_description: "Ручной пиксель-арт, глубина сцен, top-down 3/4, валидаторы стыков и аддоны Godot 4"
-  default_prompt: "Используй $godot-industrial-pixel-2d, чтобы создать 2D-локацию (боковой вид или top-down 3/4) со своей механикой, ручной пиксельной анимацией, глубокой многоплановостью и проверкой в Godot 4."

@@ -1,8 +1,0 @@
-{
-  "preset_id": "heavy_mech",
-  "display_name": "Тяжёлый мех",
-  "upper_length": 15,
-  "lower_length": 16,
-  "bend_direction": -1,
-  "step_height_px": 7
-}

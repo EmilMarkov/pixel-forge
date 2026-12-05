@@ -46,8 +46,8 @@ static func builtin(id: String) -> PFWorldTimePreset:
 			p.hour_of_day = 18.5
 			p.ambient_blend_weight = 0.78
 		_:
-			p.display_name = "Bell Night (22:30)"
-			p.description = "Классическая сине-индиговая ночь «Ниже звона» с высокой луной и тёплыми фонарями."
+			p.display_name = "Indigo Night (22:30)"
+			p.description = "Классическая сине-индиговая ночь с высокой луной и тёплыми фонарями."
 			p.hour_of_day = 22.5
 			p.ambient_blend_weight = 0.65
 	return p

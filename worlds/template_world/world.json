@@ -1,0 +1,81 @@
+{
+  "world_id": "template_world",
+  "title": "Pixel Forge Starter World",
+  "default_projection": "side_view",
+  "tile_size_px": 16,
+  "start_room_id": "entry_sanctum",
+  "start_spawn_id": "default",
+  "terrain_ruleset": "terrain_ruleset.json",
+  "biomes": {
+    "stone_citadel": {
+      "name": "Stone Citadel",
+      "color": "#2c3e58",
+      "accent": "#7cf0e4",
+      "ambient": "#141c28"
+    },
+    "flooded_cistern": {
+      "name": "Flooded Cistern",
+      "color": "#1e4152",
+      "accent": "#38bdf8",
+      "ambient": "#0f1d28"
+    },
+    "botanical_court": {
+      "name": "Botanical Court (Top-Down)",
+      "color": "#284a3d",
+      "accent": "#6ee7b7",
+      "ambient": "#12211b"
+    }
+  },
+  "progression_abilities": [
+    "dash_boot",
+    "double_jump"
+  ],
+  "global_flags": {
+    "sluice_open": false,
+    "citadel_beacon_lit": false
+  },
+  "rooms": [
+    {
+      "id": "entry_sanctum",
+      "file": "rooms/entry_sanctum.json",
+      "world_pos": [
+        0,
+        22
+      ],
+      "biome": "stone_citadel",
+      "scene_path": "",
+      "tags": [
+        "hub",
+        "side_view"
+      ]
+    },
+    {
+      "id": "sunken_vault",
+      "file": "rooms/sunken_vault.json",
+      "world_pos": [
+        36,
+        22
+      ],
+      "biome": "flooded_cistern",
+      "scene_path": "",
+      "tags": [
+        "dungeon",
+        "side_view"
+      ]
+    },
+    {
+      "id": "observatory_courtyard",
+      "file": "rooms/observatory_courtyard.json",
+      "world_pos": [
+        16,
+        0
+      ],
+      "biome": "botanical_court",
+      "scene_path": "",
+      "tags": [
+        "courtyard",
+        "top_down"
+      ]
+    }
+  ]
+}

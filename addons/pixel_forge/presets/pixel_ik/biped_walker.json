@@ -1,8 +1,0 @@
-{
-  "preset_id": "biped_walker",
-  "display_name": "Рыцарь (шаг двуногого)",
-  "upper_length": 11,
-  "lower_length": 12,
-  "step_trigger_dist": 8,
-  "step_height_px": 5
-}

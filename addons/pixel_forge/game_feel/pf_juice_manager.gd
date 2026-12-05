@@ -98,28 +98,15 @@ func slow_mo(scale_val: float = 0.25, hold_sec: float = 0.30, recover_sec: float
 func flash_node(node: CanvasItem, color: Color = Color.WHITE, duration_sec: float = 0.09) -> void:
 	if node == null or not is_instance_valid(node):
 		return
-	# Нативная вспышка PFPixelSkin2D без подмены шейдера (сохраняет selout и освещение!)
-	if node is PFPixelSkin2D:
-		var skin: PFPixelSkin2D = node as PFPixelSkin2D
-		var oid_s: int = skin.get_instance_id()
-		var tok_s: int = int(_flash_tokens.get(oid_s, 0)) + 1
-		_flash_tokens[oid_s] = tok_s
-		skin.set_flash(1.0, color)
-		var tw_s: Tween = create_tween()
-		tw_s.set_ignore_time_scale(true)
-		tw_s.tween_method(
-			func(v: float) -> void:
-				if is_instance_valid(skin) and int(_flash_tokens.get(oid_s, 0)) == tok_s:
-					skin.set_flash(v, color),
-			1.0,
-			0.0,
-			maxf(0.03, duration_sec)
-		)
-		return
+	var target_ci: CanvasItem = node
+	if node is PFLayeredAnimator2D:
+		var sp: Sprite2D = (node as PFLayeredAnimator2D).get_active_sprite()
+		if sp != null and is_instance_valid(sp):
+			target_ci = sp
 
-	var oid: int = node.get_instance_id()
+	var oid: int = target_ci.get_instance_id()
 	if not _flash_saved_mats.has(oid):
-		_flash_saved_mats[oid] = node.material
+		_flash_saved_mats[oid] = target_ci.material
 	var tok: int = int(_flash_tokens.get(oid, 0)) + 1
 	_flash_tokens[oid] = tok
 
@@ -128,7 +115,7 @@ func flash_node(node: CanvasItem, color: Color = Color.WHITE, duration_sec: floa
 		return
 	mat.set_shader_parameter("flash_color", color)
 	mat.set_shader_parameter("flash_amount", 1.0)
-	node.material = mat
+	target_ci.material = mat
 
 	var tw: Tween = create_tween()
 	tw.set_ignore_time_scale(true)
@@ -140,7 +127,7 @@ func flash_node(node: CanvasItem, color: Color = Color.WHITE, duration_sec: floa
 		0.0,
 		maxf(0.02, duration_sec)
 	)
-	tw.tween_callback(_restore_flash_mat.bind(node, oid, tok))
+	tw.tween_callback(_restore_flash_mat.bind(target_ci, oid, tok))
 
 
 func _restore_flash_mat(node: CanvasItem, oid: int, tok: int) -> void:

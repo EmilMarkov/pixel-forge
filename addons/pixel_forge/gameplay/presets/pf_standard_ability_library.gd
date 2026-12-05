@@ -611,11 +611,11 @@ static func make_electric_jolt_ability() -> PFGameplayAbility:
 	return ab
 
 
-static func make_watchman_heavy_strike_ability(base_damage: float = 1.0) -> PFGameplayAbility:
+static func make_guardian_heavy_strike_ability(base_damage: float = 18.0) -> PFGameplayAbility:
 	var ab := PFGameplayAbility.new()
 	ab.ability_id = "heavy_strike"
-	ab.display_name = "Watchman Heavy Strike"
-	ab.description = "Telegraphed heavy cleaver strike synchronized to Watchman animation."
+	ab.display_name = "Guardian Heavy Strike"
+	ab.description = "Telegraphed heavy cleaver strike synchronized to frame-by-frame animation."
 	ab.ability_tags = PackedStringArray(["ability.attack", "ability.attack.heavy"])
 	ab.blocked_tags = PackedStringArray(["state.stunned", "state.dead"])
 	ab.granted_tags_while_active = PackedStringArray(["state.attacking", "state.attacking.heavy"])
@@ -624,19 +624,19 @@ static func make_watchman_heavy_strike_ability(base_damage: float = 1.0) -> PFGa
 	ab.cooldown_sec = 1.35
 	ab.cooldown_tags = PackedStringArray(["cooldown.attack"])
 	ab.animation_clip = "strike"
-	ab.animation_layer = "upper"
+	ab.animation_layer = "base"
 	ab.animation_event_name = "strike_hit"
 	ab.animation_cancel_policy = "suppress_pending"
 	ab.animation_required = false
 
 	var q := PFTargetingQuery2D.new()
-	q.query_name = "WatchmanCleaverArc"
+	q.query_name = "GuardianCleaverArc"
 	q.shape = PFTargetingQuery2D.QueryShape.DIRECTIONAL
 	q.range_px = 54.0
 	q.rect_size_px = Vector2(54.0, 36.0)
 	q.team_policy = PFTargetingQuery2D.TeamPolicy.ENEMIES_ONLY
 	ab.targeting_query = q
-	ab.target_effects_on_trigger.append(make_damage_effect("ge_watchman_hit", base_damage, "damage.physical", 0.0, 0.0, true))
+	ab.target_effects_on_trigger.append(make_damage_effect("ge_guardian_hit", base_damage, "damage.physical", 0.0, 0.0, true))
 	return ab
 
 

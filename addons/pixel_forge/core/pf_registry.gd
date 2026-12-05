@@ -1,41 +1,47 @@
 @tool
 class_name PFRegistry
 extends RefCounted
-## Реестр независимых модулей Pixel Forge (Этап 1 — активные модули; Этапы 2–5 — дорожная карта).
-## Позволяет независимо включать и отключать любой модуль с сохранением в ProjectSettings.
+## Реестр независимых runtime-модулей Pixel Forge v2.0 (Side-View & Top-Down 2D).
+## Позволяет независимо включать и отключать любой модуль через ProjectSettings (`pixel_forge/modules/*`).
 
 const SETTINGS_PREFIX := "pixel_forge/modules/"
 
 const IMPLEMENTED_MODULE_PATHS := [
+	# Rendering
 	"res://addons/pixel_forge/rendering/lighting/lighting_module.gd",
 	"res://addons/pixel_forge/rendering/reflections/reflection_module.gd",
-	"res://addons/pixel_forge/environment/atmosphere/atmosphere_module.gd",
 	"res://addons/pixel_forge/rendering/post_processing/post_processing_module.gd",
 	"res://addons/pixel_forge/rendering/materials/materials_module.gd",
 	"res://addons/pixel_forge/rendering/shadows/pixel_shadow_module.gd",
+	# Camera & Pixel-Perfect
 	"res://addons/pixel_forge/camera/pixel_perfect_module.gd",
-	"res://addons/pixel_forge/animation/skinning/skinning_module.gd",
-	"res://addons/pixel_forge/animation/procedural/procedural_module.gd",
-	"res://addons/pixel_forge/animation/inverse_kinematics/pixel_ik_module.gd",
-	"res://addons/pixel_forge/animation/secondary_motion/secondary_motion_module.gd",
+	"res://addons/pixel_forge/camera/cinematic_camera_module.gd",
+	"res://addons/pixel_forge/camera/parallax_module.gd",
+	# Frame-by-Frame Sprite Animation (Side-View & Top-Down 4/8-dir)
 	"res://addons/pixel_forge/animation/sprite_animator/sprite_animator_module.gd",
-	"res://addons/pixel_forge/animation/cloth/dynamic_cloth_module.gd",
+	# Top-Down 2D / 3/4 Runtime Kit
+	"res://addons/pixel_forge/topdown/topdown_module.gd",
+	# Game Feel & Effects
 	"res://addons/pixel_forge/game_feel/game_juice_module.gd",
 	"res://addons/pixel_forge/effects/particles/vfx_studio_module.gd",
+	"res://addons/pixel_forge/effects/particles/destruction_module.gd",
 	"res://addons/pixel_forge/effects/trails/trails_module.gd",
+	"res://addons/pixel_forge/effects/distortion/decals_module.gd",
+	"res://addons/pixel_forge/effects/distortion/fluid_sim_module.gd",
+	# Environment & Prop Physics (Cloth banners/curtains, Chains/ropes, Weather, Water, Foliage, TileMap)
+	"res://addons/pixel_forge/environment/atmosphere/atmosphere_module.gd",
+	"res://addons/pixel_forge/environment/atmosphere/world_time_module.gd",
 	"res://addons/pixel_forge/environment/weather/weather_module.gd",
 	"res://addons/pixel_forge/environment/foliage/foliage_module.gd",
 	"res://addons/pixel_forge/environment/water/water_module.gd",
-	"res://addons/pixel_forge/environment/atmosphere/world_time_module.gd",
-	"res://addons/pixel_forge/camera/cinematic_camera_module.gd",
-	"res://addons/pixel_forge/camera/parallax_module.gd",
-	"res://addons/pixel_forge/effects/distortion/decals_module.gd",
-	"res://addons/pixel_forge/effects/particles/destruction_module.gd",
-	"res://addons/pixel_forge/effects/distortion/fluid_sim_module.gd",
 	"res://addons/pixel_forge/environment/tilemap/smart_tilemap_module.gd",
+	"res://addons/pixel_forge/environment/cloth/dynamic_cloth_module.gd",
+	"res://addons/pixel_forge/environment/secondary_motion/secondary_motion_module.gd",
+	# UI, Audio & Sprite Mask Utility
 	"res://addons/pixel_forge/ui/pixel_ui_module.gd",
 	"res://addons/pixel_forge/audio/spatial_audio_module.gd",
 	"res://addons/pixel_forge/tools/sprite_gen_module.gd",
+	# Gameplay Ability System (GAS) & Combat 2D
 	"res://addons/pixel_forge/gameplay/gameplay_core_module.gd",
 	"res://addons/pixel_forge/gameplay/gameplay_effects_module.gd",
 	"res://addons/pixel_forge/gameplay/gameplay_abilities_module.gd",
@@ -52,7 +58,6 @@ func build_catalog() -> void:
 	modules.clear()
 	_by_id.clear()
 
-	# 1. Активные модули Этапа 1 (загружаются динамически, если присутствуют на диске)
 	for path in IMPLEMENTED_MODULE_PATHS:
 		if not FileAccess.file_exists(path):
 			continue
@@ -65,20 +70,6 @@ func build_catalog() -> void:
 			mod.enabled = _read_enabled_setting(mod.module_id, true)
 			modules.append(mod)
 			_by_id[mod.module_id] = mod
-
-	# Все 29 модулей Этапов 1–5 полностью реализованы и активны!
-	var planned_specs: Array[Array] = []
-	for spec in planned_specs:
-		var m := PFSubPlugin.new()
-		m.module_id = String(spec[0])
-		m.display_name = String(spec[1])
-		m.category = String(spec[2])
-		m.stage = int(spec[3])
-		m.description = String(spec[4])
-		m.status = "planned"
-		m.enabled = false
-		modules.append(m)
-		_by_id[m.module_id] = m
 
 
 func get_module(module_id: String) -> PFSubPlugin:

@@ -22,6 +22,7 @@ signal shattered(world_pos: Vector2)
 		_sync_visual_node()
 
 @export var target_visual_path: NodePath = NodePath("")
+@export_enum("Side-View", "Top-Down") var projection_mode: int = 0
 @export_range(1, 20, 1) var max_hp: int = 1
 @export_range(2, 8, 1) var chunk_size_px: int = 4
 @export_range(80.0, 900.0, 10.0) var gravity_y: float = 390.0
@@ -117,8 +118,8 @@ func shatter(impulse_dir: Vector2 = Vector2(1.0, -0.4)) -> void:
 	if not Engine.is_editor_hint():
 		var dm: PFDecalManager2D = PFDecalManager2D.find(get_tree())
 		if dm != null:
-			var fy: float = _sample_ground_y(global_position.x)
-			dm.add_decal(Vector2(global_position.x, fy), debris_decal, signf(impulse_dir.x if absf(impulse_dir.x) > 0.05 else 1.0), 1.15)
+			var decal_pos: Vector2 = global_position if projection_mode == 1 else Vector2(global_position.x, _sample_ground_y(global_position.x))
+			dm.add_decal(decal_pos, debris_decal, signf(impulse_dir.x if absf(impulse_dir.x) > 0.05 else 1.0), 1.15)
 		var jm: PFJuiceManager = PFJuiceManager.find(get_tree())
 		if jm != null:
 			jm.add_shake(0.22, impulse_dir.normalized(), 3.0)
@@ -163,10 +164,13 @@ func _spawn_texture_shards(tex: Texture2D, impulse_dir: Vector2) -> void:
 				var lp := Vector2(float(x) - half.x + float(step) * 0.5, float(y) - half.y + float(step) * 0.5)
 				var radial: Vector2 = lp.normalized() if lp.length_squared() > 0.5 else Vector2(randf_range(-1.0, 1.0), -1.0)
 				var v: Vector2 = (dir_n * 0.65 + radial * 0.55).normalized() * randf_range(burst_speed * 0.45, burst_speed * 1.25)
-				v.y -= randf_range(24.0, 68.0)
+				if projection_mode == 0:
+					v.y -= randf_range(24.0, 68.0)
 				_shards.append({
 					"pos": global_position + lp,
 					"vel": v,
+					"z": randf_range(2.0, 10.0) if projection_mode == 1 else 0.0,
+					"vz": randf_range(45.0, 110.0) if projection_mode == 1 else 0.0,
 					"size": Vector2(float(mini(step, w - x)), float(mini(step, h - y))),
 					"col": c,
 					"age": 0.0,
@@ -175,10 +179,12 @@ func _spawn_texture_shards(tex: Texture2D, impulse_dir: Vector2) -> void:
 	else:
 		for _i in 14:
 			var lp := Vector2(randf_range(-8.0, 8.0), randf_range(-10.0, 8.0))
-			var v: Vector2 = (dir_n + Vector2(randf_range(-0.6, 0.6), -randf_range(0.3, 1.0))).normalized() * randf_range(burst_speed * 0.5, burst_speed * 1.2)
+			var v: Vector2 = (dir_n + Vector2(randf_range(-0.6, 0.6), randf_range(-0.6, 0.6) if projection_mode == 1 else -randf_range(0.3, 1.0))).normalized() * randf_range(burst_speed * 0.5, burst_speed * 1.2)
 			_shards.append({
 				"pos": global_position + lp,
 				"vel": v,
+				"z": randf_range(2.0, 10.0) if projection_mode == 1 else 0.0,
+				"vz": randf_range(45.0, 110.0) if projection_mode == 1 else 0.0,
 				"size": Vector2(float(step), float(maxi(2, step - 1))),
 				"col": shard_fallback_color.lightened(randf_range(-0.15, 0.15)),
 				"age": 0.0,
@@ -217,17 +223,34 @@ func _process(delta: float) -> void:
 		sh["age"] = a
 		var v: Vector2 = sh["vel"] as Vector2
 		var p: Vector2 = sh["pos"] as Vector2
-		v.y += gravity_y * dt
-		p += v * dt
-		var gy: float = _sample_ground_y(p.x) - (sh["size"] as Vector2).y * 0.5
-		if p.y >= gy:
-			p.y = gy
-			if absf(v.y) > 22.0:
-				v.y = -absf(v.y) * bounce_restitution
-				v.x *= 0.68
-			else:
-				v.y = 0.0
-				v.x = move_toward(v.x, 0.0, 260.0 * dt)
+		if projection_mode == 1:
+			# Top-Down 2.5D: осколки летят в плоскости пола (X, Y) с дугой по высоте z и отскоком!
+			var z: float = float(sh.get("z", 0.0))
+			var vz: float = float(sh.get("vz", 0.0)) - gravity_y * dt
+			z += vz * dt
+			p += v * dt
+			if z <= 0.0:
+				z = 0.0
+				if absf(vz) > 22.0:
+					vz = absf(vz) * bounce_restitution
+					v *= 0.65
+				else:
+					vz = 0.0
+					v = v.move_toward(Vector2.ZERO, 260.0 * dt)
+			sh["z"] = z
+			sh["vz"] = vz
+		else:
+			v.y += gravity_y * dt
+			p += v * dt
+			var gy: float = _sample_ground_y(p.x) - (sh["size"] as Vector2).y * 0.5
+			if p.y >= gy:
+				p.y = gy
+				if absf(v.y) > 22.0:
+					v.y = -absf(v.y) * bounce_restitution
+					v.x *= 0.68
+				else:
+					v.y = 0.0
+					v.x = move_toward(v.x, 0.0, 260.0 * dt)
 		sh["pos"] = p
 		sh["vel"] = v
 		alive.append(sh)
@@ -248,8 +271,12 @@ func _draw() -> void:
 		var u: float = clampf(float(sh["age"]) / maxf(0.1, float(sh["life"])), 0.0, 1.0)
 		var a: float = 1.0 if u < 0.72 else clampf(1.0 - (u - 0.72) / 0.28, 0.0, 1.0)
 		var lp: Vector2 = PFGrid.snap_vec2(to_local(sh["pos"] as Vector2))
+		var z_h: float = roundf(float(sh.get("z", 0.0)))
 		var sz: Vector2 = sh["size"] as Vector2
 		var c: Color = sh["col"] as Color
 		var half: Vector2 = (sz * 0.5).floor()
-		draw_rect(Rect2(lp - half - Vector2.ONE, sz + Vector2(2.0, 2.0)), Color(0.08, 0.07, 0.11, a * 0.65))
-		draw_rect(Rect2(lp - half, sz), Color(c.r, c.g, c.b, a))
+		if projection_mode == 1 and z_h > 0.5:
+			draw_rect(Rect2(lp - Vector2(half.x, 0.0), Vector2(sz.x, maxf(1.0, sz.y * 0.5))), Color(0.04, 0.05, 0.08, a * 0.35))
+		var draw_p: Vector2 = lp - Vector2(0.0, z_h)
+		draw_rect(Rect2(draw_p - half - Vector2.ONE, sz + Vector2(2.0, 2.0)), Color(0.08, 0.07, 0.11, a * 0.65))
+		draw_rect(Rect2(draw_p - half, sz), Color(c.r, c.g, c.b, a))

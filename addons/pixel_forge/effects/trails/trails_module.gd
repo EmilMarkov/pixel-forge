@@ -13,7 +13,7 @@ func _init() -> void:
 	version = "1.0.0"
 	stage = 4
 	status = "implemented"
-	description = "Пиксельные afterimage-призраки (для PFPixelSkin2D и Sprite2D), оружейные и энергетические шлейфы с градиентом и Bayer-растворением."
+	description = "Пиксельные afterimage-призраки (для PFLayeredAnimator2D, Sprite2D и AnimatedSprite2D), оружейные и энергетические шлейфы с градиентом и Bayer-растворением."
 	node_types = [
 		{"name": "PFAfterimageEmitter2D", "base": "Node2D", "script": BASE_DIR + "pf_afterimage_emitter_2d.gd", "icon": "Sprite2D"},
 		{"name": "PFMotionTrail2D", "base": "Node2D", "script": BASE_DIR + "pf_motion_trail_2d.gd", "icon": "Line2D"},

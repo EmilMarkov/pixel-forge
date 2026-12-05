@@ -2,7 +2,7 @@
 class_name PFDissolveController
 extends Node
 ## 3.1 Pixel VFX Studio — Универсальный контроллер пиксельного растворения (Dissolve).
-## Нативно управляет PFPixelSkin2D (сохраняя selout + relight!) И любым Sprite2D/CanvasItem
+## Нативно управляет PFLayeredAnimator2D и любым Sprite2D/CanvasItem
 ## (подключая pf_pixel_dissolve.gdshader и восстанавливая исходный материал при сбросе).
 
 signal dissolve_started(direction_out: bool)
@@ -77,7 +77,7 @@ func _bind_targets() -> void:
 			_target_node = get_node(target_path)
 		elif get_parent() != null:
 			for sib in get_parent().get_children():
-				if sib is PFPixelSkin2D:
+				if sib is PFLayeredAnimator2D:
 					_target_node = sib
 					break
 			if _target_node == null and get_parent() is CanvasItem:
@@ -148,40 +148,42 @@ func _process(delta: float) -> void:
 		dissolve_finished.emit(_anim_dir_out)
 
 
-func _apply_dissolve_value() -> void:
+func _resolve_canvas_target() -> CanvasItem:
 	if _target_node == null or not is_instance_valid(_target_node):
+		return null
+	if _target_node is PFLayeredAnimator2D:
+		var sp: Sprite2D = (_target_node as PFLayeredAnimator2D).get_active_sprite()
+		if sp != null and is_instance_valid(sp):
+			return sp
+	return _target_node as CanvasItem
+
+
+func _apply_dissolve_value() -> void:
+	var ci: CanvasItem = _resolve_canvas_target()
+	if ci == null:
 		return
-	if _target_node is PFPixelSkin2D:
-		(_target_node as PFPixelSkin2D).set_dissolve(
-			dissolve_amount,
-			edge_color,
-			edge_width,
-			sweep_direction,
-			pixel_cell_px
-		)
-	elif _target_node is CanvasItem:
-		var ci: CanvasItem = _target_node as CanvasItem
-		if dissolve_amount <= 0.001:
-			_restore_material_if_needed()
-			return
-		if not _has_overridden_mat:
-			_saved_material = ci.material
-			_dissolve_mat = PFShaderUtil.make_material(DISSOLVE_SHADER)
-			if _dissolve_mat != null:
-				ci.material = _dissolve_mat
-				_has_overridden_mat = true
+	if dissolve_amount <= 0.001:
+		_restore_material_if_needed()
+		return
+	if not _has_overridden_mat:
+		_saved_material = ci.material
+		_dissolve_mat = PFShaderUtil.make_material(DISSOLVE_SHADER)
 		if _dissolve_mat != null:
-			_dissolve_mat.set_shader_parameter("dissolve_amount", dissolve_amount)
-			_dissolve_mat.set_shader_parameter("edge_color", edge_color)
-			_dissolve_mat.set_shader_parameter("edge_hot_color", edge_hot_color)
-			_dissolve_mat.set_shader_parameter("edge_width", edge_width)
-			_dissolve_mat.set_shader_parameter("pixel_cell_px", pixel_cell_px)
-			_dissolve_mat.set_shader_parameter("sweep_direction", sweep_direction)
+			ci.material = _dissolve_mat
+			_has_overridden_mat = true
+	if _dissolve_mat != null:
+		_dissolve_mat.set_shader_parameter("dissolve_amount", dissolve_amount)
+		_dissolve_mat.set_shader_parameter("edge_color", edge_color)
+		_dissolve_mat.set_shader_parameter("edge_hot_color", edge_hot_color)
+		_dissolve_mat.set_shader_parameter("edge_width", edge_width)
+		_dissolve_mat.set_shader_parameter("pixel_cell_px", pixel_cell_px)
+		_dissolve_mat.set_shader_parameter("sweep_direction", sweep_direction)
 
 
 func _restore_material_if_needed() -> void:
-	if _has_overridden_mat and _target_node is CanvasItem and is_instance_valid(_target_node):
-		(_target_node as CanvasItem).material = _saved_material
+	var ci: CanvasItem = _resolve_canvas_target()
+	if _has_overridden_mat and ci != null:
+		ci.material = _saved_material
 	_has_overridden_mat = false
 	_saved_material = null
 	_dissolve_mat = null

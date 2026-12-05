@@ -1,0 +1,47 @@
+{
+  "ruleset_id": "template_terrain",
+  "tile_size_px": 16,
+  "mask_mode": "cardinal_4bit",
+  "atlas_columns": 4,
+  "tileset_texture_path": "",
+  "terrains": {
+    "1": {
+      "name": "citadel_stone",
+      "color": "#4e5c72",
+      "peers_with": [
+        1,
+        2
+      ],
+      "atlas_row_offset": 0,
+      "solid": true
+    },
+    "2": {
+      "name": "masonry_brick",
+      "color": "#6d5b54",
+      "peers_with": [
+        1,
+        2
+      ],
+      "atlas_row_offset": 0,
+      "solid": true
+    },
+    "3": {
+      "name": "timber_oneway",
+      "color": "#a87e4c",
+      "peers_with": [
+        3
+      ],
+      "atlas_row_offset": 0,
+      "solid": false
+    },
+    "4": {
+      "name": "cistern_water",
+      "color": "#26729c",
+      "peers_with": [
+        4
+      ],
+      "atlas_row_offset": 0,
+      "solid": false
+    }
+  }
+}

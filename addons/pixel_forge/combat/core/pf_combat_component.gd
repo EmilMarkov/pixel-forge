@@ -43,8 +43,9 @@ const MAX_OBSERVED_WORLD_HURTBOXES := 64
 @export var owner_actor_path: NodePath = NodePath("..")
 @export var ability_system_path: NodePath = NodePath("")
 @export var simulation_mode: CombatSimulationMode = CombatSimulationMode.PHYSICS_PROCESS
+@export_enum("Side-View", "Top-Down") var projection_mode: int = 0
 @export var enable_frame_inspector: bool = false
-@export var force_discrete_hitboxes: bool = false ## Для сравнения дискретной и swept-проверки в Combat Quality Lab!
+@export var force_discrete_hitboxes: bool = false ## Для сравнения дискретной и swept-проверки в тестах!
 
 @export_group("Profiles & Configuration")
 @export var defense_profile: PFDefenseProfile = null
@@ -140,6 +141,7 @@ func initialize_combat() -> void:
 	reaction_controller.anim_adapter = animation_adapter
 	reaction_controller.movement_adapter = movement_adapter
 	reaction_controller.owner_actor = _owner_actor
+	reaction_controller.top_down_mode = (projection_mode == 1)
 	if not hit_reaction_profiles.is_empty():
 		reaction_controller.profiles = hit_reaction_profiles.duplicate()
 	else:
@@ -243,27 +245,35 @@ func set_ability_system(p_asc: PFAbilitySystemComponent) -> void:
 		_bind_animation_event_signal()
 
 
-## Привязывает настоящий PFAnimationController2D одновременно к CombatAnimationAdapter и к GAS PFHybridAnimationAdapter (§3.7).
-func bind_animation_controller(ctrl: PFAnimationController2D) -> void:
+## Привязывает PFLayeredAnimator2D одновременно к PFCombatAnimationAdapter и к GAS PFSpriteAnimationAdapter.
+func bind_layered_animator(anim: PFLayeredAnimator2D) -> void:
 	if animation_adapter == null:
 		animation_adapter = PFCombatAnimationAdapter.auto_discover(get_owner_actor())
-	animation_adapter.hybrid_controller = ctrl
+	animation_adapter.layered_animator = anim
 	var asc := get_ability_system()
-	if asc != null and ctrl != null and is_instance_valid(ctrl):
+	if asc != null and anim != null and is_instance_valid(anim):
 		var cur_ad := asc.get_animation_adapter()
-		if cur_ad is PFHybridAnimationAdapter:
-			(cur_ad as PFHybridAnimationAdapter).bind_controller(ctrl)
+		if cur_ad is PFSpriteAnimationAdapter:
+			(cur_ad as PFSpriteAnimationAdapter).bind_animator(anim, get_owner_actor())
 		else:
-			asc.set_animation_adapter(PFHybridAnimationAdapter.new(ctrl))
+			asc.set_animation_adapter(PFSpriteAnimationAdapter.new(anim, get_owner_actor()))
 		_bind_animation_event_signal()
 
 
 func set_facing_direction(dir: Vector2) -> void:
 	if dir.length() > 0.001:
 		_facing_dir = dir.normalized()
+		if animation_adapter != null and animation_adapter.layered_animator != null and is_instance_valid(animation_adapter.layered_animator):
+			animation_adapter.layered_animator.set_facing_direction(_facing_dir)
 
 
 func get_facing_direction() -> Vector2:
+	if projection_mode == 1:
+		if _facing_dir.length_squared() > 0.0001:
+			return _facing_dir
+		if animation_adapter != null and animation_adapter.get_backend_kind() != "none":
+			return animation_adapter.get_facing_direction()
+		return Vector2.DOWN
 	if animation_adapter != null and animation_adapter.get_backend_kind() != "none":
 		var fs: float = animation_adapter.get_facing_sign()
 		if absf(_facing_dir.y) < 0.05:
@@ -274,6 +284,12 @@ func get_facing_direction() -> Vector2:
 func get_facing_sign() -> float:
 	var d: Vector2 = get_facing_direction()
 	return -1.0 if d.x < 0.0 else 1.0
+
+
+func _orient_combat_velocity(local_vel: Vector2) -> Vector2:
+	if projection_mode == 1:
+		return local_vel.rotated(get_facing_direction().angle())
+	return Vector2(local_vel.x * get_facing_sign(), local_vel.y)
 
 
 ## Сообщает боевому компоненту, адаптеру движения и всем Hurtbox о разрыве движения (телепортация, смена комнаты, §11).
@@ -770,8 +786,7 @@ func open_attack_window(
 
 	# Команда движения окна с составным owner_token (§27)
 	if win.window_type == PFAttackWindow.WindowType.MOVEMENT and win.movement_velocity.length() > 0.01:
-		var mv: Vector2 = win.movement_velocity
-		mv.x *= get_facing_sign()
+		var mv: Vector2 = _orient_combat_velocity(win.movement_velocity)
 		movement_adapter.issue_command(PFCombatMovementAdapter.CommandKind.ATTACK_MOVEMENT, inst.owner_token, mv, maxf(0.01, win.end_time_sec - win.start_time_sec), 20)
 		if inst._cleaned_up or not inst.is_running() or not inst.active_window_ids.has(window_id):
 			return false
@@ -919,8 +934,7 @@ func _begin_attack_from_ability(
 		if inst._cleaned_up or not _active_attacks.has(atk_id):
 			return inst
 	if attack_def.attack_movement_velocity.length() > 0.01:
-		var mv := attack_def.attack_movement_velocity
-		mv.x *= get_facing_sign()
+		var mv := _orient_combat_velocity(attack_def.attack_movement_velocity)
 		movement_adapter.issue_command(PFCombatMovementAdapter.CommandKind.ATTACK_MOVEMENT, inst.owner_token, mv, attack_def.startup_duration + attack_def.active_duration, 20)
 		if inst._cleaned_up or not _active_attacks.has(atk_id):
 			return inst
@@ -1445,7 +1459,8 @@ func _collect_attack_hit_candidates(
 					target_hbs.append(hb_f)
 
 		for hb in target_hbs:
-			var cur_xf: Dictionary = PFHitbox2D.compute_world_transform(hb, owner_n, animation_adapter, fsign)
+			var fvec: Vector2 = get_facing_direction() if projection_mode == 1 else Vector2.ZERO
+			var cur_xf: Dictionary = PFHitbox2D.compute_world_transform(hb, owner_n, animation_adapter, fsign, fvec)
 			var rej_local: Array[PFHitCandidate] = []
 
 			# Поддерживаем непрерывный swept + relative motion для Segment, Swept Socket Pair, Procedural Limb,
@@ -1586,11 +1601,12 @@ func _snapshot_hitbox_geometries(inst: PFAttackInstance) -> void:
 		return
 	var owner_n := get_owner_actor()
 	var fsign: float = get_facing_sign()
+	var fvec: Vector2 = get_facing_direction() if projection_mode == 1 else Vector2.ZERO
 	var fk: String = animation_adapter.get_current_frame_key() if animation_adapter != null else "static"
 	for hb in inst.definition.hitboxes:
 		if hb == null:
 			continue
-		var xf: Dictionary = PFHitbox2D.compute_world_transform(hb, owner_n, animation_adapter, fsign)
+		var xf: Dictionary = PFHitbox2D.compute_world_transform(hb, owner_n, animation_adapter, fsign, fvec)
 		if xf.has("start") and xf.has("end"):
 			inst.prev_hitbox_geometry[hb.hitbox_id] = {
 				"start": xf["start"],
@@ -2057,43 +2073,34 @@ func _build_event_geometry_info(inst: PFAttackInstance, payload: Dictionary, ev_
 			"pose": {"start": payload["weapon_start"], "end": payload["weapon_end"]},
 			"event_time_in_tick": ev_time_in_tick,
 		}
-	# 2. Реальная Event-time Geometry из настоящего PFAnimationController2D (§3.7)!
-	if inst != null and inst.definition != null and animation_adapter != null and animation_adapter.hybrid_controller != null and is_instance_valid(animation_adapter.hybrid_controller):
-		var ev_clip_nm: String = String(payload.get("clip", inst.definition.animation_clip))
-		var has_ev_u: bool = payload.has("event_normalized_time")
-		if ev_clip_nm != "" and has_ev_u and animation_adapter.hybrid_controller.has_method("sample_event_segment_logical"):
-			var ev_u: float = float(payload.get("event_normalized_time", 0.0))
-			var tick_frac: float = float(payload.get("normalized_tick_time", 1.0))
-			var ev_hb_poses: Dictionary = {}
-			var best_source: String = "final_pose_fallback"
-			var any_event_valid: bool = false
-			for hb in inst.definition.hitboxes:
-				if hb == null or hb.socket_start_name == "" or hb.socket_end_name == "":
-					continue
-				var seg_ev: Dictionary = animation_adapter.hybrid_controller.sample_event_segment_logical(
-					ev_clip_nm, ev_u, tick_frac, hb.socket_start_name, hb.socket_end_name
-				)
-				if bool(seg_ev.get("valid", false)):
-					ev_hb_poses[hb.hitbox_id] = {"start": seg_ev["start"], "end": seg_ev["end"]}
-					best_source = String(seg_ev.get("source", "event_time_sampled"))
-					any_event_valid = true
-			if any_event_valid and not ev_hb_poses.is_empty():
-				return {
-					"source": best_source,
-					"valid": true,
-					"pose": {"hitboxes": ev_hb_poses},
-					"event_time_in_tick": ev_time_in_tick,
+	# 2. Пер-кадровые сокеты PFLayeredAnimator2D (frame-by-frame event-time geometry)
+	if inst != null and inst.definition != null and animation_adapter != null and animation_adapter.layered_animator != null and is_instance_valid(animation_adapter.layered_animator):
+		var ev_hb_poses: Dictionary = {}
+		for hb in inst.definition.hitboxes:
+			if hb == null or hb.socket_start_name == "" or hb.socket_end_name == "":
+				continue
+			if animation_adapter.layered_animator.has_socket(hb.socket_start_name) and animation_adapter.layered_animator.has_socket(hb.socket_end_name):
+				ev_hb_poses[hb.hitbox_id] = {
+					"start": animation_adapter.layered_animator.get_socket_world_pos(hb.socket_start_name),
+					"end": animation_adapter.layered_animator.get_socket_world_pos(hb.socket_end_name),
 				}
-	# 3. Честный Final-Pose Fallback (§3.7): если доступна только финальная поза тика,
-	#    НИКОГДА не выдаём её за точную историческую event-time геометрию (`valid = false`, `source = "final_pose_fallback"`)!
+		if not ev_hb_poses.is_empty():
+			return {
+				"source": "sprite_clip_event_sockets",
+				"valid": true,
+				"pose": {"hitboxes": ev_hb_poses},
+				"event_time_in_tick": ev_time_in_tick,
+			}
+	# 3. Честный Final-Pose Fallback: если доступна только текущая поза тика
 	if inst != null and inst.definition != null and animation_adapter != null and animation_adapter.get_backend_kind() != "none":
 		var hb_poses: Dictionary = {}
 		var owner_n := get_owner_actor()
 		var fsign: float = get_facing_sign()
+		var fvec: Vector2 = get_facing_direction() if projection_mode == 1 else Vector2.ZERO
 		for hb in inst.definition.hitboxes:
 			if hb == null:
 				continue
-			var xf: Dictionary = PFHitbox2D.compute_world_transform(hb, owner_n, animation_adapter, fsign)
+			var xf: Dictionary = PFHitbox2D.compute_world_transform(hb, owner_n, animation_adapter, fsign, fvec)
 			if xf.has("start") and xf.has("end"):
 				hb_poses[hb.hitbox_id] = {"start": xf["start"], "end": xf["end"]}
 		if not hb_poses.is_empty():

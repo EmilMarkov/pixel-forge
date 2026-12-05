@@ -36,7 +36,7 @@ static func builtin(id: String) -> PFUiPreset:
 	match id:
 		"jade_resonance":
 			p.display_name = "Jade Resonance HUD"
-			p.description = "Тёмно-сланцевый интерфейс с бирюзовой резонансной рамкой «Ниже звона»."
+			p.description = "Тёмно-сланцевый интерфейс с бирюзовой светящейся рамкой."
 			p.bg_color = Color(0.05, 0.07, 0.12, 0.86)
 			p.hover_bg_color = Color(0.09, 0.14, 0.21, 0.94)
 			p.border_color = Color("#4a6678")

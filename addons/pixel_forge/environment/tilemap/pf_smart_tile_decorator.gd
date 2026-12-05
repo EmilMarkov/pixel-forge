@@ -14,6 +14,10 @@ extends Node2D
 			PFSmartTilePreset.builtin(v).apply_to(self)
 
 @export var tilemap_layer_path: NodePath = NodePath("")
+@export_enum("Side-View", "Top-Down") var projection_mode: int = 0:
+	set(v):
+		projection_mode = v
+		rebuild_details()
 @export_range(8, 32, 2) var tile_size_px: int = 16:
 	set(v):
 		tile_size_px = clampi(v, 8, 32)
@@ -51,7 +55,7 @@ func _ready() -> void:
 		rebuild_details()
 
 
-## Подключение процедурного рельефа для сцен без TileMapLayer (например, «Ниже звона»).
+## Подключение процедурного рельефа для сцен без TileMapLayer (side-view).
 func set_terrain_sampler(cb: Callable, min_x: float, max_x: float) -> void:
 	_terrain_sampler = cb
 	_sample_min_x = min_x
@@ -83,16 +87,47 @@ func rebuild_details() -> void:
 			var has_bot: bool = cell_set.has(cell + Vector2i(0, 1))
 			var local_center: Vector2 = to_local(tml.to_global(tml.map_to_local(cell)))
 			var top_left: Vector2 = PFGrid.snap_vec2(local_center - Vector2(ts * 0.5, ts * 0.5))
-			if not has_top:
-				_populate_top_edge(top_left, ts, rng)
-			if not has_bot and rng.randf() < drip_density:
-				_details.append({
-					"kind": "drip",
-					"pos": top_left + Vector2(rng.randi_range(2, int(ts) - 3), ts),
-					"w": 1.0,
-					"h": float(rng.randi_range(3, 6)),
-					"variant": rng.randi() % 3,
-				})
+			if projection_mode == 1:
+				# Top-Down: декорируем внутреннюю поверхность пола (трещины/галька) и все 4 открытых края!
+				var has_left: bool = cell_set.has(cell + Vector2i(-1, 0))
+				var has_right: bool = cell_set.has(cell + Vector2i(1, 0))
+				if rng.randf() < crack_density * 0.5:
+					_details.append({
+						"kind": "crack",
+						"pos": top_left + Vector2(float(rng.randi_range(2, maxi(3, int(ts) - 5))), float(rng.randi_range(2, maxi(3, int(ts) - 5)))),
+						"w": float(rng.randi_range(3, 6)),
+						"h": float(rng.randi_range(2, 4)),
+						"variant": rng.randi() % 2,
+					})
+				if rng.randf() < pebble_density * 0.55:
+					_details.append({
+						"kind": "pebble",
+						"pos": top_left + Vector2(float(rng.randi_range(2, maxi(3, int(ts) - 3))), float(rng.randi_range(2, maxi(3, int(ts) - 3)))),
+						"w": float(rng.randi_range(1, 3)),
+						"h": 1.0,
+						"variant": rng.randi() % 2,
+					})
+				if (not has_top or not has_bot or not has_left or not has_right) and rng.randf() < moss_density * 0.65:
+					var mx: float = 0.0 if not has_left else (ts - 4.0 if not has_right else float(rng.randi_range(2, maxi(3, int(ts) - 6))))
+					var my: float = 0.0 if not has_top else (ts - 3.0 if not has_bot else float(rng.randi_range(2, maxi(3, int(ts) - 5))))
+					_details.append({
+						"kind": "moss",
+						"pos": top_left + Vector2(mx, my),
+						"w": float(rng.randi_range(3, 6)),
+						"h": 2.0,
+						"variant": rng.randi() % 3,
+					})
+			else:
+				if not has_top:
+					_populate_top_edge(top_left, ts, rng)
+				if not has_bot and rng.randf() < drip_density:
+					_details.append({
+						"kind": "drip",
+						"pos": top_left + Vector2(rng.randi_range(2, int(ts) - 3), ts),
+						"w": 1.0,
+						"h": float(rng.randi_range(3, 6)),
+						"variant": rng.randi() % 3,
+					})
 		queue_redraw()
 		return
 

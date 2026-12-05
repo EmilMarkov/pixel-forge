@@ -8,12 +8,12 @@ const BASE_DIR := "res://addons/pixel_forge/animation/sprite_animator/"
 
 func _init() -> void:
 	module_id = "sprite_animator"
-	display_name = "2.4 Advanced Sprite Animator"
+	display_name = "Frame-by-Frame Sprite Animator"
 	category = "Animation"
-	version = "1.0.0"
-	stage = 3
+	version = "2.0.0"
+	stage = 2
 	status = "implemented"
-	description = "Многослойная анимация спрайтов, события кадров, сокеты крепления, Onion Skin и кривые переходов."
+	description = "Покадровая многослойная анимация спрайтов (Side-View и Top-Down 4/8-dir), прямая загрузка JSON-атласов pixel_kit, события кадров, сокеты, хитбоксы и Onion Skin."
 	node_types = [
 		{"name": "PFLayeredAnimator2D", "base": "Node2D", "script": BASE_DIR + "pf_layered_animator_2d.gd", "icon": "AnimationPlayer"},
 	]

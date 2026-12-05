@@ -13,6 +13,7 @@ var asc: PFAbilitySystemComponent = null
 var anim_adapter: PFCombatAnimationAdapter = null
 var movement_adapter: PFCombatMovementAdapter = null
 var owner_actor: Node = null
+var top_down_mode: bool = false
 
 var active_reaction: PFHitReactionProfile = null
 var active_reaction_remaining: float = 0.0
@@ -93,12 +94,13 @@ func clear_active_reaction(reason: String = "cleared") -> void:
 
 
 ## Разделяет Direction To Source, Attack Direction, Contact Normal и Knockback Direction (§44).
-static func classify_relative_direction(defender_facing: Vector2, attack_dir: Vector2) -> String:
+## В Top-Down режиме (is_top_down = true) используется честный 2D-скаляр без фиктивных top/bottom гравитации!
+static func classify_relative_direction(defender_facing: Vector2, attack_dir: Vector2, is_top_down: bool = false) -> String:
 	var face: Vector2 = defender_facing.normalized() if defender_facing.length() > 0.001 else Vector2.RIGHT
 	var adir: Vector2 = attack_dir.normalized() if attack_dir.length() > 0.001 else Vector2.RIGHT
-	if absf(adir.y) > absf(adir.x) * 1.35:
+	if not is_top_down and absf(adir.y) > absf(adir.x) * 1.35:
 		return "top" if adir.y > 0.0 else "bottom"
-	# Если удар летит навстречу лицу защитника (dot < 0) — это удар спереди!
+	# Если удар летит навстречу лицу защитника (dot <= 0) — это удар спереди!
 	if face.dot(adir) <= 0.0:
 		return "front"
 	return "back"
@@ -137,7 +139,7 @@ func apply_hit_reaction(
 	var has_hyper_armor: bool = asc != null and is_instance_valid(asc) and asc.has_tag("state.hyper_armor") and (dp == null or not dp.breaks_hyper_armor)
 
 	# 3. Выбираем наиболее приоритетный подходящий профиль реакции
-	var rel_dir: String = classify_relative_direction(defender_facing, res.attack_direction)
+	var rel_dir: String = classify_relative_direction(defender_facing, res.attack_direction, top_down_mode)
 	var chosen: PFHitReactionProfile = null
 	for p in profiles:
 		if p == null:
@@ -197,7 +199,11 @@ func apply_hit_reaction(
 	var kb_dir: Vector2 = res.attack_direction.normalized() if res.attack_direction.length() > 0.001 else Vector2.RIGHT
 	var kb_mag_x: float = dp.knockback_strength if dp != null else chosen.movement_impulse.x
 	var kb_mag_y: float = dp.knockback_vertical_launch if dp != null else chosen.movement_impulse.y
-	var kb_vec := Vector2(kb_dir.x * kb_mag_x, kb_mag_y if absf(kb_dir.y) < 0.5 else kb_dir.y * kb_mag_x)
+	var kb_vec: Vector2
+	if top_down_mode:
+		kb_vec = kb_dir * kb_mag_x
+	else:
+		kb_vec = Vector2(kb_dir.x * kb_mag_x, kb_mag_y if absf(kb_dir.y) < 0.5 else kb_dir.y * kb_mag_x)
 	var kb_res: float = clampf(asc.get_attribute_value("knockback_resistance", 0.0), 0.0, 0.95) if (asc != null and asc.has_attribute("knockback_resistance")) else 0.0
 	if movement_adapter != null and kb_vec.length() > 0.01:
 		var applied_kb: Vector2 = movement_adapter.request_knockback(
@@ -212,14 +218,11 @@ func apply_hit_reaction(
 	else:
 		res.knockback_vector = kb_vec * (1.0 - kb_res)
 
-	# 7. Анимационная / процедурная реакция существа (§43)
-	if anim_adapter != null:
-		if anim_adapter.get_backend_kind() == "procedural_creature":
-			anim_adapter.trigger_procedural_hit_reaction(kb_dir.x if absf(kb_dir.x) > 0.01 else 1.0, chosen.procedural_recoil_strength, chosen.procedural_crouch_sec)
-		elif chosen.animation_clip != "" and asc != null and is_instance_valid(asc):
-			var ad := asc.get_animation_adapter()
-			if ad != null and ad.get_adapter_kind() != "none":
-				_reaction_anim_instance_id = ad.play_oneshot(chosen.animation_clip, chosen.animation_layer, 0.03, 1.0, "suppress_pending")
+	# 7. Покадровая анимационная реакция через адаптер GAS (§43)
+	if anim_adapter != null and chosen.animation_clip != "" and asc != null and is_instance_valid(asc):
+		var ad := asc.get_animation_adapter()
+		if ad != null and ad.get_adapter_kind() != "none":
+			_reaction_anim_instance_id = ad.play_oneshot(chosen.animation_clip, chosen.animation_layer, 0.03, 1.0, "suppress_pending")
 
 	if chosen.custom_handler.is_valid():
 		chosen.custom_handler.call(chosen, res, target_combat)

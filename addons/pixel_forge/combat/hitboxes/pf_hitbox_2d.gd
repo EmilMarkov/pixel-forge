@@ -19,14 +19,19 @@ static func allocate_candidate_id() -> int:
 
 
 ## Вычисляет мировую трансформацию статического/привязанного Hitbox с учётом разворота персонажа.
+## В Top-Down режиме передайте `facing_vec` (ненулевой Vector2) — оффсет и сегмент повернутся в 360°/2D!
 static func compute_world_transform(
 	hb: PFHitboxDefinition,
 	owner_actor: Node2D,
 	anim_adapter: PFCombatAnimationAdapter,
-	facing_sign: float
+	facing_sign: float,
+	facing_vec: Vector2 = Vector2.ZERO
 ) -> Dictionary:
 	var origin: Vector2 = owner_actor.global_position if (owner_actor != null and is_instance_valid(owner_actor)) else Vector2.ZERO
 	var fsign: float = -1.0 if facing_sign < 0.0 else 1.0
+	var use_2d_rot: bool = facing_vec.length_squared() > 0.0001
+	var dir_2d: Vector2 = facing_vec.normalized() if use_2d_rot else Vector2(fsign, 0.0)
+	var base_angle: float = dir_2d.angle() if use_2d_rot else 0.0
 	var geom_src: String = "logical_pose"
 
 	match hb.attachment_mode:
@@ -44,23 +49,18 @@ static func compute_world_transform(
 			var sp: Vector2 = sock_info.get("position", origin) as Vector2
 			geom_src = String(sock_info.get("source", "logical_pose"))
 			var off: Vector2 = hb.local_offset
-			if hb.flip_x_with_facing:
+			if use_2d_rot:
+				off = off.rotated(base_angle)
+			elif hb.flip_x_with_facing:
 				off.x *= fsign
-			var rot_b: float = deg_to_rad(hb.local_rotation_deg) * fsign
+			var rot_b: float = (base_angle + deg_to_rad(hb.local_rotation_deg)) if use_2d_rot else (deg_to_rad(hb.local_rotation_deg) * fsign)
 			return {
 				"transform": Transform2D(rot_b, sp + off),
 				"center": sp + off,
-				"direction": Vector2(fsign, 0.0).rotated(rot_b),
+				"direction": Vector2.RIGHT.rotated(rot_b) if use_2d_rot else Vector2(fsign, 0.0).rotated(rot_b),
 				"seg_len": -1.0,
 				"source": geom_src,
 			}
-		PFHitboxDefinition.AttachmentMode.PROCEDURAL_LIMB:
-			if anim_adapter != null:
-				var seg: Dictionary = anim_adapter.get_procedural_limb_segment(hb.procedural_limb_index)
-				if bool(seg.get("valid", false)):
-					var p0: Vector2 = seg["start"] as Vector2
-					var p1: Vector2 = seg["end"] as Vector2
-					return build_segment_transform(p0, p1, "procedural_solved_ik")
 		PFHitboxDefinition.AttachmentMode.SWEPT_SOCKET_PAIR:
 			var s0: Dictionary = anim_adapter.get_logical_socket_world(hb.socket_start_name, hb.geometry_source_policy) if anim_adapter != null else {"valid": false, "position": origin}
 			var s1: Dictionary = anim_adapter.get_logical_socket_world(hb.socket_end_name, hb.geometry_source_policy) if anim_adapter != null else {"valid": false, "position": origin}
@@ -69,7 +69,10 @@ static func compute_world_transform(
 			# Fallback при отсутствии сокетов — локальный сегмент с учётом направления
 			var a_loc: Vector2 = hb.segment_start_local
 			var b_loc: Vector2 = hb.segment_end_local
-			if hb.flip_x_with_facing:
+			if use_2d_rot:
+				a_loc = a_loc.rotated(base_angle)
+				b_loc = b_loc.rotated(base_angle)
+			elif hb.flip_x_with_facing:
 				a_loc.x *= fsign
 				b_loc.x *= fsign
 			return build_segment_transform(origin + a_loc, origin + b_loc, "local_segment_fallback")
@@ -78,19 +81,24 @@ static func compute_world_transform(
 	if hb.shape_type == PFHitboxDefinition.ShapeType.SEGMENT:
 		var p_a: Vector2 = hb.segment_start_local
 		var p_b: Vector2 = hb.segment_end_local
-		if hb.flip_x_with_facing:
+		if use_2d_rot:
+			p_a = p_a.rotated(base_angle)
+			p_b = p_b.rotated(base_angle)
+		elif hb.flip_x_with_facing:
 			p_a.x *= fsign
 			p_b.x *= fsign
 		return build_segment_transform(origin + p_a, origin + p_b, "attached_local")
 
 	var loc_off: Vector2 = hb.local_offset
-	if hb.flip_x_with_facing:
+	if use_2d_rot:
+		loc_off = loc_off.rotated(base_angle)
+	elif hb.flip_x_with_facing:
 		loc_off.x *= fsign
-	var rot_l: float = deg_to_rad(hb.local_rotation_deg) * fsign
+	var rot_l: float = (base_angle + deg_to_rad(hb.local_rotation_deg)) if use_2d_rot else (deg_to_rad(hb.local_rotation_deg) * fsign)
 	return {
 		"transform": Transform2D(rot_l, origin + loc_off),
 		"center": origin + loc_off,
-		"direction": Vector2(fsign, 0.0).rotated(rot_l),
+		"direction": Vector2.RIGHT.rotated(rot_l) if use_2d_rot else Vector2(fsign, 0.0).rotated(rot_l),
 		"seg_len": -1.0,
 		"source": "attached_local",
 	}

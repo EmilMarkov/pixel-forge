@@ -18,6 +18,7 @@ const WATER_SHADER := "res://addons/pixel_forge/shaders/pf_pixel_water.gdshader"
 		if v != "custom":
 			PFWaterPreset.builtin(v).apply_to(self)
 
+@export_enum("Side-View", "Top-Down") var projection_mode: int = 0
 @export var water_size: Vector2 = Vector2(280.0, 48.0):
 	set(v):
 		water_size = Vector2(maxf(16.0, v.x), maxf(8.0, v.y))
@@ -197,6 +198,35 @@ func raindrop_at(world_x: float) -> void:
 	splash_at(world_x, randf_range(14.0, 26.0), false)
 
 
+## Top-Down 2D splash / wading ripple anywhere inside the water rectangle.
+func splash_at_2d(world_pos: Vector2, force: float = 50.0, spawn_droplets: bool = false) -> void:
+	var lp: Vector2 = to_local(world_pos)
+	if lp.x < 0.0 or lp.x > water_size.x or lp.y < 0.0 or lp.y > water_size.y:
+		return
+	var imp: float = clampf(force, -180.0, 180.0)
+	if _ripples.size() < 32:
+		_ripples.append({
+			"x": clampf(lp.x, 4.0, water_size.x - 4.0),
+			"y": clampf(lp.y, 4.0, water_size.y - 4.0),
+			"age": 0.0,
+			"life": randf_range(0.42, 0.72),
+			"max_rx": clampf(6.0 + absf(imp) * 0.14, 6.0, 20.0),
+			"topdown": true,
+		})
+	if spawn_droplets:
+		for _i in clampi(int(absf(imp) * 0.08), 2, 8):
+			if _droplets.size() >= 48:
+				break
+			_droplets.append({
+				"pos": lp + Vector2(randf_range(-3.0, 3.0), randf_range(-2.0, 2.0)),
+				"vel": Vector2(randf_range(-28.0, 28.0), randf_range(-24.0, 12.0)),
+				"age": 0.0,
+				"life": randf_range(0.18, 0.36),
+				"topdown": true,
+			})
+	splashed.emit(world_pos.x, absf(imp))
+
+
 func get_max_wave_amplitude() -> float:
 	var mx: float = 0.0
 	for h in _heights:
@@ -235,7 +265,11 @@ func _process(delta: float) -> void:
 			var prev: Vector2 = _prev_actor_pos.get(aid, lp) as Vector2
 			var vel: Vector2 = (lp - prev) / dt
 			_prev_actor_pos[aid] = lp
-			if lp.x >= 0.0 and lp.x <= water_size.x:
+			if projection_mode == 1:
+				if lp.x >= 0.0 and lp.x <= water_size.x and lp.y >= 0.0 and lp.y <= water_size.y and vel.length() > 18.0:
+					if randf() < 0.30:
+						splash_at_2d(act.global_position, clampf(vel.length() * 0.35, 16.0, 72.0), vel.length() > 90.0)
+			elif lp.x >= 0.0 and lp.x <= water_size.x:
 				# Проход прямо в воде или энергичный бег/прыжок у кромки причала над водой
 				if lp.y >= -6.0 and lp.y <= water_size.y + 8.0 and vel.length() > 35.0:
 					if randf() < 0.25:
@@ -249,10 +283,14 @@ func _process(delta: float) -> void:
 	for dr in _droplets:
 		var a: float = float(dr["age"]) + dt
 		var p: Vector2 = dr["pos"] as Vector2
-		if a < float(dr["life"]) and p.y <= 4.0:
+		var is_td: bool = bool(dr.get("topdown", false))
+		if a < float(dr["life"]) and (is_td or p.y <= 4.0):
 			dr["age"] = a
 			var v: Vector2 = dr["vel"] as Vector2
-			v.y += 240.0 * dt
+			if not is_td:
+				v.y += 240.0 * dt
+			else:
+				v = v.move_toward(Vector2.ZERO, 95.0 * dt)
 			dr["vel"] = v
 			dr["pos"] = p + v * dt
 			alive_d.append(dr)
@@ -318,28 +356,32 @@ func _draw() -> void:
 	if n < 2:
 		return
 
-	# 1. Физическая линия гребня волн + пена на движущихся гребнях (строго по пиксельной сетке!)
-	var prev_pt := Vector2.ZERO
-	for i in n:
-		var lx: float = minf(water_size.x, float(i) * column_spacing_px)
-		var swell: float = sin(lx * 0.075 - _time * 2.2) * ambient_swell_px
-		var ly: float = clampf(_heights[i] + swell, -8.0, 8.0)
-		var pt := PFGrid.snap_vec2(Vector2(lx, ly))
-		if i > 0:
-			# Лёгкая заполняющая лента под гребнем (только для стыка гребня с телом воды)
-			var crest_energy: float = clampf(absf(_heights[i]) * 0.35 + absf(_vels[i]) * 0.012, 0.0, 1.0)
-			var line_c: Color = foam_color.lerp(Color("#e8fbff"), crest_energy * 0.65)
-			line_c.a = clampf(0.55 + crest_energy * 0.42, 0.0, 0.95)
-			draw_line(prev_pt, pt, line_c, 1.0)
-			if crest_energy > 0.32:
-				draw_rect(Rect2(pt + Vector2(0.0, 1.0), Vector2(2.0, 1.0)), Color(foam_color.r, foam_color.g, foam_color.b, crest_energy * 0.72))
-		prev_pt = pt
+	# 1. Физическая линия гребня волн (Side-View) или мягкая кромка берега (Top-Down)
+	if projection_mode == 1:
+		var border_c := Color(foam_color.r, foam_color.g, foam_color.b, 0.45)
+		draw_rect(Rect2(Vector2.ZERO, water_size), border_c, false, 1.0)
+	else:
+		var prev_pt := Vector2.ZERO
+		for i in n:
+			var lx: float = minf(water_size.x, float(i) * column_spacing_px)
+			var swell: float = sin(lx * 0.075 - _time * 2.2) * ambient_swell_px
+			var ly: float = clampf(_heights[i] + swell, -8.0, 8.0)
+			var pt := PFGrid.snap_vec2(Vector2(lx, ly))
+			if i > 0:
+				var crest_energy: float = clampf(absf(_heights[i]) * 0.35 + absf(_vels[i]) * 0.012, 0.0, 1.0)
+				var line_c: Color = foam_color.lerp(Color("#e8fbff"), crest_energy * 0.65)
+				line_c.a = clampf(0.55 + crest_energy * 0.42, 0.0, 0.95)
+				draw_line(prev_pt, pt, line_c, 1.0)
+				if crest_energy > 0.32:
+					draw_rect(Rect2(pt + Vector2(0.0, 1.0), Vector2(2.0, 1.0)), Color(foam_color.r, foam_color.g, foam_color.b, crest_energy * 0.72))
+			prev_pt = pt
 
 	# 2. Расширяющиеся пиксельные круги на поверхности воды
 	for rp in _ripples:
 		var u: float = clampf(float(rp["age"]) / maxf(0.05, float(rp["life"])), 0.0, 1.0)
 		var rx: float = roundf(lerpf(2.0, float(rp["max_rx"]), u))
-		var ry: float = maxf(1.0, roundf(rx * 0.24))
+		var aspect: float = 0.62 if bool(rp.get("topdown", projection_mode == 1)) else 0.24
+		var ry: float = maxf(1.0, roundf(rx * aspect))
 		var cx: float = PFGrid.snap_float(float(rp["x"]))
 		var cy: float = PFGrid.snap_float(float(rp["y"]))
 		var a: float = clampf((1.0 - u) * 0.72, 0.0, 1.0)

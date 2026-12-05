@@ -1,8 +1,0 @@
-{
-  "preset_id": "centipede_stalker",
-  "display_name": "Сколопендра (8 волновых лап)",
-  "leg_pairs": 4,
-  "upper_length": 10,
-  "lower_length": 12,
-  "leg_spread_px": 18
-}

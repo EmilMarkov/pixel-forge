@@ -46,6 +46,8 @@ var _play_t: float = 0.0
 var _fired_flags: PackedByteArray = PackedByteArray()
 var _origin_world: Vector2 = Vector2.ZERO
 var _facing_dir: float = 1.0
+var _facing_vec: Vector2 = Vector2.RIGHT
+var _use_2d_direction: bool = false
 
 
 func _ready() -> void:
@@ -112,6 +114,23 @@ func play(origin_world: Vector2 = Vector2(INF, INF), facing_dir: float = 1.0) ->
 	_ensure_components()
 	_origin_world = origin_world if is_finite(origin_world.x) else global_position
 	_facing_dir = -1.0 if facing_dir < 0.0 else 1.0
+	_facing_vec = Vector2(_facing_dir, 0.0)
+	_use_2d_direction = false
+	_play_t = 0.0
+	_playing = true
+	_fired_flags.resize(cues.size())
+	for i in _fired_flags.size():
+		_fired_flags[i] = 0
+	_evaluate_cues(0.0)
+
+
+## 2D/Top-Down variant: rotates cue offsets and particle burst directions along any 360-degree vector.
+func play_directed(origin_world: Vector2, facing_vec: Vector2) -> void:
+	_ensure_components()
+	_origin_world = origin_world if is_finite(origin_world.x) else global_position
+	_facing_vec = facing_vec.normalized() if facing_vec.length_squared() > 0.0001 else Vector2.DOWN
+	_facing_dir = -1.0 if _facing_vec.x < 0.0 else 1.0
+	_use_2d_direction = true
 	_play_t = 0.0
 	_playing = true
 	_fired_flags.resize(cues.size())
@@ -151,7 +170,10 @@ func _process(delta: float) -> void:
 	_evaluate_cues(_play_t)
 	if _play_t >= total_duration:
 		if loop or (Engine.is_editor_hint() and editor_playing):
-			play(_origin_world, _facing_dir)
+			if _use_2d_direction:
+				play_directed(_origin_world, _facing_vec)
+			else:
+				play(_origin_world, _facing_dir)
 		else:
 			_playing = false
 			timeline_finished.emit()
@@ -173,14 +195,16 @@ func _evaluate_cues(t: float) -> void:
 
 
 func _execute_cue(index: int, c: PFVfxCue) -> void:
-	var off := Vector2(c.local_offset.x * _facing_dir, c.local_offset.y)
+	var off: Vector2 = c.local_offset.rotated(_facing_vec.angle()) if _use_2d_direction else Vector2(c.local_offset.x * _facing_dir, c.local_offset.y)
+	var burst_dir: Vector2 = _facing_vec if _use_2d_direction else Vector2(_facing_dir, -0.35)
+	var juice_dir: Vector2 = _facing_vec if _use_2d_direction else Vector2(_facing_dir, 0.0)
 	var wp: Vector2 = _origin_world + off
 	match c.action:
 		PFVfxCue.CueAction.EMIT_BURST:
 			if _emitter != null:
 				if c.preset_id != "" and c.preset_id != "custom":
 					PFVfxPreset.builtin(c.preset_id).apply_to(_emitter)
-				_emitter.emit_burst(c.count, wp, Vector2(_facing_dir, -0.35), c.color_override, c.scale_mult)
+				_emitter.emit_burst(c.count, wp, burst_dir, c.color_override, c.scale_mult)
 		PFVfxCue.CueAction.SHOCKWAVE:
 			if _shockwave != null:
 				var rad: float = 96.0 * c.scale_mult if c.preset_id == "bell_shockwave" else 56.0 * c.scale_mult
@@ -194,7 +218,7 @@ func _execute_cue(index: int, c: PFVfxCue) -> void:
 		PFVfxCue.CueAction.JUICE_PRESET:
 			var jm: PFJuiceManager = PFJuiceManager.find(get_tree())
 			if jm != null and c.preset_id != "":
-				jm.play_preset(c.preset_id, null, Vector2(_facing_dir, 0.0))
+				jm.play_preset(c.preset_id, null, juice_dir)
 		PFVfxCue.CueAction.LIGHT_FLASH:
 			if _emitter != null:
 				PFVfxPreset.builtin("impact_flash").apply_to(_emitter)

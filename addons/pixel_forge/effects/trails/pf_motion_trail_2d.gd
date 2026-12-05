@@ -2,7 +2,7 @@
 class_name PFMotionTrail2D
 extends Node2D
 ## 3.3 Advanced Trails 2D — Пиксельный шлейф движения и энергетический след оружия/персонажа.
-## Может отслеживать собственный трансформ, любую Node2D или сокет PFPixelSkeleton2D ("item_tip", "hand_n").
+## Может отслеживать собственный трансформ, любую Node2D или сокет PFLayeredAnimator2D ("weapon_tip", "hand").
 ## Поддерживает сглаживание дуги Catmull-Rom с квантованием на целую сетку пикселей,
 ## сужение ширины, 3-цветный градиент, яркое 1px ядро и пиксельное растворение хвоста.
 
@@ -14,10 +14,10 @@ extends Node2D
 
 @export var emitting: bool = true
 @export var target_node_path: NodePath = NodePath("")
-@export var skeleton_path: NodePath = NodePath("")
-@export var skeleton_joint: String = "item_tip"
-## Опорный сустав дуги для скелетных взмахов (если пусто — авто для "item_tip"/"hand_n" -> "shoulder_n").
-@export var arc_pivot_joint: String = "shoulder_n"
+@export var animator_path: NodePath = NodePath("")
+@export var socket_name: String = "weapon_tip"
+## Опорный сокет дуги для взмахов (опционально, например "shoulder").
+@export var arc_pivot_socket: String = "shoulder"
 @export var enable_arc_subdivision: bool = true
 
 @export_group("Sampling & Shape")
@@ -44,7 +44,7 @@ extends Node2D
 @export var editor_preview_arc: bool = false
 
 var _target_node: Node2D = null
-var _skeleton: PFPixelSkeleton2D = null
+var _animator: PFLayeredAnimator2D = null
 var _pos_provider: Callable = Callable()
 var _pivot_provider: Callable = Callable()
 var _points: Array[Dictionary] = []  # { "pos": Vector2, "age": float, "life": float }
@@ -62,9 +62,10 @@ func _ready() -> void:
 	_bind_targets()
 
 
-func bind_skeleton_joint(sk: PFPixelSkeleton2D, joint_name: String = "item_tip") -> void:
-	_skeleton = sk
-	skeleton_joint = joint_name
+func bind_animator_socket(anim: PFLayeredAnimator2D, sock: String = "weapon_tip", pivot_sock: String = "shoulder") -> void:
+	_animator = anim
+	socket_name = sock
+	arc_pivot_socket = pivot_sock
 
 
 func bind_position_provider(pos_cb: Callable, pivot_cb: Callable = Callable()) -> void:
@@ -77,8 +78,8 @@ func bind_target_node(n: Node2D) -> void:
 
 
 func _bind_targets() -> void:
-	if (_skeleton == null or not is_instance_valid(_skeleton)) and skeleton_path != NodePath("") and has_node(skeleton_path):
-		_skeleton = get_node(skeleton_path) as PFPixelSkeleton2D
+	if (_animator == null or not is_instance_valid(_animator)) and animator_path != NodePath("") and has_node(animator_path):
+		_animator = get_node(animator_path) as PFLayeredAnimator2D
 	if (_target_node == null or not is_instance_valid(_target_node)) and target_node_path != NodePath("") and has_node(target_node_path):
 		_target_node = get_node(target_node_path) as Node2D
 
@@ -124,8 +125,8 @@ func sample_now(custom_world_pos: Vector2 = Vector2(INF, INF)) -> void:
 			if pv is Vector2:
 				piv = pv as Vector2
 				has_piv = true
-		elif _skeleton != null and is_instance_valid(_skeleton) and arc_pivot_joint != "" and _skeleton.joints.has(arc_pivot_joint):
-			piv = _skeleton.get_joint_world(arc_pivot_joint)
+		elif _animator != null and is_instance_valid(_animator) and arc_pivot_socket != "" and _animator.has_socket(arc_pivot_socket):
+			piv = _animator.get_socket_world_pos(arc_pivot_socket)
 			has_piv = true
 		if enable_arc_subdivision and dist > 7.5 and has_piv:
 			var v0: Vector2 = head_p - piv
@@ -155,8 +156,8 @@ func _get_sample_world_pos() -> Vector2:
 		if v is Vector2:
 			return v as Vector2
 	_bind_targets()
-	if _skeleton != null and is_instance_valid(_skeleton) and not _skeleton.joints.is_empty():
-		return _skeleton.get_joint_world(skeleton_joint)
+	if _animator != null and is_instance_valid(_animator) and _animator.has_socket(socket_name):
+		return _animator.get_socket_world_pos(socket_name)
 	if _target_node != null and is_instance_valid(_target_node):
 		return _target_node.global_position
 	return global_position

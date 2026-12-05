@@ -430,13 +430,13 @@ func _auto_discover_animation_adapter() -> void:
 	var owner_n: Node = get_owner_actor()
 	if owner_n == null or owner_n == self:
 		return
-	var ac: Variant = owner_n.get("anim_controller")
-	if ac is PFAnimationController2D and is_instance_valid(ac):
-		set_animation_adapter(PFHybridAnimationAdapter.new(ac as PFAnimationController2D))
+	var anim_prop: Variant = owner_n.get("layered_animator")
+	if anim_prop is PFLayeredAnimator2D and is_instance_valid(anim_prop):
+		set_animation_adapter(PFSpriteAnimationAdapter.new(anim_prop as PFLayeredAnimator2D, owner_n as Node2D))
 		return
 	for ch in owner_n.get_children():
-		if ch is PFAnimationController2D:
-			set_animation_adapter(PFHybridAnimationAdapter.new(ch as PFAnimationController2D))
+		if ch is PFLayeredAnimator2D:
+			set_animation_adapter(PFSpriteAnimationAdapter.new(ch as PFLayeredAnimator2D, owner_n as Node2D))
 			return
 	for ch in owner_n.get_children():
 		if ch is AnimationPlayer:
