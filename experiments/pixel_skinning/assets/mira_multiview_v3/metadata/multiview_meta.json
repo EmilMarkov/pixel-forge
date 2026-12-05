@@ -1,0 +1,1408 @@
+{
+  "version": "v3_multiview",
+  "angle_convention": "0=Front, 45=Front-Right 3/4, 90=Right Profile, 135=Back-Right 3/4, 180=Back, 225=Back-Left 3/4, 270=Left Profile, 315=Front-Left 3/4",
+  "legacy_to_atlas_formula": "atlas_yaw = fposmod(90.0 - legacy_body_yaw_deg, 360.0)",
+  "parts": {
+    "head_000": {
+      "file": "heads/head_000.png",
+      "mask": "masks/head_000_mask.png",
+      "size": [
+        18,
+        16
+      ],
+      "pivot": [
+        9.0,
+        13.0
+      ]
+    },
+    "head_045": {
+      "file": "heads/head_045.png",
+      "mask": "masks/head_045_mask.png",
+      "size": [
+        18,
+        16
+      ],
+      "pivot": [
+        9.0,
+        13.0
+      ]
+    },
+    "head_090": {
+      "file": "heads/head_090.png",
+      "mask": "masks/head_090_mask.png",
+      "size": [
+        18,
+        16
+      ],
+      "pivot": [
+        9.0,
+        13.0
+      ]
+    },
+    "head_135": {
+      "file": "heads/head_135.png",
+      "mask": null,
+      "size": [
+        18,
+        16
+      ],
+      "pivot": [
+        9.0,
+        13.0
+      ]
+    },
+    "head_180": {
+      "file": "heads/head_180.png",
+      "mask": null,
+      "size": [
+        18,
+        16
+      ],
+      "pivot": [
+        9.0,
+        13.0
+      ]
+    },
+    "head_225": {
+      "file": "heads/head_225.png",
+      "mask": null,
+      "size": [
+        18,
+        16
+      ],
+      "pivot": [
+        9.0,
+        13.0
+      ]
+    },
+    "head_270": {
+      "file": "heads/head_270.png",
+      "mask": "masks/head_270_mask.png",
+      "size": [
+        18,
+        16
+      ],
+      "pivot": [
+        9.0,
+        13.0
+      ]
+    },
+    "head_315": {
+      "file": "heads/head_315.png",
+      "mask": "masks/head_315_mask.png",
+      "size": [
+        18,
+        16
+      ],
+      "pivot": [
+        9.0,
+        13.0
+      ]
+    },
+    "head_090_up": {
+      "file": "heads/head_090_up.png",
+      "mask": "masks/head_090_up_mask.png",
+      "size": [
+        18,
+        16
+      ],
+      "pivot": [
+        9.5,
+        13.0
+      ]
+    },
+    "head_090_down": {
+      "file": "heads/head_090_down.png",
+      "mask": "masks/head_090_down_mask.png",
+      "size": [
+        18,
+        16
+      ],
+      "pivot": [
+        9.0,
+        13.0
+      ]
+    },
+    "hair_bun_045": {
+      "file": "accessories/hair_bun_045.png",
+      "mask": "masks/hair_bun_045_mask.png",
+      "size": [
+        9,
+        8
+      ],
+      "angle": 45
+    },
+    "hair_bun_090": {
+      "file": "accessories/hair_bun_090.png",
+      "mask": "masks/hair_bun_090_mask.png",
+      "size": [
+        9,
+        8
+      ],
+      "angle": 90
+    },
+    "hair_bun_135": {
+      "file": "accessories/hair_bun_135.png",
+      "mask": "masks/hair_bun_135_mask.png",
+      "size": [
+        9,
+        8
+      ],
+      "angle": 135
+    },
+    "hair_bun_180": {
+      "file": "accessories/hair_bun_180.png",
+      "mask": "masks/hair_bun_180_mask.png",
+      "size": [
+        9,
+        8
+      ],
+      "angle": 180
+    },
+    "hair_bun_225": {
+      "file": "accessories/hair_bun_225.png",
+      "mask": "masks/hair_bun_225_mask.png",
+      "size": [
+        9,
+        8
+      ],
+      "angle": 225
+    },
+    "torso_000": {
+      "file": "torsos/torso_000.png",
+      "mask": "masks/torso_000_mask.png",
+      "size": [
+        20,
+        16
+      ],
+      "angle": 0
+    },
+    "pelvis_000": {
+      "file": "pelvis/pelvis_000.png",
+      "mask": "masks/pelvis_000_mask.png",
+      "size": [
+        20,
+        12
+      ],
+      "angle": 0
+    },
+    "torso_045": {
+      "file": "torsos/torso_045.png",
+      "mask": "masks/torso_045_mask.png",
+      "size": [
+        20,
+        16
+      ],
+      "angle": 45
+    },
+    "pelvis_045": {
+      "file": "pelvis/pelvis_045.png",
+      "mask": "masks/pelvis_045_mask.png",
+      "size": [
+        20,
+        12
+      ],
+      "angle": 45
+    },
+    "torso_090": {
+      "file": "torsos/torso_090.png",
+      "mask": "masks/torso_090_mask.png",
+      "size": [
+        20,
+        16
+      ],
+      "angle": 90
+    },
+    "pelvis_090": {
+      "file": "pelvis/pelvis_090.png",
+      "mask": "masks/pelvis_090_mask.png",
+      "size": [
+        20,
+        12
+      ],
+      "angle": 90
+    },
+    "torso_135": {
+      "file": "torsos/torso_135.png",
+      "mask": "masks/torso_135_mask.png",
+      "size": [
+        20,
+        16
+      ],
+      "angle": 135
+    },
+    "pelvis_135": {
+      "file": "pelvis/pelvis_135.png",
+      "mask": null,
+      "size": [
+        20,
+        12
+      ],
+      "angle": 135
+    },
+    "torso_180": {
+      "file": "torsos/torso_180.png",
+      "mask": "masks/torso_180_mask.png",
+      "size": [
+        20,
+        16
+      ],
+      "angle": 180
+    },
+    "pelvis_180": {
+      "file": "pelvis/pelvis_180.png",
+      "mask": null,
+      "size": [
+        20,
+        12
+      ],
+      "angle": 180
+    },
+    "torso_225": {
+      "file": "torsos/torso_225.png",
+      "mask": "masks/torso_225_mask.png",
+      "size": [
+        20,
+        16
+      ],
+      "angle": 225
+    },
+    "pelvis_225": {
+      "file": "pelvis/pelvis_225.png",
+      "mask": null,
+      "size": [
+        20,
+        12
+      ],
+      "angle": 225
+    },
+    "torso_270": {
+      "file": "torsos/torso_270.png",
+      "mask": "masks/torso_270_mask.png",
+      "size": [
+        20,
+        16
+      ],
+      "angle": 270
+    },
+    "pelvis_270": {
+      "file": "pelvis/pelvis_270.png",
+      "mask": "masks/pelvis_270_mask.png",
+      "size": [
+        20,
+        12
+      ],
+      "angle": 270
+    },
+    "torso_315": {
+      "file": "torsos/torso_315.png",
+      "mask": "masks/torso_315_mask.png",
+      "size": [
+        20,
+        16
+      ],
+      "angle": 315
+    },
+    "pelvis_315": {
+      "file": "pelvis/pelvis_315.png",
+      "mask": "masks/pelvis_315_mask.png",
+      "size": [
+        20,
+        12
+      ],
+      "angle": 315
+    },
+    "arm_right_000_front": {
+      "file": "arms/arm_right_000_front.png",
+      "mask": "masks/arm_right_000_front_mask.png",
+      "size": [
+        14,
+        20
+      ],
+      "side": "right",
+      "view": "000_front"
+    },
+    "arm_right_045_f34": {
+      "file": "arms/arm_right_045_f34.png",
+      "mask": "masks/arm_right_045_f34_mask.png",
+      "size": [
+        14,
+        20
+      ],
+      "side": "right",
+      "view": "045_f34"
+    },
+    "arm_right_090_side": {
+      "file": "arms/arm_right_090_side.png",
+      "mask": "masks/arm_right_090_side_mask.png",
+      "size": [
+        14,
+        20
+      ],
+      "side": "right",
+      "view": "090_side"
+    },
+    "arm_right_135_b34": {
+      "file": "arms/arm_right_135_b34.png",
+      "mask": "masks/arm_right_135_b34_mask.png",
+      "size": [
+        14,
+        20
+      ],
+      "side": "right",
+      "view": "135_b34"
+    },
+    "arm_right_180_back": {
+      "file": "arms/arm_right_180_back.png",
+      "mask": "masks/arm_right_180_back_mask.png",
+      "size": [
+        14,
+        20
+      ],
+      "side": "right",
+      "view": "180_back"
+    },
+    "arm_right_toward_cam": {
+      "file": "arms/arm_right_toward_cam.png",
+      "mask": "masks/arm_right_toward_cam_mask.png",
+      "size": [
+        14,
+        20
+      ],
+      "side": "right",
+      "view": "toward_cam"
+    },
+    "arm_left_000_front": {
+      "file": "arms/arm_left_000_front.png",
+      "mask": "masks/arm_left_000_front_mask.png",
+      "size": [
+        14,
+        20
+      ],
+      "side": "left",
+      "view": "000_front"
+    },
+    "arm_left_045_f34": {
+      "file": "arms/arm_left_045_f34.png",
+      "mask": "masks/arm_left_045_f34_mask.png",
+      "size": [
+        14,
+        20
+      ],
+      "side": "left",
+      "view": "045_f34"
+    },
+    "arm_left_090_side": {
+      "file": "arms/arm_left_090_side.png",
+      "mask": "masks/arm_left_090_side_mask.png",
+      "size": [
+        14,
+        20
+      ],
+      "side": "left",
+      "view": "090_side"
+    },
+    "arm_left_135_b34": {
+      "file": "arms/arm_left_135_b34.png",
+      "mask": "masks/arm_left_135_b34_mask.png",
+      "size": [
+        14,
+        20
+      ],
+      "side": "left",
+      "view": "135_b34"
+    },
+    "arm_left_180_back": {
+      "file": "arms/arm_left_180_back.png",
+      "mask": "masks/arm_left_180_back_mask.png",
+      "size": [
+        14,
+        20
+      ],
+      "side": "left",
+      "view": "180_back"
+    },
+    "arm_left_toward_cam": {
+      "file": "arms/arm_left_toward_cam.png",
+      "mask": "masks/arm_left_toward_cam_mask.png",
+      "size": [
+        14,
+        20
+      ],
+      "side": "left",
+      "view": "toward_cam"
+    },
+    "leg_near_000_front": {
+      "file": "legs/leg_near_000_front.png",
+      "mask": "masks/leg_near_000_front_mask.png",
+      "size": [
+        14,
+        28
+      ],
+      "depth": "near",
+      "view": "000_front"
+    },
+    "leg_near_045_f34": {
+      "file": "legs/leg_near_045_f34.png",
+      "mask": "masks/leg_near_045_f34_mask.png",
+      "size": [
+        14,
+        28
+      ],
+      "depth": "near",
+      "view": "045_f34"
+    },
+    "leg_near_090_side": {
+      "file": "legs/leg_near_090_side.png",
+      "mask": "masks/leg_near_090_side_mask.png",
+      "size": [
+        14,
+        28
+      ],
+      "depth": "near",
+      "view": "090_side"
+    },
+    "leg_near_135_b34": {
+      "file": "legs/leg_near_135_b34.png",
+      "mask": "masks/leg_near_135_b34_mask.png",
+      "size": [
+        14,
+        28
+      ],
+      "depth": "near",
+      "view": "135_b34"
+    },
+    "leg_near_180_back": {
+      "file": "legs/leg_near_180_back.png",
+      "mask": "masks/leg_near_180_back_mask.png",
+      "size": [
+        14,
+        28
+      ],
+      "depth": "near",
+      "view": "180_back"
+    },
+    "leg_near_toward_cam": {
+      "file": "legs/leg_near_toward_cam.png",
+      "mask": "masks/leg_near_toward_cam_mask.png",
+      "size": [
+        14,
+        28
+      ],
+      "depth": "near",
+      "view": "toward_cam"
+    },
+    "leg_far_000_front": {
+      "file": "legs/leg_far_000_front.png",
+      "mask": "masks/leg_far_000_front_mask.png",
+      "size": [
+        14,
+        28
+      ],
+      "depth": "far",
+      "view": "000_front"
+    },
+    "leg_far_045_f34": {
+      "file": "legs/leg_far_045_f34.png",
+      "mask": null,
+      "size": [
+        14,
+        28
+      ],
+      "depth": "far",
+      "view": "045_f34"
+    },
+    "leg_far_090_side": {
+      "file": "legs/leg_far_090_side.png",
+      "mask": null,
+      "size": [
+        14,
+        28
+      ],
+      "depth": "far",
+      "view": "090_side"
+    },
+    "leg_far_135_b34": {
+      "file": "legs/leg_far_135_b34.png",
+      "mask": null,
+      "size": [
+        14,
+        28
+      ],
+      "depth": "far",
+      "view": "135_b34"
+    },
+    "leg_far_180_back": {
+      "file": "legs/leg_far_180_back.png",
+      "mask": "masks/leg_far_180_back_mask.png",
+      "size": [
+        14,
+        28
+      ],
+      "depth": "far",
+      "view": "180_back"
+    },
+    "leg_far_toward_cam": {
+      "file": "legs/leg_far_toward_cam.png",
+      "mask": "masks/leg_far_toward_cam_mask.png",
+      "size": [
+        14,
+        28
+      ],
+      "depth": "far",
+      "view": "toward_cam"
+    },
+    "hand_right_side_grip": {
+      "file": "hands/hand_right_side_grip.png",
+      "mask": null,
+      "size": [
+        9,
+        9
+      ],
+      "side": "right",
+      "view": "side_grip"
+    },
+    "hand_right_front_knuckles": {
+      "file": "hands/hand_right_front_knuckles.png",
+      "mask": null,
+      "size": [
+        9,
+        9
+      ],
+      "side": "right",
+      "view": "front_knuckles"
+    },
+    "hand_right_back_hand": {
+      "file": "hands/hand_right_back_hand.png",
+      "mask": null,
+      "size": [
+        9,
+        9
+      ],
+      "side": "right",
+      "view": "back_hand"
+    },
+    "hand_right_three_quarter": {
+      "file": "hands/hand_right_three_quarter.png",
+      "mask": null,
+      "size": [
+        9,
+        9
+      ],
+      "side": "right",
+      "view": "three_quarter"
+    },
+    "hand_right_open_palm": {
+      "file": "hands/hand_right_open_palm.png",
+      "mask": "masks/hand_right_open_palm_mask.png",
+      "size": [
+        9,
+        9
+      ],
+      "side": "right",
+      "view": "open_palm"
+    },
+    "hand_right_toward_cam": {
+      "file": "hands/hand_right_toward_cam.png",
+      "mask": "masks/hand_right_toward_cam_mask.png",
+      "size": [
+        9,
+        9
+      ],
+      "side": "right",
+      "view": "toward_cam"
+    },
+    "hand_left_side_grip": {
+      "file": "hands/hand_left_side_grip.png",
+      "mask": null,
+      "size": [
+        9,
+        9
+      ],
+      "side": "left",
+      "view": "side_grip"
+    },
+    "hand_left_front_knuckles": {
+      "file": "hands/hand_left_front_knuckles.png",
+      "mask": null,
+      "size": [
+        9,
+        9
+      ],
+      "side": "left",
+      "view": "front_knuckles"
+    },
+    "hand_left_back_hand": {
+      "file": "hands/hand_left_back_hand.png",
+      "mask": null,
+      "size": [
+        9,
+        9
+      ],
+      "side": "left",
+      "view": "back_hand"
+    },
+    "hand_left_three_quarter": {
+      "file": "hands/hand_left_three_quarter.png",
+      "mask": null,
+      "size": [
+        9,
+        9
+      ],
+      "side": "left",
+      "view": "three_quarter"
+    },
+    "hand_left_open_palm": {
+      "file": "hands/hand_left_open_palm.png",
+      "mask": "masks/hand_left_open_palm_mask.png",
+      "size": [
+        9,
+        9
+      ],
+      "side": "left",
+      "view": "open_palm"
+    },
+    "hand_left_toward_cam": {
+      "file": "hands/hand_left_toward_cam.png",
+      "mask": "masks/hand_left_toward_cam_mask.png",
+      "size": [
+        9,
+        9
+      ],
+      "side": "left",
+      "view": "toward_cam"
+    },
+    "boot_near_000_front": {
+      "file": "boots/boot_near_000_front.png",
+      "mask": "masks/boot_near_000_front_mask.png",
+      "size": [
+        14,
+        10
+      ],
+      "depth": "near",
+      "view": "000_front"
+    },
+    "boot_near_045_f34": {
+      "file": "boots/boot_near_045_f34.png",
+      "mask": null,
+      "size": [
+        14,
+        10
+      ],
+      "depth": "near",
+      "view": "045_f34"
+    },
+    "boot_near_090_side_r": {
+      "file": "boots/boot_near_090_side_r.png",
+      "mask": null,
+      "size": [
+        14,
+        10
+      ],
+      "depth": "near",
+      "view": "090_side_r"
+    },
+    "boot_near_135_b34": {
+      "file": "boots/boot_near_135_b34.png",
+      "mask": null,
+      "size": [
+        14,
+        10
+      ],
+      "depth": "near",
+      "view": "135_b34"
+    },
+    "boot_near_180_back": {
+      "file": "boots/boot_near_180_back.png",
+      "mask": null,
+      "size": [
+        14,
+        10
+      ],
+      "depth": "near",
+      "view": "180_back"
+    },
+    "boot_near_225_b34_l": {
+      "file": "boots/boot_near_225_b34_l.png",
+      "mask": null,
+      "size": [
+        14,
+        10
+      ],
+      "depth": "near",
+      "view": "225_b34_l"
+    },
+    "boot_near_270_side_l": {
+      "file": "boots/boot_near_270_side_l.png",
+      "mask": null,
+      "size": [
+        14,
+        10
+      ],
+      "depth": "near",
+      "view": "270_side_l"
+    },
+    "boot_near_315_f34_l": {
+      "file": "boots/boot_near_315_f34_l.png",
+      "mask": null,
+      "size": [
+        14,
+        10
+      ],
+      "depth": "near",
+      "view": "315_f34_l"
+    },
+    "boot_near_sole_kick": {
+      "file": "boots/boot_near_sole_kick.png",
+      "mask": null,
+      "size": [
+        14,
+        10
+      ],
+      "depth": "near",
+      "view": "sole_kick"
+    },
+    "boot_far_000_front": {
+      "file": "boots/boot_far_000_front.png",
+      "mask": "masks/boot_far_000_front_mask.png",
+      "size": [
+        14,
+        10
+      ],
+      "depth": "far",
+      "view": "000_front"
+    },
+    "boot_far_045_f34": {
+      "file": "boots/boot_far_045_f34.png",
+      "mask": null,
+      "size": [
+        14,
+        10
+      ],
+      "depth": "far",
+      "view": "045_f34"
+    },
+    "boot_far_090_side_r": {
+      "file": "boots/boot_far_090_side_r.png",
+      "mask": null,
+      "size": [
+        14,
+        10
+      ],
+      "depth": "far",
+      "view": "090_side_r"
+    },
+    "boot_far_135_b34": {
+      "file": "boots/boot_far_135_b34.png",
+      "mask": null,
+      "size": [
+        14,
+        10
+      ],
+      "depth": "far",
+      "view": "135_b34"
+    },
+    "boot_far_180_back": {
+      "file": "boots/boot_far_180_back.png",
+      "mask": null,
+      "size": [
+        14,
+        10
+      ],
+      "depth": "far",
+      "view": "180_back"
+    },
+    "boot_far_225_b34_l": {
+      "file": "boots/boot_far_225_b34_l.png",
+      "mask": null,
+      "size": [
+        14,
+        10
+      ],
+      "depth": "far",
+      "view": "225_b34_l"
+    },
+    "boot_far_270_side_l": {
+      "file": "boots/boot_far_270_side_l.png",
+      "mask": null,
+      "size": [
+        14,
+        10
+      ],
+      "depth": "far",
+      "view": "270_side_l"
+    },
+    "boot_far_315_f34_l": {
+      "file": "boots/boot_far_315_f34_l.png",
+      "mask": null,
+      "size": [
+        14,
+        10
+      ],
+      "depth": "far",
+      "view": "315_f34_l"
+    },
+    "boot_far_sole_kick": {
+      "file": "boots/boot_far_sole_kick.png",
+      "mask": null,
+      "size": [
+        14,
+        10
+      ],
+      "depth": "far",
+      "view": "sole_kick"
+    },
+    "capelet_000": {
+      "file": "clothing/capelet_000.png",
+      "mask": "masks/capelet_000_mask.png",
+      "size": [
+        20,
+        11
+      ],
+      "angle": 0
+    },
+    "capelet_045": {
+      "file": "clothing/capelet_045.png",
+      "mask": "masks/capelet_045_mask.png",
+      "size": [
+        20,
+        11
+      ],
+      "angle": 45
+    },
+    "capelet_090": {
+      "file": "clothing/capelet_090.png",
+      "mask": "masks/capelet_090_mask.png",
+      "size": [
+        20,
+        11
+      ],
+      "angle": 90
+    },
+    "capelet_135": {
+      "file": "clothing/capelet_135.png",
+      "mask": null,
+      "size": [
+        20,
+        11
+      ],
+      "angle": 135
+    },
+    "capelet_180": {
+      "file": "clothing/capelet_180.png",
+      "mask": null,
+      "size": [
+        20,
+        11
+      ],
+      "angle": 180
+    },
+    "capelet_225": {
+      "file": "clothing/capelet_225.png",
+      "mask": null,
+      "size": [
+        20,
+        11
+      ],
+      "angle": 225
+    },
+    "capelet_270": {
+      "file": "clothing/capelet_270.png",
+      "mask": "masks/capelet_270_mask.png",
+      "size": [
+        20,
+        11
+      ],
+      "angle": 270
+    },
+    "capelet_315": {
+      "file": "clothing/capelet_315.png",
+      "mask": "masks/capelet_315_mask.png",
+      "size": [
+        20,
+        11
+      ],
+      "angle": 315
+    },
+    "coat_tail_000_split_rear": {
+      "file": "clothing/coat_tail_000_split_rear.png",
+      "mask": "masks/coat_tail_000_split_rear_mask.png",
+      "size": [
+        16,
+        20
+      ],
+      "view": "000_split_rear"
+    },
+    "coat_tail_045_f34": {
+      "file": "clothing/coat_tail_045_f34.png",
+      "mask": "masks/coat_tail_045_f34_mask.png",
+      "size": [
+        16,
+        20
+      ],
+      "view": "045_f34"
+    },
+    "coat_tail_090_side": {
+      "file": "clothing/coat_tail_090_side.png",
+      "mask": "masks/coat_tail_090_side_mask.png",
+      "size": [
+        16,
+        20
+      ],
+      "view": "090_side"
+    },
+    "coat_tail_135_b34": {
+      "file": "clothing/coat_tail_135_b34.png",
+      "mask": "masks/coat_tail_135_b34_mask.png",
+      "size": [
+        16,
+        20
+      ],
+      "view": "135_b34"
+    },
+    "coat_tail_180_full_vent": {
+      "file": "clothing/coat_tail_180_full_vent.png",
+      "mask": "masks/coat_tail_180_full_vent_mask.png",
+      "size": [
+        16,
+        20
+      ],
+      "view": "180_full_vent"
+    },
+    "tool_bag_000_edge": {
+      "file": "accessories/tool_bag_000_edge.png",
+      "mask": null,
+      "size": [
+        10,
+        10
+      ],
+      "view": "000_edge"
+    },
+    "tool_bag_045_front_edge": {
+      "file": "accessories/tool_bag_045_front_edge.png",
+      "mask": "masks/tool_bag_045_front_edge_mask.png",
+      "size": [
+        10,
+        10
+      ],
+      "view": "045_front_edge"
+    },
+    "tool_bag_090_side": {
+      "file": "accessories/tool_bag_090_side.png",
+      "mask": "masks/tool_bag_090_side_mask.png",
+      "size": [
+        10,
+        10
+      ],
+      "view": "090_side"
+    },
+    "tool_bag_135_angled": {
+      "file": "accessories/tool_bag_135_angled.png",
+      "mask": "masks/tool_bag_135_angled_mask.png",
+      "size": [
+        10,
+        10
+      ],
+      "view": "135_angled"
+    },
+    "tool_bag_180_full_clasp": {
+      "file": "accessories/tool_bag_180_full_clasp.png",
+      "mask": "masks/tool_bag_180_full_clasp_mask.png",
+      "size": [
+        10,
+        10
+      ],
+      "view": "180_full_clasp"
+    },
+    "tuning_fork_flat_broad": {
+      "file": "weapons/tuning_fork_flat_broad.png",
+      "mask": "masks/tuning_fork_flat_broad_mask.png",
+      "size": [
+        13,
+        28
+      ],
+      "view": "flat_broad"
+    },
+    "tuning_fork_angle_34": {
+      "file": "weapons/tuning_fork_angle_34.png",
+      "mask": "masks/tuning_fork_angle_34_mask.png",
+      "size": [
+        13,
+        28
+      ],
+      "view": "angle_34"
+    },
+    "tuning_fork_edge_on": {
+      "file": "weapons/tuning_fork_edge_on.png",
+      "mask": "masks/tuning_fork_edge_on_mask.png",
+      "size": [
+        13,
+        28
+      ],
+      "view": "edge_on"
+    },
+    "tuning_fork_toward_cam": {
+      "file": "weapons/tuning_fork_toward_cam.png",
+      "mask": "masks/tuning_fork_toward_cam_mask.png",
+      "size": [
+        13,
+        28
+      ],
+      "view": "toward_cam"
+    },
+    "tuning_fork_away_cam": {
+      "file": "weapons/tuning_fork_away_cam.png",
+      "mask": "masks/tuning_fork_away_cam_mask.png",
+      "size": [
+        13,
+        28
+      ],
+      "view": "away_cam"
+    },
+    "tuning_fork_vertical_34": {
+      "file": "weapons/tuning_fork_vertical_34.png",
+      "mask": "masks/tuning_fork_vertical_34_mask.png",
+      "size": [
+        13,
+        28
+      ],
+      "view": "vertical_34"
+    }
+  },
+  "anchors": {
+    "arm": {
+      "u_start": 2.0,
+      "u_joint": 8.5,
+      "u_end": 14.4,
+      "v_center": 6.5,
+      "pad_start": 1.6,
+      "pad_end": 2.0
+    },
+    "leg": {
+      "u_start": 2.0,
+      "u_joint": 12.5,
+      "u_end": 23.0,
+      "v_center": 6.5,
+      "pad_start": 1.6,
+      "pad_end": 1.8
+    },
+    "torso": {
+      "u_start": 13.5,
+      "u_joint": 8.0,
+      "u_end": 2.5,
+      "v_center": 9.5,
+      "pad_start": 1.2,
+      "pad_end": 0.6
+    },
+    "pelvis": {
+      "u_start": 1.5,
+      "u_joint": 5.5,
+      "u_end": 9.5,
+      "v_center": 9.5,
+      "pad_start": 0.8,
+      "pad_end": 1.0
+    },
+    "capelet": {
+      "u_start": 2.0,
+      "u_joint": 9.5,
+      "u_end": 17.0,
+      "v_center": 5.5,
+      "pad_start": 0.8,
+      "pad_end": 0.8
+    },
+    "coat_tail": {
+      "u_start": 1.5,
+      "u_end": 17.5,
+      "v_center": 7.5,
+      "pad_start": 1.0,
+      "pad_end": 1.5
+    },
+    "head": {
+      "pivot": [
+        9.0,
+        13.0
+      ],
+      "pivot_up": [
+        9.5,
+        13.0
+      ]
+    },
+    "hair_bun": {
+      "pivot": [
+        4.0,
+        4.0
+      ]
+    },
+    "hand": {
+      "pivot": [
+        4.0,
+        3.5
+      ]
+    },
+    "boot": {
+      "pivot_r": [
+        5.0,
+        3.0
+      ],
+      "pivot_c": [
+        6.0,
+        3.0
+      ],
+      "pivot_l": [
+        8.0,
+        3.0
+      ]
+    },
+    "tool_bag": {
+      "pivot": [
+        4.5,
+        1.5
+      ]
+    },
+    "tuning_fork": {
+      "pivot": [
+        6.0,
+        5.5
+      ],
+      "butt_y": 2.0,
+      "tip_y": 25.0,
+      "tip_y_toward": 22.0,
+      "tip_y_away": 19.0
+    }
+  },
+  "landmarks": {
+    "heads": {
+      "000": {
+        "nose_x": 8.5,
+        "eye_l_x": 6.5,
+        "eye_r_x": 10.5,
+        "face_vis": 1.0,
+        "bun_off": [
+          -0.8,
+          -7.8
+        ],
+        "bun_vis": 0.25
+      },
+      "045": {
+        "nose_x": 11.2,
+        "eye_l_x": 7.8,
+        "eye_r_x": 11.6,
+        "face_vis": 1.0,
+        "bun_off": [
+          -4.4,
+          -7.6
+        ],
+        "bun_vis": 0.85
+      },
+      "090": {
+        "nose_x": 13.5,
+        "eye_l_x": 11.2,
+        "eye_r_x": 13.0,
+        "face_vis": 0.85,
+        "bun_off": [
+          -5.2,
+          -7.0
+        ],
+        "bun_vis": 1.0
+      },
+      "135": {
+        "nose_x": 14.5,
+        "eye_l_x": 13.5,
+        "eye_r_x": 14.5,
+        "face_vis": 0.2,
+        "bun_off": [
+          -2.2,
+          -7.2
+        ],
+        "bun_vis": 1.0
+      },
+      "180": {
+        "nose_x": 9.0,
+        "eye_l_x": 9.0,
+        "eye_r_x": 9.0,
+        "face_vis": 0.0,
+        "bun_off": [
+          0.0,
+          -7.6
+        ],
+        "bun_vis": 1.0
+      },
+      "225": {
+        "nose_x": 3.5,
+        "eye_l_x": 3.5,
+        "eye_r_x": 4.5,
+        "face_vis": 0.2,
+        "bun_off": [
+          2.2,
+          -7.2
+        ],
+        "bun_vis": 1.0
+      },
+      "270": {
+        "nose_x": 4.5,
+        "eye_l_x": 5.0,
+        "eye_r_x": 6.8,
+        "face_vis": 0.85,
+        "bun_off": [
+          5.2,
+          -7.0
+        ],
+        "bun_vis": 1.0
+      },
+      "315": {
+        "nose_x": 6.8,
+        "eye_l_x": 6.4,
+        "eye_r_x": 10.2,
+        "face_vis": 1.0,
+        "bun_off": [
+          4.4,
+          -7.6
+        ],
+        "bun_vis": 0.85
+      },
+      "090_up": {
+        "nose_x": 13.2,
+        "eye_l_x": 11.0,
+        "eye_r_x": 12.8,
+        "face_vis": 0.85,
+        "bun_off": [
+          -5.0,
+          -6.4
+        ],
+        "bun_vis": 1.0
+      },
+      "090_down": {
+        "nose_x": 13.5,
+        "eye_l_x": 11.5,
+        "eye_r_x": 13.2,
+        "face_vis": 0.85,
+        "bun_off": [
+          -5.0,
+          -7.8
+        ],
+        "bun_vis": 1.0
+      }
+    },
+    "torsos": {
+      "000": {
+        "left_edge": -5.6,
+        "right_edge": 5.6,
+        "front_trim_x": 0.0,
+        "front_visible": 1.0,
+        "back_seam_x": -0.0,
+        "strap_x": 0.97
+      },
+      "045": {
+        "left_edge": -5.25,
+        "right_edge": 5.25,
+        "front_trim_x": 3.71,
+        "front_visible": 1.0,
+        "back_seam_x": -3.71,
+        "strap_x": 4.3
+      },
+      "090": {
+        "left_edge": -4.41,
+        "right_edge": 4.41,
+        "front_trim_x": 4.41,
+        "front_visible": 1.0,
+        "back_seam_x": -4.41,
+        "strap_x": 4.34
+      },
+      "135": {
+        "left_edge": -5.25,
+        "right_edge": 5.25,
+        "front_trim_x": 3.71,
+        "front_visible": 0.0,
+        "back_seam_x": -3.71,
+        "strap_x": -3.01
+      },
+      "180": {
+        "left_edge": -5.6,
+        "right_edge": 5.6,
+        "front_trim_x": 0.0,
+        "front_visible": 0.0,
+        "back_seam_x": 0.0,
+        "strap_x": 0.97
+      },
+      "225": {
+        "left_edge": -5.25,
+        "right_edge": 5.25,
+        "front_trim_x": -3.71,
+        "front_visible": 0.0,
+        "back_seam_x": 3.71,
+        "strap_x": 4.3
+      },
+      "270": {
+        "left_edge": -4.41,
+        "right_edge": 4.41,
+        "front_trim_x": -4.41,
+        "front_visible": 1.0,
+        "back_seam_x": 4.41,
+        "strap_x": 4.34
+      },
+      "315": {
+        "left_edge": -5.25,
+        "right_edge": 5.25,
+        "front_trim_x": -3.71,
+        "front_visible": 1.0,
+        "back_seam_x": 3.71,
+        "strap_x": -3.01
+      }
+    },
+    "pelvis": {
+      "000": {
+        "left_edge": -4.95,
+        "right_edge": 4.95,
+        "buckle_x": 0.0,
+        "buckle_vis": 1.0
+      },
+      "045": {
+        "left_edge": -4.7,
+        "right_edge": 4.7,
+        "buckle_x": 3.32,
+        "buckle_vis": 1.0
+      },
+      "090": {
+        "left_edge": -4.1,
+        "right_edge": 4.1,
+        "buckle_x": 4.1,
+        "buckle_vis": 1.0
+      },
+      "135": {
+        "left_edge": -4.7,
+        "right_edge": 4.7,
+        "buckle_x": 3.32,
+        "buckle_vis": 0.0
+      },
+      "180": {
+        "left_edge": -4.95,
+        "right_edge": 4.95,
+        "buckle_x": 0.0,
+        "buckle_vis": 0.0
+      },
+      "225": {
+        "left_edge": -4.7,
+        "right_edge": 4.7,
+        "buckle_x": -3.32,
+        "buckle_vis": 0.0
+      },
+      "270": {
+        "left_edge": -4.1,
+        "right_edge": 4.1,
+        "buckle_x": -4.1,
+        "buckle_vis": 1.0
+      },
+      "315": {
+        "left_edge": -4.7,
+        "right_edge": 4.7,
+        "buckle_x": -3.32,
+        "buckle_vis": 1.0
+      }
+    }
+  },
+  "counts": {
+    "total_reusable_part_views": 109,
+    "total_semantic_masks": 72,
+    "turnaround_views": 8
+  }
+}

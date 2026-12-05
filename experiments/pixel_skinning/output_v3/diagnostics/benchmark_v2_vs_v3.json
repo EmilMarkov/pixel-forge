@@ -1,0 +1,106 @@
+{
+  "assets_and_vram": {
+    "v2_load_ms": 19.63,
+    "v2_masks": 19,
+    "v2_textures": 23,
+    "v3_estimated_scale3x_vram_kb": 1555.3,
+    "v3_load_ms": 74.93,
+    "v3_masks": 72,
+    "v3_textures": 109
+  },
+  "benchmarks": [
+    {
+      "characters": 1,
+      "cpu_skin_update_avg_ms": 0.365,
+      "cpu_skin_update_p95_ms": 0.539,
+      "cpu_skin_update_per_char_ms": 0.365,
+      "frame_wall_cpu_plus_gpu_avg_ms": 9.33,
+      "frame_wall_cpu_plus_gpu_p95_ms": 16.49,
+      "version": "v2_orig"
+    },
+    {
+      "characters": 10,
+      "cpu_skin_update_avg_ms": 1.886,
+      "cpu_skin_update_p95_ms": 1.969,
+      "cpu_skin_update_per_char_ms": 0.189,
+      "frame_wall_cpu_plus_gpu_avg_ms": 8.26,
+      "frame_wall_cpu_plus_gpu_p95_ms": 8.56,
+      "version": "v2_orig"
+    },
+    {
+      "characters": 25,
+      "cpu_skin_update_avg_ms": 4.813,
+      "cpu_skin_update_p95_ms": 4.884,
+      "cpu_skin_update_per_char_ms": 0.193,
+      "frame_wall_cpu_plus_gpu_avg_ms": 18.14,
+      "frame_wall_cpu_plus_gpu_p95_ms": 18.8,
+      "version": "v2_orig"
+    },
+    {
+      "characters": 1,
+      "cpu_skin_update_avg_ms": 0.329,
+      "cpu_skin_update_p95_ms": 0.406,
+      "cpu_skin_update_per_char_ms": 0.329,
+      "frame_wall_cpu_plus_gpu_avg_ms": 8.94,
+      "frame_wall_cpu_plus_gpu_p95_ms": 16.47,
+      "version": "v3_nearest"
+    },
+    {
+      "characters": 10,
+      "cpu_skin_update_avg_ms": 2.98,
+      "cpu_skin_update_p95_ms": 3.105,
+      "cpu_skin_update_per_char_ms": 0.298,
+      "frame_wall_cpu_plus_gpu_avg_ms": 9.83,
+      "frame_wall_cpu_plus_gpu_p95_ms": 10.61,
+      "version": "v3_nearest"
+    },
+    {
+      "characters": 25,
+      "cpu_skin_update_avg_ms": 7.587,
+      "cpu_skin_update_p95_ms": 7.71,
+      "cpu_skin_update_per_char_ms": 0.303,
+      "frame_wall_cpu_plus_gpu_avg_ms": 24.66,
+      "frame_wall_cpu_plus_gpu_p95_ms": 25.6,
+      "version": "v3_nearest"
+    },
+    {
+      "characters": 1,
+      "cpu_skin_update_avg_ms": 0.33,
+      "cpu_skin_update_p95_ms": 0.414,
+      "cpu_skin_update_per_char_ms": 0.33,
+      "frame_wall_cpu_plus_gpu_avg_ms": 8.73,
+      "frame_wall_cpu_plus_gpu_p95_ms": 16.53,
+      "version": "v3_landmark_mv"
+    },
+    {
+      "characters": 10,
+      "cpu_skin_update_avg_ms": 2.988,
+      "cpu_skin_update_p95_ms": 3.097,
+      "cpu_skin_update_per_char_ms": 0.299,
+      "frame_wall_cpu_plus_gpu_avg_ms": 9.78,
+      "frame_wall_cpu_plus_gpu_p95_ms": 10.57,
+      "version": "v3_landmark_mv"
+    },
+    {
+      "characters": 25,
+      "cpu_skin_update_avg_ms": 7.634,
+      "cpu_skin_update_p95_ms": 7.746,
+      "cpu_skin_update_per_char_ms": 0.305,
+      "frame_wall_cpu_plus_gpu_avg_ms": 24.87,
+      "frame_wall_cpu_plus_gpu_p95_ms": 25.81,
+      "version": "v3_landmark_mv"
+    }
+  ],
+  "canvas_size": [
+    112,
+    104
+  ],
+  "godot_version": "4.7.2-stable (official)",
+  "gpu_adapter": "Apple M5 Pro (Apple9)",
+  "os_name": "macOS",
+  "render_passes_per_char": {
+    "v2": "2 offscreen SubViewports (ColorVP + IdVP, 17 layers) + 1 Composite pass",
+    "v3": "2 offscreen SubViewports (ColorVP + IdVP, 19 layers incl. pelvis & arm_near_dist) + 1 Composite pass"
+  },
+  "rendering_method": "forward_plus"
+}
