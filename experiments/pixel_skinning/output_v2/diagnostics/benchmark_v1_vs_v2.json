@@ -1,0 +1,77 @@
+{
+  "benchmarks": [
+    {
+      "characters": 1,
+      "cpu_skin_update_avg_ms": 0.252,
+      "cpu_skin_update_p95_ms": 0.386,
+      "cpu_skin_update_per_char_ms": 0.252,
+      "est_gpu_and_frame_overhead_ms": 8.61,
+      "frame_wall_cpu_plus_gpu_avg_ms": 8.87,
+      "frame_wall_cpu_plus_gpu_p95_ms": 16.54,
+      "version": "v1"
+    },
+    {
+      "characters": 10,
+      "cpu_skin_update_avg_ms": 1.649,
+      "cpu_skin_update_p95_ms": 1.739,
+      "cpu_skin_update_per_char_ms": 0.165,
+      "est_gpu_and_frame_overhead_ms": 7.17,
+      "frame_wall_cpu_plus_gpu_avg_ms": 8.82,
+      "frame_wall_cpu_plus_gpu_p95_ms": 14.07,
+      "version": "v1"
+    },
+    {
+      "characters": 25,
+      "cpu_skin_update_avg_ms": 4.1,
+      "cpu_skin_update_p95_ms": 4.323,
+      "cpu_skin_update_per_char_ms": 0.164,
+      "est_gpu_and_frame_overhead_ms": 14.02,
+      "frame_wall_cpu_plus_gpu_avg_ms": 18.12,
+      "frame_wall_cpu_plus_gpu_p95_ms": 19.65,
+      "version": "v1"
+    },
+    {
+      "characters": 1,
+      "cpu_skin_update_avg_ms": 0.287,
+      "cpu_skin_update_p95_ms": 0.514,
+      "cpu_skin_update_per_char_ms": 0.287,
+      "est_gpu_and_frame_overhead_ms": 9.18,
+      "frame_wall_cpu_plus_gpu_avg_ms": 9.47,
+      "frame_wall_cpu_plus_gpu_p95_ms": 16.57,
+      "version": "v2"
+    },
+    {
+      "characters": 10,
+      "cpu_skin_update_avg_ms": 1.96,
+      "cpu_skin_update_p95_ms": 2.07,
+      "cpu_skin_update_per_char_ms": 0.196,
+      "est_gpu_and_frame_overhead_ms": 6.87,
+      "frame_wall_cpu_plus_gpu_avg_ms": 8.83,
+      "frame_wall_cpu_plus_gpu_p95_ms": 17.22,
+      "version": "v2"
+    },
+    {
+      "characters": 25,
+      "cpu_skin_update_avg_ms": 4.944,
+      "cpu_skin_update_p95_ms": 5.26,
+      "cpu_skin_update_per_char_ms": 0.198,
+      "est_gpu_and_frame_overhead_ms": 13.78,
+      "frame_wall_cpu_plus_gpu_avg_ms": 18.72,
+      "frame_wall_cpu_plus_gpu_p95_ms": 19.74,
+      "version": "v2"
+    }
+  ],
+  "canvas_size": [
+    112,
+    104
+  ],
+  "godot_version": "4.7.2-stable (official)",
+  "gpu_adapter": "Apple M5 Pro (Apple9)",
+  "gpu_vendor": "Apple",
+  "os_name": "macOS",
+  "rendering_method": "forward_plus",
+  "rig_startup_load_ms": {
+    "v1_parts_scale3x_ms": 8.337,
+    "v2_parts_scale3x_ms": 18.398
+  }
+}

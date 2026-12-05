@@ -1,0 +1,19 @@
+{
+  "frame_size": [
+    112,
+    104
+  ],
+  "origin": [
+    56,
+    94
+  ],
+  "honest_disclosure": "Programmatically generated full-sprite visual reference (not hand-drawn frame-by-frame art, per \u00a748).",
+  "clips": {
+    "mira_a_aerial_kick": {
+      "file": "mira_a_aerial_kick.png",
+      "frames": 44,
+      "duration": 3.2,
+      "loop": false
+    }
+  }
+}
