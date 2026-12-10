@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import colorsys
-from typing import Dict, Iterable, List, Sequence, Tuple
+import json
+import os
+from typing import Dict, Iterable, List, Optional, Sequence, Tuple
 import numpy as np
 from PIL import Image
 
@@ -154,6 +156,8 @@ class Palette:
 
     def render_swatch_png(self, out_path: str, cell_px: int = 16) -> str:
         ramps = list(self.ramps.items())
+        if not ramps and self.named:
+            ramps = [(self.name, list(self.named.values()))]
         if not ramps:
             img = Image.new("RGBA", (cell_px, cell_px), (0, 0, 0, 255))
             img.save(out_path)
@@ -167,3 +171,71 @@ class Palette:
                 arr[ry * cell_px : (ry + 1) * cell_px, rx * cell_px : (rx + 1) * cell_px] = rgba
         Image.fromarray(arr, mode="RGBA").save(out_path)
         return out_path
+
+    @classmethod
+    def extract_from_image(
+        cls,
+        image_or_path: str | np.ndarray,
+        max_colors: int = 24,
+        alpha_threshold: int = 160,
+        name: str = "extracted",
+    ) -> "Palette":
+        """Extracts a compact locked palette from a Master Reference sprite (opaque pixels only)."""
+        if isinstance(image_or_path, str):
+            with Image.open(image_or_path) as im:
+                rgba = np.array(im.convert("RGBA"), dtype=np.uint8)
+        else:
+            rgba = np.asarray(image_or_path, dtype=np.uint8)
+
+        occ = rgba[:, :, 3] >= alpha_threshold
+        pal = cls(name=name)
+        if not np.any(occ):
+            return cls.standard_universal()
+
+        pix = rgba[occ][:, :3]
+        # Pack opaque RGB pixels into a synthetic 2D strip for PIL MEDIANCUT quantization
+        n = pix.shape[0]
+        side = max(1, int(np.ceil(np.sqrt(n))))
+        buf = np.zeros((side * side, 3), dtype=np.uint8)
+        buf[:n] = pix
+        if n < side * side:
+            buf[n:] = pix[0]
+        rgb_img = Image.fromarray(buf.reshape((side, side, 3)), mode="RGB")
+        k = max(2, min(64, int(max_colors)))
+        q_img = rgb_img.quantize(colors=k, method=Image.Quantize.MEDIANCUT, dither=Image.Dither.NONE)
+        raw_pal = q_img.getpalette() or []
+        used_indices = sorted(set(np.array(q_img, dtype=np.int32).ravel().tolist()))
+        colors: List[RGBA] = []
+        for idx in used_indices:
+            base = idx * 3
+            if base + 2 < len(raw_pal):
+                colors.append((int(raw_pal[base]), int(raw_pal[base + 1]), int(raw_pal[base + 2]), 255))
+        # Sort by perceptual luminance for tidy palette inspection
+        colors.sort(key=lambda c: 0.299 * c[0] + 0.587 * c[1] + 0.114 * c[2])
+        pal.ramps[name] = colors
+        for i, c in enumerate(colors):
+            pal.named[f"c_{i:02d}"] = c
+        return pal
+
+    def save_json(self, path: str) -> str:
+        os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+        payload = {
+            "name": self.name,
+            "ramps": {k: [rgba_to_hex(c) for c in v] for k, v in self.ramps.items()},
+            "named": {k: rgba_to_hex(c) for k, c in self.named.items()},
+        }
+        with open(path, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=2)
+        return path
+
+    @classmethod
+    def load_json(cls, path: str) -> "Palette":
+        with open(path, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        pal = cls(name=str(data.get("name", "loaded")))
+        for rname, hexes in data.get("ramps", {}).items():
+            pal.add_ramp_hex(rname, hexes)
+        for cname, chex in data.get("named", {}).items():
+            if cname not in pal.named:
+                pal.add_color(cname, chex)
+        return pal

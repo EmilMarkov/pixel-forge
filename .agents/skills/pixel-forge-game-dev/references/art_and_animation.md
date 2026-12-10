@@ -17,18 +17,24 @@ Keep each character sprite within **12–24 unique colors** and maintain clear l
 5. Finish with **`apply_selout(rgba, darken=0.36, cool_blue_shift=0.14)`** for a cohesive 4-connected 1px selective outline that adapts to each material's color.
 6. Optionally generate matching 2.5D tangent-space normal maps with `generate_normal_map(rgba)` for dynamic `PointLight2D` / `PFMaterialSprite2D` lighting.
 
-## 3. Reference-to-Pixel-Art Conversion
-When starting from concept art or an AI-generated turnaround PNG:
+## 3. AI-Generated Sprites (Nano Banana 3) & Reference Conversion
+When `art_pipeline` uses **Nano Banana 3 (`image-generator`)**, follow the complete error-minimizing production workflow in **[ai_sprite_pipeline.md](ai_sprite_pipeline.md)**:
+1. Generate ONE Master Character Anchor on a flat chroma-key background (`#FF00FF` or `#00FF00`) and lock its palette via `extract-palette`.
+2. Generate 1 clip at a time (4–6 frames max in a horizontal row), always passing the Master Anchor as visual reference.
+3. Ingest with `ReferenceConverter.ingest_ai_strip(...)` (or CLI `ingest-ai-strip --anchor-scale --palette --normal-out --qa-dir`) for flood-fill/despill keying, valley-aware segmentation, uniform scaling, dominant downsampling, palette locking, 3×3 cleanup, Sel-Out, and foot-baseline registration.
+
+For single high-res concept art / prop / portrait PNGs:
 ```python
 from pixel_kit import ReferenceConverter, Palette
+pal = Palette.load_json("assets/sprites/hero/hero_palette.json")
 canvas = ReferenceConverter.convert_image(
-    "concept_hero.png",
+    "assets/raw_ai/altar_prop.png",
     target_height=48,
-    palette=Palette.standard_universal(),
+    palette=pal,
+    strip_bg_color=(255, 0, 255),
     selout=True,
 )
 ```
-This strips anti-aliased fringe, performs outlier-resistant median block downsampling, locks every pixel to the palette, removes burrs/pinholes, and synthesizes a clean 1px Sel-Out contour.
 
 ## 4. Exporting to Godot 4 (`CharacterSheetBuilder` -> `PFLayeredAnimator2D`)
 ```python

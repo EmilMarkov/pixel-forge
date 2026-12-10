@@ -39,6 +39,10 @@ godot --headless --path . res://tests/run_framework_qa.tscn -- --qa --quit-when-
 # Validate an interconnected world manifest & all rooms
 PYTHONPATH=tools python3 -m pixel_kit validate-world worlds/template_world/world.json
 
+# Ingest a Nano Banana 3 AI-generated horizontal sprite strip into Godot-ready pixel art
+PYTHONPATH=tools python3 -m pixel_kit extract-palette assets/raw_ai/hero_master_ref.png assets/sprites/hero/hero_palette.json --bg-color "#FF00FF"
+PYTHONPATH=tools python3 -m pixel_kit ingest-ai-strip assets/raw_ai/hero_run_raw.png assets/sprites/hero/hero_run.png --frames 4 --frame-w 64 --frame-h 48 --char-height 38 --palette assets/sprites/hero/hero_palette.json --bg-color "#FF00FF" --qa-dir /tmp/qa
+
 # Audit a sprite strip (burrs, grounding jitter, 4x contact/onion sheets + preview GIF)
 PYTHONPATH=tools python3 -m pixel_kit inspect-strip path/to/strip.png --frame-w 32 --out-dir /tmp/qa
 

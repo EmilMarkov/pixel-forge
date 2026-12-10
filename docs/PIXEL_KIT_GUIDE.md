@@ -62,11 +62,41 @@ Exports:
 
 ---
 
-## 4. Reference-to-Pixel Converter (`pixel_kit.reference`)
+## 4. AI Sprite & Animation Strip Ingestion (Nano Banana 3 -> Godot 4)
+
+Use `extract-palette` + `ingest-ai-strip` to convert raw Nano Banana 3 (`image-generator`) horizontal strips on a flat chroma-key backdrop (`#FF00FF` or `#00FF00`) into crisp, uniformly scaled, foot-registered, palette-locked pixel-art strips with matching 2.5D normal maps:
 
 ```python
-from pixel_kit import ReferenceConverter, Palette
-sprite = ReferenceConverter.convert_image("concept_boss.png", target_height=64, palette=Palette.standard_universal(), selout=True)
+from pixel_kit import Palette, ReferenceConverter
+
+# 1. Extract & lock palette once from Master Character Reference
+pal = Palette.extract_from_image("assets/raw_ai/hero_master_ref.png", max_colors=22)
+pal.save_json("assets/sprites/hero/hero_palette.json")
+
+# 2. Ingest idle first to lock uniform scale across all animations
+idle_res = ReferenceConverter.ingest_ai_strip(
+    "assets/raw_ai/hero_idle_raw.png",
+    frame_count=4, frame_w=64, frame_h=48, target_char_h=38,
+    palette=pal, bg_color=(255, 0, 255),
+    out_strip_path="assets/sprites/hero/hero_idle.png",
+    out_normal_path="assets/sprites/hero/hero_idle_normal.png",
+    qa_dir="/tmp/qa/hero",
+)
+
+# 3. Ingest every other clip using `anchor_scale=idle_res["scale_used"]`
+run_res = ReferenceConverter.ingest_ai_strip(
+    "assets/raw_ai/hero_run_raw.png",
+    frame_count=4, frame_w=64, frame_h=48, target_char_h=38,
+    anchor_scale=idle_res["scale_used"],
+    palette=pal, bg_color=(255, 0, 255),
+    out_strip_path="assets/sprites/hero/hero_run.png",
+    qa_dir="/tmp/qa/hero",
+)
+```
+
+For single concept art / prop PNGs:
+```python
+sprite = ReferenceConverter.convert_image("concept_boss.png", target_height=64, palette=pal, strip_bg_color=(255, 0, 255), selout=True)
 sprite.save_png("assets/sprites/boss_idle.png")
 ```
 

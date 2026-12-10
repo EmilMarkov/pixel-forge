@@ -112,14 +112,87 @@ class PixelKitTestSuite(unittest.TestCase):
 
     def test_reference_converter(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            src = PixelCanvas(96, 96, bg=(0, 0, 0, 0))
+            src = PixelCanvas(96, 96, bg=(255, 0, 255, 255))
             src.ellipse(48, 48, 28, 36, "#c94d53")
             src.circle(48, 30, 14, "#f7ccb2")
             src_path = os.path.join(tmp, "ref.png")
             src.save_png(src_path)
-            conv = ReferenceConverter.convert_image(src_path, target_height=32, palette=Palette.standard_universal(), selout=True)
+
+            # Extract & lock palette from master reference
+            keyed = ReferenceConverter.remove_background_floodfill(src.composite(), bg_color=(255, 0, 255))
+            pal = Palette.extract_from_image(keyed, max_colors=12, name="hero_locked")
+            pal_path = pal.save_json(os.path.join(tmp, "hero_palette.json"))
+            pal_reloaded = Palette.load_json(pal_path)
+            self.assertGreaterEqual(len(pal_reloaded.named), 2)
+
+            conv = ReferenceConverter.convert_image(
+                src_path,
+                target_height=32,
+                palette=pal_reloaded,
+                strip_bg_color=(255, 0, 255),
+                selout=True,
+            )
             self.assertEqual(conv.height, 32)
             self.assertGreater(int(np.sum(conv.composite()[:, :, 3] >= 128)), 100)
+
+    def test_ai_strip_ingestion_pipeline_and_cli(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            # Synthesize a realistic noisy AI-style 4-frame horizontal strip on #FF00FF magenta
+            # with uneven horizontal spacing, slight vertical foot drift, and a detached flame spark!
+            raw = PixelCanvas(420, 120, bg=(255, 0, 255, 255))
+            placements = [(18, 16, 68, 92), (118, 12, 66, 96), (212, 20, 74, 88), (322, 14, 68, 94)]
+            for idx, (x, y, w, h) in enumerate(placements):
+                # Body silhouette + enclosed magenta gap between legs
+                raw.rect(x + 12, y + 20, w - 24, h - 42, "#2e697d")
+                raw.rect(x + 14, y + h - 22, 14, 22, "#3b2622")
+                raw.rect(x + w - 28, y + h - 22, 14, 22, "#3b2622")
+                raw.circle(x + w // 2, y + 14, 12, "#f7ccb2")
+                # Detached floating ember spark above frame 2 (tests span merging!)
+                if idx == 1:
+                    raw.circle(x + w // 2 + 22, y + 6, 4, "#f7cc5c")
+
+            raw_path = os.path.join(tmp, "ai_strip_raw.png")
+            raw.save_png(raw_path)
+
+            # 1. CLI extract-palette
+            env = os.environ.copy()
+            env["PYTHONPATH"] = TOOLS_DIR
+            pal_json = os.path.join(tmp, "master_pal.json")
+            p1 = subprocess.run(
+                [sys.executable, "-m", "pixel_kit", "extract-palette", raw_path, pal_json, "--max-colors", "16", "--bg-color", "#FF00FF"],
+                env=env, capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(p1.returncode, 0, p1.stderr)
+            self.assertTrue(os.path.isfile(pal_json))
+
+            # 2. CLI ingest-ai-strip (flood-fill, segmentation, uniform scaling, palette lock, Sel-Out, normals, QA)
+            out_strip = os.path.join(tmp, "hero_run.png")
+            out_norm = os.path.join(tmp, "hero_run_normal.png")
+            qa_dir = os.path.join(tmp, "qa")
+            p2 = subprocess.run(
+                [
+                    sys.executable, "-m", "pixel_kit", "ingest-ai-strip",
+                    raw_path, out_strip,
+                    "--frames", "4", "--frame-w", "48", "--frame-h", "48", "--char-height", "36",
+                    "--palette", pal_json, "--bg-color", "#FF00FF",
+                    "--normal-out", out_norm, "--qa-dir", qa_dir,
+                ],
+                env=env, capture_output=True, text=True, check=False,
+            )
+            self.assertEqual(p2.returncode, 0, p2.stderr + p2.stdout)
+            report = json.loads(p2.stdout)
+            self.assertTrue(report["ok"])
+            self.assertEqual(report["frame_count"], 4)
+            self.assertEqual(report["qa"]["total_orphan_burrs"], 0)
+            self.assertLessEqual(report["qa"]["foot_jitter_px"], 1)
+            self.assertTrue(os.path.isfile(out_strip))
+            self.assertTrue(os.path.isfile(out_norm))
+            with Image.open(out_strip) as im_s:
+                self.assertEqual(im_s.size, (192, 48))
+                # Verify magenta background was completely stripped
+                arr_s = np.array(im_s.convert("RGBA"))
+                pure_magenta = (arr_s[:, :, 0] > 240) & (arr_s[:, :, 1] < 20) & (arr_s[:, :, 2] > 240) & (arr_s[:, :, 3] > 0)
+                self.assertEqual(int(np.sum(pure_magenta)), 0)
 
     def test_tileset_and_environment(self) -> None:
         self.assertEqual(len(BLOB_47_MASKS), 47)
