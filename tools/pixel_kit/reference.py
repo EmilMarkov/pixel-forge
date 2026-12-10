@@ -7,6 +7,7 @@ Sel-Out pixel art strips ready for Godot 4 `PFLayeredAnimator2D` & `SpriteFrames
 
 from __future__ import annotations
 
+import json
 import os
 from collections import deque
 from typing import Any, Dict, List, Optional, Sequence, Tuple
@@ -14,12 +15,68 @@ import numpy as np
 from PIL import Image
 
 from .canvas import PixelCanvas, apply_selout, cleanup_morphology, generate_normal_map
-from .palette import Palette
+from .palette import Palette, rgba_to_hex
 from .qa import inspect_strip
 
 
 class ReferenceConverter:
-    """Error-minimizing processor for converting high-res references & AI sprite strips into runtime pixel art."""
+    """Reference analysis & deconstruction helper for Master Visual References (Nano Banana 3 -> programmatic pixel_kit)."""
+
+    @classmethod
+    def analyze_reference(
+        cls,
+        input_path: str,
+        out_dir: str,
+        name: str = "master_ref",
+        max_colors: int = 24,
+        strip_bg_color: Optional[Tuple[int, int, int]] = None,
+    ) -> Dict[str, Any]:
+        """Deconstructs a winning Master Reference PNG for programmatic Artist Subagents.
+
+        Extracts:
+        - Locked hue/luminance-sorted color palette (`<name>_palette.json` + `<name>_swatch.png`)
+        - Value distribution ratios (dark / mid / bright bands) for silhouette & contrast fidelity
+        - Silhouette bounding aspect ratio (width / height) when chroma-keyed
+        """
+        os.makedirs(out_dir, exist_ok=True)
+        with Image.open(input_path) as im:
+            rgba = np.array(im.convert("RGBA"), dtype=np.uint8)
+        if strip_bg_color is not None:
+            rgba = cls.remove_background_floodfill(rgba, bg_color=strip_bg_color, despill=True)
+        occ = rgba[:, :, 3] >= 128
+        pal = Palette.extract_from_image(rgba, max_colors=max_colors, name=name)
+        pal_path = pal.save_json(os.path.join(out_dir, f"{name}_palette.json"))
+        swatch_path = pal.render_swatch_png(os.path.join(out_dir, f"{name}_swatch.png"), cell_px=20)
+
+        h, w, _ = rgba.shape
+        aspect = round(float(w) / max(1.0, float(h)), 3)
+        if np.any(occ):
+            ys, xs = np.nonzero(occ)
+            bw, bh = int(xs.max() - xs.min() + 1), int(ys.max() - ys.min() + 1)
+            aspect = round(float(bw) / max(1.0, float(bh)), 3)
+            pix = rgba[occ][:, :3].astype(np.float32)
+            luma = (0.299 * pix[:, 0] + 0.587 * pix[:, 1] + 0.114 * pix[:, 2]) / 255.0
+            dark_r = round(float(np.mean(luma < 0.30)), 3)
+            mid_r = round(float(np.mean((luma >= 0.30) & (luma <= 0.70))), 3)
+            bright_r = round(float(np.mean(luma > 0.70)), 3)
+        else:
+            dark_r, mid_r, bright_r = 0.0, 0.0, 0.0
+
+        analysis = {
+            "name": name,
+            "source": input_path,
+            "image_size": [w, h],
+            "silhouette_aspect_w_over_h": aspect,
+            "value_distribution": {"dark": dark_r, "mid": mid_r, "bright": bright_r},
+            "palette_hex": [rgba_to_hex(c) for c in pal.ramps.get(name, [])],
+            "palette_json": pal_path,
+            "swatch_png": swatch_path,
+        }
+        analysis_path = os.path.join(out_dir, f"{name}_analysis.json")
+        with open(analysis_path, "w", encoding="utf-8") as f:
+            json.dump(analysis, f, indent=2)
+        analysis["analysis_json"] = analysis_path
+        return analysis
 
     @staticmethod
     def _strip_dark_outer_outline(rgba: np.ndarray, luma_thresh: float = 55.0) -> np.ndarray:

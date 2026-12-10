@@ -282,12 +282,35 @@ func _test_world_addon() -> void:
 	var b47: Dictionary = rs.compute_blob47_mask(mini_grid, 1, 1, false)
 	_assert(m4 == 15 and int(b47["mask"]) == 255 and int(b47["blob_index"]) == 46, "PFTerrainRuleSet resolves 4-bit cardinal=15 and 47-blob center=46")
 
-	# World Validator check
+	# World Validator check (strict 0 errors AND 0 warnings on template_world!)
 	var rep: Dictionary = PFWorldValidator.validate_world(world)
-	_assert(bool(rep.get("ok", false)), "PFWorldValidator passes template_world with 0 errors (errs=%d, warns=%d)" % [
-		int((rep.get("stats", {}) as Dictionary).get("error_count", -1)),
-		int((rep.get("stats", {}) as Dictionary).get("warning_count", -1)),
-	])
+	var err_cnt: int = int((rep.get("stats", {}) as Dictionary).get("error_count", -1))
+	var warn_cnt: int = int((rep.get("stats", {}) as Dictionary).get("warning_count", -1))
+	_assert(bool(rep.get("ok", false)) and err_cnt == 0 and warn_cnt == 0, "PFWorldValidator passes template_world cleanly (errs=%d, warns=%d)" % [err_cnt, warn_cnt])
+
+	# Negative Validator check: catches solid blocked door + spawn-inside-exit ping-pong trap!
+	var bad_world := PFWorldData.new()
+	bad_world.world_id = "bad_test"
+	bad_world.start_room_id = "r_bad"
+	var bad_room := PFRoomData.new()
+	bad_room.room_id = "r_bad"
+	bad_room.projection = "side_view"
+	bad_room.grid_w = 10
+	bad_room.grid_h = 8
+	var solid_grid: Array = []
+	for gy in range(8):
+		var row: Array = []
+		for gx in range(10):
+			row.append(1 if (gx == 0 or gx == 9 or gy == 0 or gy == 7) else 0)
+		solid_grid.append(row)
+	bad_room.layers = {"ground": solid_grid}
+	bad_room.spawns = [{"id": "default", "x": 9, "y": 5, "facing": "left"}]
+	bad_room.exits = [{"id": "trap_door", "x": 9, "y": 4, "w": 1, "h": 3, "to_room": "r_bad", "to_spawn": "default"}]
+	bad_world.rooms = {"r_bad": bad_room}
+	bad_world.room_entries = [{"id": "r_bad", "world_pos": Vector2i(0, 0)}]
+	var bad_rep: Dictionary = PFWorldValidator.validate_world(bad_world)
+	var bad_errs: int = int((bad_rep.get("stats", {}) as Dictionary).get("error_count", 0))
+	_assert(not bool(bad_rep.get("ok", true)) and bad_errs >= 2, "PFWorldValidator catches blocked doorway & ping-pong spawn trap (errs=%d)" % bad_errs)
 
 	# Scene Builder check (builds real TileMapLayer + YSortEntities for both side_view & top_down rooms!)
 	for rid in world.rooms.keys():
@@ -298,18 +321,60 @@ func _test_world_addon() -> void:
 		_assert(has_tiles and has_spawns, "PFWorldBuilder builds playable scene tree for '%s' (%s)" % [room.room_id, room.projection])
 		built.free()
 
-	# Runtime map & Minimap widget check
-	var rt := PFWorldMapRuntime.new()
-	add_child(rt)
-	_assert(rt.load_world(manifest_path), "PFWorldMapRuntime loads world manifest")
-	_assert(rt.is_room_visited(world.start_room_id), "PFWorldMapRuntime marks start room visited")
-	rt.unlock_ability("dash_boot")
-	_assert(rt.has_ability("dash_boot"), "PFWorldMapRuntime tracks unlocked progression abilities")
+	# Deterministic PFWorldRoomManager test (load, cooldown anti-ping-pong, locked gate, camera bounds)
+	var player := CharacterBody2D.new()
+	player.add_to_group(&"player")
+	add_child(player)
+	var cam := Camera2D.new()
+	add_child(cam)
 
+	var mgr := PFWorldRoomManager.new()
+	mgr.reentry_cooldown_sec = 0.35
+	add_child(mgr)
+	mgr.bind_player(player, cam)
+
+	var blocked_exits: Array[String] = []
+	mgr.exit_blocked.connect(func(eid: String, _ab: String, _fl: String) -> void: blocked_exits.append(eid))
+
+	_assert(mgr.load_world_and_start(manifest_path), "PFWorldRoomManager loads template_world & mounts start room")
+	_assert(mgr.active_room_id == "entry_sanctum", "PFWorldRoomManager activates start room 'entry_sanctum'")
+	_assert(cam.limit_right == 480 and cam.limit_bottom == 272, "PFWorldRoomManager clamps Camera2D limits to entry_sanctum bounds (%d,%d)" % [cam.limit_right, cam.limit_bottom])
+
+	# Rapid non-forced transition immediately after spawn MUST be blocked by anti-ping-pong cooldown!
+	var blocked_by_cd: bool = not mgr.transition_to("sunken_vault", "from_entry_sanctum_west", false)
+	_assert(blocked_by_cd, "PFWorldRoomManager cooldown prevents immediate ping-pong re-entry")
+
+	# Advance past cooldown and test ability-gated north exit rejection via Area2D callback
+	mgr._process(0.5)
+	var north_exit_area: Area2D = null
+	for ch in mgr.active_room_node.find_children("*", "Area2D", true, false):
+		var a := ch as Area2D
+		if a != null and String(a.get_meta("requires_ability", "")) == "dash_boot":
+			north_exit_area = a
+			break
+	_assert(north_exit_area != null, "PFWorldBuilder exposes ability-gated exit Area2D ('dash_boot')")
+	if north_exit_area != null:
+		mgr._on_exit_body_entered(player, north_exit_area)
+		_assert(blocked_exits.size() == 1 and mgr.active_room_id == "entry_sanctum", "PFWorldRoomManager blocks locked exit and emits exit_blocked")
+
+	# Open transition to sunken_vault updates active room, visited discovery, and camera limits
+	_assert(mgr.transition_to("sunken_vault", "from_entry_sanctum_west", false), "PFWorldRoomManager transitions cleanly to 'sunken_vault'")
+	_assert(mgr.active_room_id == "sunken_vault" and mgr.world_runtime.is_room_visited("sunken_vault"), "PFWorldRoomManager marks destination visited")
+	_assert(cam.limit_right == 544, "PFWorldRoomManager updates Camera2D limits for sunken_vault (%d)" % cam.limit_right)
+
+	# Unlock ability and verify gate now allows passage into Top-Down observatory_courtyard
+	mgr.world_runtime.unlock_ability("dash_boot")
+	mgr._process(0.5)
+	_assert(mgr.transition_to("observatory_courtyard", "from_entry_sanctum_south", false), "PFWorldRoomManager transitions cleanly to Top-Down 'observatory_courtyard'")
+	_assert(mgr.active_room_id == "observatory_courtyard", "PFWorldRoomManager activates 'observatory_courtyard'")
+
+	# Minimap widget binding check
 	var mm := PFMinimapWidget.new()
-	mm.bind_runtime(rt)
+	mm.bind_runtime(mgr.world_runtime)
 	add_child(mm)
-	_assert(mm != null, "PFMinimapWidget instantiates and binds runtime cleanly")
+	_assert(mm != null, "PFMinimapWidget instantiates and binds PFWorldRoomManager.world_runtime cleanly")
 
-	rt.queue_free()
+	mgr.queue_free()
 	mm.queue_free()
+	player.queue_free()
+	cam.queue_free()

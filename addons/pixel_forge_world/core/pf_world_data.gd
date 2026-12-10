@@ -157,7 +157,13 @@ func get_room_entry(room_id: String) -> Dictionary:
 func get_room_world_rect(room_id: String) -> Rect2i:
 	var re: Dictionary = get_room_entry(room_id)
 	var room: PFRoomData = get_room(room_id)
-	var pos: Vector2i = re.get("world_pos", Vector2i.ZERO) as Vector2i
+	var raw_pos: Variant = re.get("world_pos", Vector2i.ZERO)
+	var pos := Vector2i.ZERO
+	if raw_pos is Vector2i:
+		pos = raw_pos
+	elif raw_pos is Array and (raw_pos as Array).size() >= 2:
+		var arr := raw_pos as Array
+		pos = Vector2i(int(arr[0]), int(arr[1]))
 	var sz := Vector2i(room.grid_w, room.grid_h) if room != null else Vector2i(30, 17)
 	return Rect2i(pos, sz)
 

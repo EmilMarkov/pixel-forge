@@ -1,6 +1,9 @@
-"""Fluent Python World & Room Builder emitting `pixel_forge_world` JSON manifests.
+"""Fluent Python World & Room Builder emitting topologically verified `pixel_forge_world` JSON manifests.
 
 Any world generated here opens and live-reloads directly inside Godot's `World` tab (`addons/pixel_forge_world/`).
+Always wire room exits via `WorldBuilder.connect_rooms(...)` so doorways are automatically carved,
+landing floors are guaranteed, spawns sit safely clear of exit triggers (zero ping-pong loops),
+reciprocal return exits match, and world_pos aligns with actual 2D spatial topology!
 """
 
 from __future__ import annotations
@@ -8,6 +11,20 @@ from __future__ import annotations
 import json
 import os
 from typing import Any, Dict, List, Optional, Sequence, Tuple
+
+OPPOSITE_EDGE: Dict[str, str] = {
+    "east": "west",
+    "west": "east",
+    "north": "south",
+    "south": "north",
+}
+
+ENTRY_FACING_FROM_EDGE: Dict[str, str] = {
+    "west": "right",
+    "east": "left",
+    "north": "down",
+    "south": "up",
+}
 
 
 class RoomBuilder:
@@ -75,6 +92,8 @@ class RoomBuilder:
         return self
 
     def add_spawn(self, spawn_id: str, x: int, y: int, facing: str = "right") -> "RoomBuilder":
+        # Replace existing spawn of same id to prevent duplicates
+        self.spawns = [s for s in self.spawns if s["id"] != spawn_id]
         self.spawns.append({"id": spawn_id, "x": int(x), "y": int(y), "facing": facing})
         return self
 
@@ -90,7 +109,9 @@ class RoomBuilder:
         requires_ability: str = "",
         requires_flag: str = "",
         one_way: bool = False,
+        edge: str = "",
     ) -> "RoomBuilder":
+        self.exits = [e for e in self.exits if e["id"] != exit_id]
         self.exits.append(
             {
                 "id": exit_id,
@@ -98,6 +119,7 @@ class RoomBuilder:
                 "y": int(y),
                 "w": int(w),
                 "h": int(h),
+                "edge": edge,
                 "to_room": to_room,
                 "to_spawn": to_spawn,
                 "requires_ability": requires_ability,
@@ -166,7 +188,7 @@ class RoomBuilder:
 
 
 class WorldBuilder:
-    """Fluent interconnected world manifest builder matching `addons/pixel_forge_world/`."""
+    """Fluent interconnected world manifest builder with guaranteed topological room connections."""
 
     def __init__(
         self,
@@ -186,6 +208,8 @@ class WorldBuilder:
         self.progression_abilities: List[str] = []
         self.global_flags: Dict[str, Any] = {}
         self._rooms: List[Tuple[RoomBuilder, Tuple[int, int], List[str]]] = []
+        self._room_index: Dict[str, int] = {}
+        self._explicit_pos: Dict[str, bool] = {}
 
     def add_biome(
         self,
@@ -206,13 +230,174 @@ class WorldBuilder:
     def add_room(
         self,
         room: RoomBuilder,
-        world_pos: Tuple[int, int] = (0, 0),
+        world_pos: Optional[Tuple[int, int]] = None,
         tags: Optional[Sequence[str]] = None,
         is_start: bool = False,
     ) -> "WorldBuilder":
-        self._rooms.append((room, (int(world_pos[0]), int(world_pos[1])), list(tags or [])))
+        pos = (int(world_pos[0]), int(world_pos[1])) if world_pos is not None else (0, 0)
+        idx = len(self._rooms)
+        self._rooms.append((room, pos, list(tags or [])))
+        self._room_index[room.room_id] = idx
+        self._explicit_pos[room.room_id] = world_pos is not None or is_start
         if is_start or not self.start_room_id:
             self.start_room_id = room.room_id
+        return self
+
+    def get_room(self, room_id: str) -> RoomBuilder:
+        return self._rooms[self._room_index[room_id]][0]
+
+    def get_world_pos(self, room_id: str) -> Tuple[int, int]:
+        return self._rooms[self._room_index[room_id]][1]
+
+    def set_world_pos(self, room_id: str, pos: Tuple[int, int]) -> None:
+        idx = self._room_index[room_id]
+        room, _, tags = self._rooms[idx]
+        self._rooms[idx] = (room, (int(pos[0]), int(pos[1])), tags)
+        self._explicit_pos[room_id] = True
+
+    def _edge_door_rect(self, room: RoomBuilder, edge: str, offset: Optional[int], door_size: int) -> Tuple[int, int, int, int]:
+        ds = max(1, int(door_size))
+        if edge == "east":
+            y = int(offset) if offset is not None else max(1, room.grid_h - 2 - ds)
+            return (room.grid_w - 1, max(1, min(room.grid_h - 1 - ds, y)), 1, ds)
+        if edge == "west":
+            y = int(offset) if offset is not None else max(1, room.grid_h - 2 - ds)
+            return (0, max(1, min(room.grid_h - 1 - ds, y)), 1, ds)
+        if edge == "north":
+            x = int(offset) if offset is not None else max(1, (room.grid_w - ds) // 2)
+            return (max(1, min(room.grid_w - 1 - ds, x)), 0, ds, 1)
+        if edge == "south":
+            x = int(offset) if offset is not None else max(1, (room.grid_w - ds) // 2)
+            return (max(1, min(room.grid_w - 1 - ds, x)), room.grid_h - 1, ds, 1)
+        raise ValueError(f"Invalid room edge: {edge!r} (expected east|west|north|south)")
+
+    def _carve_and_ground_doorway(self, room: RoomBuilder, edge: str, x: int, y: int, w: int, h: int) -> Tuple[int, int]:
+        """Carves the doorway cleanly, guarantees a safe landing pad, and returns a safe spawn (sx, sy) 2 tiles inside."""
+        if room.projection == "top_down":
+            room.carve_rect("walls", x, y, w, h)
+            room.fill_rect("ground", x, y, w, h, 1)
+            if edge == "east":
+                room.carve_rect("walls", max(1, x - 2), y, 2, h)
+                room.fill_rect("ground", max(1, x - 2), y, 2, h, 1)
+                return (max(1, x - 2), y + h // 2)
+            if edge == "west":
+                room.carve_rect("walls", x + 1, y, 2, h)
+                room.fill_rect("ground", x + 1, y, 2, h, 1)
+                return (min(room.grid_w - 2, x + 2), y + h // 2)
+            if edge == "north":
+                room.carve_rect("walls", x, y + 1, w, 2)
+                room.fill_rect("ground", x, y + 1, w, 2, 1)
+                return (x + w // 2, min(room.grid_h - 2, y + 2))
+            # south
+            room.carve_rect("walls", x, max(1, y - 2), w, 2)
+            room.fill_rect("ground", x, max(1, y - 2), w, 2, 1)
+            return (x + w // 2, max(1, y - 2))
+
+        # Side-view: carve ground & walls across doorway + interior clearance; guarantee floor underneath!
+        room.carve_rect("ground", x, y, w, h)
+        if "walls" in room.layers:
+            room.carve_rect("walls", x, y, w, h)
+        if edge == "east":
+            room.carve_rect("ground", max(1, x - 2), y, 2, h)
+            floor_y = min(room.grid_h - 1, y + h)
+            room.fill_rect("ground", max(1, x - 2), floor_y, 3, 1, 1)
+            return (max(1, x - 2), floor_y - 1)
+        if edge == "west":
+            room.carve_rect("ground", x + 1, y, 2, h)
+            floor_y = min(room.grid_h - 1, y + h)
+            room.fill_rect("ground", x, floor_y, 3, 1, 1)
+            return (min(room.grid_w - 2, x + 2), floor_y - 1)
+        if edge == "north":
+            room.carve_rect("ground", x, y + 1, w, 2)
+            # Place a safe one-way ledge 2 tiles below north opening so player can stand & climb back out!
+            ledge_y = min(room.grid_h - 2, y + 3)
+            room.fill_rect("oneway", max(1, x - 1), ledge_y, min(room.grid_w - 2, w + 2), 1, 3)
+            return (x + w // 2, ledge_y - 1)
+        # south drop opening
+        room.carve_rect("ground", x, max(1, y - 2), w, 2)
+        ledge_y = max(2, y - 2)
+        room.fill_rect("oneway", max(1, x - 1), ledge_y, min(room.grid_w - 2, w + 2), 1, 3)
+        return (x + w // 2, ledge_y - 1)
+
+    def connect_rooms(
+        self,
+        room_a_id: str,
+        edge_a: str,
+        room_b_id: str,
+        edge_b: Optional[str] = None,
+        offset_a: Optional[int] = None,
+        offset_b: Optional[int] = None,
+        door_size: int = 3,
+        requires_ability: str = "",
+        requires_flag: str = "",
+        one_way: bool = False,
+        auto_carve: bool = True,
+        auto_align_world_pos: bool = True,
+        world_gap_tiles: int = 4,
+    ) -> "WorldBuilder":
+        """Topologically connects Room A -> Room B with guaranteed door alignment, clearance & zero ping-pong traps!"""
+        edge_a = edge_a.lower().strip()
+        target_edge_b = edge_b.lower().strip() if edge_b else OPPOSITE_EDGE[edge_a]
+        if target_edge_b != OPPOSITE_EDGE[edge_a]:
+            raise ValueError(
+                f"Non-opposite room connection ({room_a_id}.{edge_a} -> {room_b_id}.{target_edge_b}): "
+                f"expected opposite edge '{OPPOSITE_EDGE[edge_a]}' to preserve coherent 2D world topology."
+            )
+
+        ra = self.get_room(room_a_id)
+        rb = self.get_room(room_b_id)
+        ax, ay, aw, ah = self._edge_door_rect(ra, edge_a, offset_a, door_size)
+        bx, by, bw, bh = self._edge_door_rect(rb, target_edge_b, offset_b, door_size)
+
+        if auto_carve:
+            sa_x, sa_y = self._carve_and_ground_doorway(ra, edge_a, ax, ay, aw, ah)
+            sb_x, sb_y = self._carve_and_ground_doorway(rb, target_edge_b, bx, by, bw, bh)
+        else:
+            sa_x, sa_y = (max(1, min(ra.grid_w - 2, ax)), max(1, min(ra.grid_h - 2, ay)))
+            sb_x, sb_y = (max(1, min(rb.grid_w - 2, bx)), max(1, min(rb.grid_h - 2, by)))
+
+        spawn_in_a = f"from_{room_b_id}_{edge_a}"
+        spawn_in_b = f"from_{room_a_id}_{target_edge_b}"
+        rb.add_spawn(spawn_in_b, sb_x, sb_y, ENTRY_FACING_FROM_EDGE[target_edge_b])
+        if not one_way:
+            ra.add_spawn(spawn_in_a, sa_x, sa_y, ENTRY_FACING_FROM_EDGE[edge_a])
+
+        ra.add_exit(
+            f"to_{room_b_id}_{edge_a}",
+            ax, ay,
+            to_room=room_b_id,
+            to_spawn=spawn_in_b,
+            w=aw, h=ah,
+            requires_ability=requires_ability,
+            requires_flag=requires_flag,
+            one_way=one_way,
+            edge=edge_a,
+        )
+        if not one_way:
+            rb.add_exit(
+                f"to_{room_a_id}_{target_edge_b}",
+                bx, by,
+                to_room=room_a_id,
+                to_spawn=spawn_in_a,
+                w=bw, h=bh,
+                one_way=False,
+                edge=target_edge_b,
+            )
+
+        # Auto-align Room B's world_pos along the connected doorway axis if not explicitly pinned!
+        if auto_align_world_pos and not self._explicit_pos.get(room_b_id, False):
+            pa_x, pa_y = self.get_world_pos(room_a_id)
+            gap = max(2, int(world_gap_tiles))
+            if edge_a == "east":
+                pb = (pa_x + ra.grid_w + gap, pa_y + ay - by)
+            elif edge_a == "west":
+                pb = (pa_x - rb.grid_w - gap, pa_y + ay - by)
+            elif edge_a == "north":
+                pb = (pa_x + ax - bx, pa_y - rb.grid_h - gap)
+            else:  # south
+                pb = (pa_x + ax - bx, pa_y + ra.grid_h + gap)
+            self.set_world_pos(room_b_id, pb)
+
         return self
 
     def export(self, out_dir: str, terrain_ruleset_dict: Optional[Dict[str, Any]] = None) -> str:

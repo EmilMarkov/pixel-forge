@@ -53,8 +53,8 @@
       "id": "sunken_vault",
       "file": "rooms/sunken_vault.json",
       "world_pos": [
-        36,
-        22
+        34,
+        23
       ],
       "biome": "flooded_cistern",
       "scene_path": "",
@@ -67,7 +67,7 @@
       "id": "observatory_courtyard",
       "file": "rooms/observatory_courtyard.json",
       "world_pos": [
-        16,
+        1,
         0
       ],
       "biome": "botanical_court",

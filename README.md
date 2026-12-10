@@ -1,12 +1,15 @@
-# Pixel Forge v2.0 — AI-First 2D Pixel Game Template for Godot 4
+# Pixel Forge v2.1 — AI-First 2D Pixel Game Template for Godot 4
 
-**Pixel Forge v2.0** is a clean, clone-ready **Godot 4** starter template designed specifically for **AI-driven development of 2D pixel-art games** — supporting both **Side-View** (platformers, metroidvanias, action-adventures) and **Top-Down 2D / 3/4** (action-RPGs, dungeon crawlers, roguelikes).
+**Pixel Forge** is a clean, clone-ready **Godot 4** starter template designed specifically for **AI-driven development of high-craft 2D pixel-art games** — supporting both **Side-View** (platformers, metroidvanias, roguelites) and **Top-Down 2D / 3/4** (action-RPGs, dungeon crawlers, roguelikes).
 
-Instead of heavyweight visual editors and fragile skeletal character deformation, Pixel Forge v2.0 gives AI agents and developers **three razor-sharp pillars**:
+Instead of heavyweight visual editors, fragile skeletal character deformation, or defect-prone raw AI sprite slicing, Pixel Forge gives AI agents and developers **three razor-sharp pillars**:
 
 1. **Modular 2D Runtime (`addons/pixel_forge/`)** — 33 lightweight Godot 4 runtime systems: pure **frame-by-frame sprite animation** (`Side-View`, `4-dir`, `8-dir`), **Top-Down 2D / 3/4 kit**, Gameplay Ability System (GAS), 2D Combat (Side-View & 360° Top-Down), Lighting & Shadows, Weather & Water, Verlet Cloth/Rope prop physics, Pixel VFX, Trails, Decals, Destructibles, Cinematic Camera, Game Juice, Pixel UI, and Spatial Audio.
-2. **Visual World Viewer & Scene Builder (`addons/pixel_forge_world/`)** — A viewer-first Godot Main Screen addon (inspired by **MetSys**, **LDtk**, **Tiled**, and **Better Terrain**) with **live disk reload** when AI edits JSON worlds/rooms, multi-layer tile rendering, progression gate visualization, Better-Terrain peering & 47-tile Blob autotile rules, automated reachability auditing, one-click `.tscn` scene compilation, and an in-game minimap runtime.
-3. **Python AI Pixel-Art & World Toolkit (`tools/pixel_kit/`)** — Fast NumPy/PIL library & CLI for crafting cohesive hue-shifted palettes, crisp **1px 4-connected Sel-Out** sprites, **CleanEdge 3×3** rotations, **solid pixel-grid smear arcs**, **2.5D normal maps**, reference-to-pixel conversion, 16-tile & 47-tile Blob autotiles, Top-Down 3/4 facades, multi-plane parallax layers, procedural 16-bit WAV audio, interconnected `world.json` maps, and automated visual QA.
+2. **Visual World Viewer, Topology Builder & Room Manager (`addons/pixel_forge_world/`)** — A viewer-first Godot Main Screen addon (inspired by **MetSys**, **LDtk**, **Tiled**, and **Better Terrain**) with **live disk reload** when AI edits JSON worlds/rooms, multi-layer tile rendering, progression gate visualization, Better-Terrain peering & 47-tile Blob autotiles, strict reachability/doorway/ping-pong auditing (`PFWorldValidator`), one-click `.tscn` compilation (`PFWorldBuilder`), drop-in deterministic room switching (**`PFWorldRoomManager`**), and an in-game minimap runtime (`PFWorldMapRuntime` + `PFMinimapWidget`).
+3. **Python Programmatic Pixel-Art, Judge QA & World Toolkit (`tools/pixel_kit/`)** — Fast NumPy/PIL library & CLI powering the **Reference-Driven 4-Judge Multi-Agent Art Loop**:
+   - **Volumetric 2.5D Pixel Sculpting:** `shade_directional_form`, `shaded_capsule`, `tapered_ribbon`, `flame_plume`, `add_surface_texture` (`stone_masonry`, `wood_grain`, `cloth_folds`, `moss_tufts`, `metal_sheen`), `add_rim_light`, `apply_internal_crease_shading`, `draw_smear_arc`, `rotate_cleanedge`, `cleanup_morphology`, `apply_selout`, and `generate_normal_map`.
+   - **Reference & 4-Judge Critique Helpers:** `compose-judge-sheet` (4 Nano Banana 3 candidate references -> 4 Judge scoring), `analyze-ref` (locked palette + value ratios + aspect), `compose-ref-vs-built` (side-by-side Master Reference vs Assembled Render + Grayscale Value Row), and `inspect-strip --detail-tier <low|medium|high>` (strictly enforces **8-frame animations at high detail**).
+   - **Topological World Builder:** `WorldBuilder.connect_rooms()` guarantees opposite-edge doorways, auto-carved walls, landing floors, safe spawns clear of exit triggers (zero ping-pong loops!), reciprocal return exits, and aligned `world_pos`.
 
 > **Historical archive:** Previous experimental pixel-skinning research (v1–v5) is preserved untouched on branch `experiment/pixel-skinning` and tags `experiment-pixel-skinning-v1`..`v5`.
 
@@ -36,15 +39,20 @@ godot --headless --path . res://tests/run_framework_qa.tscn -- --qa --quit-when-
 
 ### 3. Use `pixel_kit` CLI
 ```bash
-# Validate an interconnected world manifest & all rooms
+# Stitch 4 Nano Banana 3 candidate visual references into a 2x2 Judge Scoring Sheet
+PYTHONPATH=tools python3 -m pixel_kit compose-judge-sheet /tmp/judge_refs.png ref_a.png ref_b.png ref_c.png ref_d.png
+
+# Deconstruct winning Master Reference into locked palette JSON, swatch & value distribution
+PYTHONPATH=tools python3 -m pixel_kit analyze-ref assets/refs/hero/master_ref.png assets/refs/hero/analysis --name hero --max-colors 24
+
+# Audit a programmatic sprite strip (strict 8-frame enforcement for --detail-tier high!)
+PYTHONPATH=tools python3 -m pixel_kit inspect-strip path/to/hero_run.png --frame-w 48 --detail-tier high --out-dir /tmp/qa
+
+# Compose Master Reference vs Assembled Render (+ Grayscale Value Row) for 4-Judge Critique
+PYTHONPATH=tools python3 -m pixel_kit compose-ref-vs-built master_ref.png built_render.png /tmp/ref_vs_built.png
+
+# Validate an interconnected world manifest & all rooms (0 errors, 0 warnings)
 PYTHONPATH=tools python3 -m pixel_kit validate-world worlds/template_world/world.json
-
-# Ingest a Nano Banana 3 AI-generated horizontal sprite strip into Godot-ready pixel art
-PYTHONPATH=tools python3 -m pixel_kit extract-palette assets/raw_ai/hero_master_ref.png assets/sprites/hero/hero_palette.json --bg-color "#FF00FF"
-PYTHONPATH=tools python3 -m pixel_kit ingest-ai-strip assets/raw_ai/hero_run_raw.png assets/sprites/hero/hero_run.png --frames 4 --frame-w 64 --frame-h 48 --char-height 38 --palette assets/sprites/hero/hero_palette.json --bg-color "#FF00FF" --qa-dir /tmp/qa
-
-# Audit a sprite strip (burrs, grounding jitter, 4x contact/onion sheets + preview GIF)
-PYTHONPATH=tools python3 -m pixel_kit inspect-strip path/to/strip.png --frame-w 32 --out-dir /tmp/qa
 
 # Generate a 47-tile Blob autotile atlas + PFTerrainRuleSet JSON
 PYTHONPATH=tools python3 -m pixel_kit gen-tileset assets/tilesets --mode blob_47
@@ -62,21 +70,21 @@ pixel-forge/
 ├── addons/
 │   ├── godot_ai/                  # AI MCP bridge (enabled by default)
 │   ├── pixel_forge/               # 33 modular 2D runtime systems (Side-View + Top-Down)
-│   └── pixel_forge_world/         # World Viewer, Terrain Rules, Validator, Builder & Minimap
+│   └── pixel_forge_world/         # World Viewer, Terrain Rules, Validator, Builder, RoomManager & Minimap
 ├── tools/
-│   └── pixel_kit/                 # Universal Python AI toolkit (sprites, tiles, audio, world, QA)
+│   └── pixel_kit/                 # Universal Python AI toolkit (volumetric art, Judge QA, tiles, audio, world)
 ├── .agents/
-│   └── skills/pixel-forge-game-dev/  # Universal AI game-dev skill & 6 reference guides
+│   └── skills/pixel-forge-game-dev/  # Universal AI game-dev skill (Phase 0 interview + 4-Judge Studio Loop)
 ├── worlds/
-│   └── template_world/            # Neutral 3-room starter world (Side-View + Top-Down)
+│   └── template_world/            # Topologically verified 3-room starter world + build_template_world.py
 ├── scenes/
 │   └── main.tscn                  # Clean starter entrypoint scene
 ├── scripts/
-│   └── main.gd                    # Boots PFWorldMapRuntime + PFWorldBuilder + PFMinimapWidget
+│   └── main.gd                    # Boots PFWorldRoomManager + PFMinimapWidget
 ├── tests/
 │   ├── run_framework_qa.tscn/.gd  # Compact headless Godot QA suite
 │   └── test_pixel_kit.py          # Python unit & integration tests
-└── docs/                          # Complete v2.0 API & workflow documentation
+└── docs/                          # Complete API & workflow documentation
 ```
 
 ---
@@ -89,8 +97,8 @@ pixel-forge/
 | [Frame-by-Frame Animation API](docs/ANIMATION_API.md) | `PFSpriteClip`, `PFLayeredAnimator2D` (Side-View / 4-Dir / 8-Dir), `pixel_kit` JSON loading, `PFSpriteAnimationAdapter` |
 | [Gameplay Ability System API](docs/GAMEPLAY_API.md) | `PFAbilitySystemComponent`, Attributes, Tags, Effects, Cooldowns, Gameplay Cues, Targeting |
 | [Combat 2D API](docs/COMBAT_API.md) | `PFCombatComponent` (Side-View & Top-Down 360°), Swept Hitboxes, Defense, Hit Reactions, Combos, Projectiles |
-| [World Viewer & Builder Guide](docs/WORLD_VIEWER_GUIDE.md) | `addons/pixel_forge_world/` JSON schemas, live reload, Better-Terrain peering, Validator, `.tscn` builder, Minimap |
-| [Python `pixel_kit` Guide](docs/PIXEL_KIT_GUIDE.md) | Palettes, `PixelCanvas`, Sel-Out, CleanEdge, Normal Maps, `CharacterSheetBuilder`, Tilesets, Audio, World Builder, QA CLI |
+| [World Viewer, Builder & Room Manager Guide](docs/WORLD_VIEWER_GUIDE.md) | `addons/pixel_forge_world/` JSON schemas, `connect_rooms()`, live reload, Validator, `.tscn` builder, `PFWorldRoomManager`, Minimap |
+| [Python `pixel_kit` Guide](docs/PIXEL_KIT_GUIDE.md) | Volumetric sculpting, `analyze-ref`, 4-Judge sheets, `CharacterSheetBuilder`, Tilesets, Audio, World Builder, QA CLI |
 | [Runtime Addon README](addons/pixel_forge/README.md) | Module registry reference |
 | [World Addon README](addons/pixel_forge_world/README.md) | Editor plugin & runtime reference |
 | [Toolkit README](tools/pixel_kit/README.md) | Quick Python API reference |

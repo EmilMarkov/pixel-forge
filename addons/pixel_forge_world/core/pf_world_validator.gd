@@ -44,7 +44,7 @@ static func validate_world(world: PFWorldData) -> Dictionary:
 		loaded_ids.append(rid)
 		per_room[rid] = {"errors": [], "warnings": []}
 
-	# 2. Overlapping room rectangles on the world canvas
+	# 2. Overlapping room rectangles on the world canvas (ERROR — breaks Metroidvania spatial map!)
 	for i in loaded_ids.size():
 		var a_id: String = loaded_ids[i]
 		var a_rect: Rect2i = world.get_room_world_rect(a_id)
@@ -53,9 +53,9 @@ static func validate_world(world: PFWorldData) -> Dictionary:
 			var b_rect: Rect2i = world.get_room_world_rect(b_id)
 			if a_rect.intersects(b_rect):
 				var msg: String = "World layout overlap between '%s' and '%s'" % [a_id, b_id]
-				warnings.append(_issue("WARNING", a_id, msg))
-				(per_room[a_id]["warnings"] as Array).append(msg)
-				(per_room[b_id]["warnings"] as Array).append(msg)
+				errors.append(_issue("ERROR", a_id, msg))
+				(per_room[a_id]["errors"] as Array).append(msg)
+				(per_room[b_id]["errors"] as Array).append(msg)
 
 	# 3. Per-room validation (spawns, exits, entities, channels, internal reachability)
 	var total_exits: int = 0
@@ -74,10 +74,19 @@ static func validate_world(world: PFWorldData) -> Dictionary:
 		for sp in room.spawns:
 			var sx: int = int(sp.get("x", -1))
 			var sy: int = int(sp.get("y", -1))
+			var sp_id: String = String(sp.get("id", ""))
 			if sx < 0 or sy < 0 or sx >= room.grid_w or sy >= room.grid_h:
-				_add_room_issue(errors, per_room, "ERROR", rid, "Spawn '%s' is out of room bounds (%d,%d)" % [String(sp.get("id", "")), sx, sy])
+				_add_room_issue(errors, per_room, "ERROR", rid, "Spawn '%s' is out of room bounds (%d,%d)" % [sp_id, sx, sy])
 			elif room.is_solid_at(sx, sy):
-				_add_room_issue(errors, per_room, "ERROR", rid, "Spawn '%s' is embedded inside a solid tile (%d,%d)" % [String(sp.get("id", "")), sx, sy])
+				_add_room_issue(errors, per_room, "ERROR", rid, "Spawn '%s' is embedded inside a solid tile (%d,%d)" % [sp_id, sx, sy])
+			# Ping-pong trap check: spawn MUST NOT overlap any exit trigger!
+			for ex_chk in room.exits:
+				var ex_rx: int = int(ex_chk.get("x", 0))
+				var ex_ry: int = int(ex_chk.get("y", 0))
+				var ex_rw: int = maxi(1, int(ex_chk.get("w", 1)))
+				var ex_rh: int = maxi(1, int(ex_chk.get("h", 1)))
+				if sx >= ex_rx and sx < ex_rx + ex_rw and sy >= ex_ry and sy < ex_ry + ex_rh:
+					_add_room_issue(errors, per_room, "ERROR", rid, "Ping-pong trap: spawn '%s' (%d,%d) overlaps exit '%s'" % [sp_id, sx, sy, String(ex_chk.get("id", ""))])
 
 		for ex in room.exits:
 			var ex_id: String = String(ex.get("id", "exit"))
@@ -87,8 +96,24 @@ static func validate_world(world: PFWorldData) -> Dictionary:
 				gated_exits += 1
 			var ex_x: int = int(ex.get("x", 0))
 			var ex_y: int = int(ex.get("y", 0))
+			var ex_w: int = maxi(1, int(ex.get("w", 1)))
+			var ex_h: int = maxi(1, int(ex.get("h", 1)))
 			if ex_x < 0 or ex_y < 0 or ex_x >= room.grid_w or ex_y >= room.grid_h:
 				_add_room_issue(errors, per_room, "ERROR", rid, "Exit '%s' lies outside room bounds" % ex_id)
+			else:
+				# Doorway clearance check: exit rect MUST NOT be blocked by solid tiles!
+				var blocked_cnt: int = 0
+				for ty in range(ex_y, mini(room.grid_h, ex_y + ex_h)):
+					for tx in range(ex_x, mini(room.grid_w, ex_x + ex_w)):
+						if room.is_solid_at(tx, ty):
+							blocked_cnt += 1
+				if blocked_cnt > 0:
+					_add_room_issue(errors, per_room, "ERROR", rid, "Exit '%s' doorway has %d solid blocking tile(s)" % [ex_id, blocked_cnt])
+				# Side-view horizontal doorway landing pad check
+				if room.projection == "side_view" and (ex_x == 0 or ex_x + ex_w >= room.grid_w):
+					var floor_y: int = ex_y + ex_h
+					if floor_y < room.grid_h and not room.is_solid_at(ex_x, floor_y) and not room.is_oneway_at(ex_x, floor_y):
+						_add_room_issue(warnings, per_room, "WARNING", rid, "Side-View exit '%s' has no landing floor directly beneath (y=%d)" % [ex_id, floor_y])
 			if to_r == "" or not world.rooms.has(to_r):
 				_add_room_issue(errors, per_room, "ERROR", rid, "Exit '%s' targets missing room '%s'" % [ex_id, to_r])
 			else:

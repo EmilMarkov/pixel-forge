@@ -102,6 +102,11 @@ static func build_room_node(room: PFRoomData, ruleset: PFTerrainRuleSet = null, 
 	for ex in room.exits:
 		var area := Area2D.new()
 		area.name = _sanitize_node_name("Exit_" + String(ex.get("id", "door")))
+		area.collision_layer = 0
+		area.collision_mask = 0xFFFFFFFF
+		area.monitoring = true
+		area.monitorable = false
+		area.add_to_group(&"pf_world_exit")
 		var ex_w: float = maxf(1.0, float(ex.get("w", 1))) * float(room.tile_size_px)
 		var ex_h: float = maxf(1.0, float(ex.get("h", 2))) * float(room.tile_size_px)
 		area.position = Vector2(
@@ -109,6 +114,7 @@ static func build_room_node(room: PFRoomData, ruleset: PFTerrainRuleSet = null, 
 			float(ex.get("y", 0)) * float(room.tile_size_px) + ex_h * 0.5
 		)
 		area.set_meta("exit_id", String(ex.get("id", "")))
+		area.set_meta("edge", String(ex.get("edge", "")))
 		area.set_meta("to_room", String(ex.get("to_room", "")))
 		area.set_meta("to_spawn", String(ex.get("to_spawn", "")))
 		area.set_meta("requires_ability", String(ex.get("requires_ability", "")))

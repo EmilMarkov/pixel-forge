@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+import random
 from typing import Dict, List, Optional, Sequence, Tuple
 import numpy as np
 from PIL import Image
@@ -262,6 +263,213 @@ def generate_normal_map(
     out[occ, 1] = np.clip(np.round((ny[occ] * 0.5 + 0.5) * 255.0), 0, 255).astype(np.uint8)
     out[occ, 2] = np.clip(np.round((nz[occ] * 0.5 + 0.5) * 255.0), 0, 255).astype(np.uint8)
     out[occ, 3] = 255
+    return out
+
+
+def _compute_edt(occ: np.ndarray) -> np.ndarray:
+    """Fast pure-NumPy 2-pass Chamfer Euclidean Distance Transform inside an opaque mask."""
+    h, w = occ.shape
+    dist = np.where(occ, 1e4, 0.0).astype(np.float32)
+    for y in range(h):
+        for x in range(w):
+            if not occ[y, x]:
+                continue
+            v = dist[y, x]
+            if y > 0:
+                v = min(v, dist[y - 1, x] + 1.0)
+                if x > 0:
+                    v = min(v, dist[y - 1, x - 1] + 1.414)
+                if x + 1 < w:
+                    v = min(v, dist[y - 1, x + 1] + 1.414)
+            if x > 0:
+                v = min(v, dist[y, x - 1] + 1.0)
+            dist[y, x] = v
+    for y in range(h - 1, -1, -1):
+        for x in range(w - 1, -1, -1):
+            if not occ[y, x]:
+                continue
+            v = dist[y, x]
+            if y + 1 < h:
+                v = min(v, dist[y + 1, x] + 1.0)
+                if x + 1 < w:
+                    v = min(v, dist[y + 1, x + 1] + 1.414)
+                if x > 0:
+                    v = min(v, dist[y + 1, x - 1] + 1.414)
+            if x + 1 < w:
+                v = min(v, dist[y, x + 1] + 1.0)
+            dist[y, x] = v
+    return dist
+
+
+def shade_directional_form(
+    rgba: np.ndarray,
+    ramp_colors: Sequence[str | Sequence[int]],
+    light_dir: Tuple[float, float] = (-0.6, -0.8),
+    dither: bool = True,
+    bevel_px: float = 5.0,
+) -> np.ndarray:
+    """Applies volumetric 2.5D directional shading + optional Bayer dithering across a hue-shifted ramp.
+
+    Turns any drawn silhouette/limb/cape/stone block into rich shaded pixel art automatically.
+    `ramp_colors` must be ordered from darkest shadow (index 0) to brightest highlight (index -1).
+    """
+    out = rgba.copy()
+    occ = out[:, :, 3] >= 128
+    if not np.any(occ) or len(ramp_colors) < 2:
+        return out
+    ramp = np.array([_to_rgba(c) for c in ramp_colors], dtype=np.uint8)
+    n_tones = len(ramp)
+    dist = _compute_edt(occ)
+    t = np.clip(dist / max(1.0, float(bevel_px)), 0.0, 1.0)
+    height = np.sqrt(np.maximum(0.0, 2.0 * t - t * t)) * occ.astype(np.float32)
+
+    gy, gx = np.gradient(height)
+    lx, ly = float(light_dir[0]), float(light_dir[1])
+    llen = math.hypot(lx, ly) + 1e-6
+    lx /= llen
+    ly /= llen
+
+    # Surface normal from pillow height field: nx=-gx, ny=-gy, nz=0.65
+    nx = -gx * 1.8
+    ny = -gy * 1.8
+    nz = np.full_like(nx, 0.72)
+    nlen = np.sqrt(nx * nx + ny * ny + nz * nz) + 1e-6
+    ndotl = (nx / nlen) * (-lx) + (ny / nlen) * (-ly) + (nz / nlen) * 0.42
+    # Blend gentle top-to-bottom form falloff so tall structures read naturally
+    h_img, w_img = occ.shape
+    ys_occ, xs_occ = np.nonzero(occ)
+    y_min, y_max = float(ys_occ.min()), max(float(ys_occ.max()), float(ys_occ.min()) + 1.0)
+    yy, xx = np.mgrid[0:h_img, 0:w_img].astype(np.float32)
+    y_grad = 1.0 - (yy - y_min) / (y_max - y_min)
+    val = np.clip(ndotl * 0.62 + y_grad * 0.28 + t * 0.16, 0.0, 1.0)
+
+    scaled = val * float(n_tones - 1)
+    if dither:
+        bayer = BAYER_4X4[yy.astype(np.int32) % 4, xx.astype(np.int32) % 4]
+        idx = np.clip(np.floor(scaled + (bayer - 0.5) * 0.55).astype(np.int32), 0, n_tones - 1)
+    else:
+        idx = np.clip(np.round(scaled).astype(np.int32), 0, n_tones - 1)
+
+    out[occ] = ramp[idx[occ]]
+    return out
+
+
+def add_rim_light(
+    rgba: np.ndarray,
+    color: str | Sequence[int],
+    light_dir: Tuple[float, float] = (-0.7, -0.7),
+) -> np.ndarray:
+    """Adds a crisp 1px key-light rim highlight strictly on silhouette edges facing `light_dir`."""
+    out = rgba.copy()
+    occ = out[:, :, 3] >= 128
+    if not np.any(occ):
+        return out
+    lx, ly = float(light_dir[0]), float(light_dir[1])
+    dx = -1 if lx < -0.25 else (1 if lx > 0.25 else 0)
+    dy = -1 if ly < -0.25 else (1 if ly > 0.25 else 0)
+    if dx == 0 and dy == 0:
+        dy = -1
+    h, w = occ.shape
+    pad = np.pad(occ, 1, mode="constant", constant_values=False)
+    # Pixel is on the lit rim if the neighbor toward the light is transparent!
+    lit_edge = np.zeros_like(occ)
+    if dy != 0:
+        lit_edge |= occ & (~pad[1 + dy : 1 + dy + h, 1 : 1 + w])
+    if dx != 0:
+        lit_edge |= occ & (~pad[1 : 1 + h, 1 + dx : 1 + dx + w])
+    out[lit_edge] = _to_rgba(color)
+    return out
+
+
+def apply_internal_crease_shading(
+    lower_rgba: np.ndarray,
+    upper_rgba: np.ndarray,
+    shadow_color: str | Sequence[int],
+    offset: Tuple[int, int] = (0, 1),
+) -> np.ndarray:
+    """Paints a 1px cast contact crease onto `lower_rgba` directly beneath `upper_rgba`."""
+    out = lower_rgba.copy()
+    occ_lo = out[:, :, 3] >= 128
+    occ_hi = upper_rgba[:, :, 3] >= 128
+    if not np.any(occ_lo) or not np.any(occ_hi):
+        return out
+    h, w = occ_lo.shape
+    ox, oy = int(offset[0]), int(offset[1])
+    shifted = np.zeros_like(occ_hi)
+    src_y0 = max(0, -oy)
+    src_y1 = min(h, h - oy)
+    src_x0 = max(0, -ox)
+    src_x1 = min(w, w - ox)
+    dst_y0 = max(0, oy)
+    dst_x0 = max(0, ox)
+    if src_y1 > src_y0 and src_x1 > src_x0:
+        shifted[dst_y0 : dst_y0 + (src_y1 - src_y0), dst_x0 : dst_x0 + (src_x1 - src_x0)] = occ_hi[src_y0:src_y1, src_x0:src_x1]
+    crease = occ_lo & shifted & (~occ_hi)
+    out[crease] = _to_rgba(shadow_color)
+    return out
+
+
+def add_surface_texture(
+    rgba: np.ndarray,
+    ramp_colors: Sequence[str | Sequence[int]],
+    style: str = "stone_masonry",  # "stone_masonry" | "wood_grain" | "cloth_folds" | "moss_tufts" | "metal_sheen"
+    seed: int = 0,
+) -> np.ndarray:
+    """Adds crisp handcrafted material texture strictly inside an opaque pixel mask."""
+    out = rgba.copy()
+    occ = out[:, :, 3] >= 128
+    if not np.any(occ) or len(ramp_colors) < 3:
+        return out
+    h, w = occ.shape
+    ramp = [_to_rgba(c) for c in ramp_colors]
+    dark, mid_lo, mid, hi = ramp[0], ramp[1], ramp[len(ramp) // 2], ramp[-1]
+    rng = random.Random(seed)
+
+    if style == "stone_masonry":
+        course_h = max(4, min(7, h // 4 if h >= 16 else 4))
+        for y in range(0, h, course_h):
+            for x in range(w):
+                if occ[y, x]:
+                    out[y, x] = dark
+                if y + 1 < h and occ[y + 1, x]:
+                    out[y + 1, x] = hi if rng.random() < 0.35 else out[y + 1, x]
+            stagger = (course_h) if ((y // course_h) % 2 == 1) else 0
+            for x in range(stagger, w, course_h * 2):
+                for dy in range(course_h):
+                    if y + dy < h and occ[y + dy, x]:
+                        out[y + dy, x] = dark
+    elif style == "wood_grain":
+        for x in range(0, w, 3):
+            drift = rng.choice((-1, 0, 1))
+            for y in range(h):
+                xx = min(w - 1, max(0, x + ((y // 5) * drift) % 2))
+                if occ[y, xx]:
+                    out[y, xx] = mid_lo if (x % 6 == 0) else dark
+    elif style == "cloth_folds":
+        ys, xs = np.nonzero(occ)
+        x_min, x_max = int(xs.min()), int(xs.max())
+        step = max(3, (x_max - x_min) // 4)
+        for fx in range(x_min + 2, x_max - 1, step):
+            for y in range(int(ys.min()) + 1, int(ys.max())):
+                if occ[y, fx]:
+                    out[y, fx] = mid_lo
+                if fx + 1 < w and occ[y, fx + 1]:
+                    out[y, fx + 1] = hi if y < int(ys.min()) + (int(ys.max()) - int(ys.min())) * 0.6 else mid
+    elif style == "moss_tufts":
+        ys, xs = np.nonzero(occ)
+        for _ in range(max(4, len(xs) // 18)):
+            idx = rng.randrange(len(xs))
+            mx, my = int(xs[idx]), int(ys[idx])
+            out[my, mx] = hi
+            if my + 1 < h and occ[my + 1, mx]:
+                out[my + 1, mx] = mid_lo
+    elif style == "metal_sheen":
+        for y in range(h):
+            for x in range(w):
+                if occ[y, x] and ((x + y) % 9 == 0):
+                    out[y, x] = hi
+                elif occ[y, x] and ((x + y) % 9 == 1):
+                    out[y, x] = mid_lo
     return out
 
 
@@ -553,6 +761,93 @@ class PixelCanvas:
         sub = buf[y0:y1, x0:x1]
         sub[~pick_b] = ca
         sub[pick_b] = cb
+
+    def shaded_capsule(
+        self,
+        x0: float,
+        y0: float,
+        x1: float,
+        y1: float,
+        r0: float,
+        r1: float,
+        ramp_colors: Sequence[str | Sequence[int]],
+        light_dir: Tuple[float, float] = (-0.6, -0.8),
+        dither: bool = True,
+        layer: Optional[str] = None,
+    ) -> None:
+        """Draws a tapered, volumetrically shaded limb/cape/pillar segment using a hue-shifted ramp."""
+        steps = max(8, int(math.hypot(x1 - x0, y1 - y0) * 2.5))
+        tmp = PixelCanvas(self.width, self.height)
+        mid_c = _to_rgba(ramp_colors[len(ramp_colors) // 2])
+        for i in range(steps + 1):
+            t = i / steps
+            cx = x0 + (x1 - x0) * t
+            cy = y0 + (y1 - y0) * t
+            rad = max(0.6, r0 + (r1 - r0) * t)
+            tmp.ellipse(cx, cy, rad, rad, mid_c)
+        shaded = shade_directional_form(tmp.composite(), ramp_colors, light_dir=light_dir, dither=dither, bevel_px=max(2.0, max(r0, r1) * 1.4))
+        self.blit(shaded, 0, 0, layer=layer)
+
+    def tapered_ribbon(
+        self,
+        points: Sequence[Tuple[float, float]],
+        widths: Sequence[float],
+        ramp_colors: Sequence[str | Sequence[int]],
+        light_dir: Tuple[float, float] = (-0.6, -0.8),
+        dither: bool = True,
+        layer: Optional[str] = None,
+    ) -> None:
+        """Draws a curved tapered pixel ribbon (scarf, cloak tail, vine, flame, stone arch) with volumetric shading."""
+        if len(points) < 2:
+            return
+        tmp = PixelCanvas(self.width, self.height)
+        mid_c = _to_rgba(ramp_colors[len(ramp_colors) // 2])
+        n_seg = len(points) - 1
+        for s in range(n_seg):
+            p0 = points[s]
+            p1 = points[s + 1]
+            w0 = widths[min(s, len(widths) - 1)]
+            w1 = widths[min(s + 1, len(widths) - 1)]
+            sub_steps = max(4, int(math.hypot(p1[0] - p0[0], p1[1] - p0[1]) * 2.2))
+            for k in range(sub_steps + 1):
+                t = k / sub_steps
+                cx = p0[0] + (p1[0] - p0[0]) * t
+                cy = p0[1] + (p1[1] - p0[1]) * t
+                rad = max(0.5, (w0 + (w1 - w0) * t) * 0.5)
+                tmp.ellipse(cx, cy, rad, rad, mid_c)
+        shaded = shade_directional_form(tmp.composite(), ramp_colors, light_dir=light_dir, dither=dither, bevel_px=max(2.0, max(widths) * 0.7))
+        self.blit(shaded, 0, 0, layer=layer)
+
+    def flame_plume(
+        self,
+        cx: float,
+        cy: float,
+        w: float,
+        h: float,
+        phase: float,
+        ramp_colors: Sequence[str | Sequence[int]],
+        layer: Optional[str] = None,
+    ) -> None:
+        """Draws an animated multi-layered pixel flame / energy plume (outer cool glow -> bright core)."""
+        if len(ramp_colors) < 3:
+            return
+        ang = phase * math.pi * 2.0
+        sway_mid = math.sin(ang) * max(1.0, w * 0.22)
+        sway_tip = math.sin(ang + 1.1) * max(1.5, w * 0.35)
+        pts_outer = [
+            (cx, cy),
+            (cx + sway_mid * 0.6, cy - h * 0.45),
+            (cx + sway_tip, cy - h),
+        ]
+        # Outer body
+        self.tapered_ribbon(pts_outer, [w, w * 0.68, 1.2], ramp_colors[:3], dither=False, layer=layer)
+        # Inner bright core
+        pts_core = [
+            (cx, cy - h * 0.08),
+            (cx + sway_mid * 0.35, cy - h * 0.42),
+            (cx + sway_tip * 0.5, cy - h * 0.72),
+        ]
+        self.tapered_ribbon(pts_core, [w * 0.55, w * 0.36, 1.0], ramp_colors[-3:], dither=False, layer=layer)
 
     def blit(
         self,

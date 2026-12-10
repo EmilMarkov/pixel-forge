@@ -9,7 +9,7 @@ from typing import Optional, Sequence
 
 from .audio import AudioSynth
 from .palette import Palette
-from .qa import compose_review, inspect_strip, validate_world
+from .qa import compose_judge_sheet, compose_ref_vs_built, compose_review, inspect_strip, validate_world
 from .reference import ReferenceConverter
 from .tileset import TilesetBuilder
 
@@ -37,6 +37,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_insp.add_argument("--out-dir", default=None)
     p_insp.add_argument("--scale", type=int, default=4)
     p_insp.add_argument("--fps", type=float, default=10.0)
+    p_insp.add_argument("--detail-tier", choices=["low", "medium", "high"], default=None)
 
     p_val = sub.add_parser("validate-world", help="Validate a Pixel Forge world.json and all room JSON files")
     p_val.add_argument("world_json")
@@ -44,6 +45,22 @@ def main(argv: Sequence[str] | None = None) -> int:
     p_rev = sub.add_parser("compose-review", help="Create a 2x2 Art Direction Review Sheet for a screenshot")
     p_rev.add_argument("image_path")
     p_rev.add_argument("out_path")
+
+    p_js = sub.add_parser("compose-judge-sheet", help="Stitch 4 candidate references into a 2x2 Judge Scoring Sheet")
+    p_js.add_argument("out_path")
+    p_js.add_argument("images", nargs="+")
+
+    p_rvb = sub.add_parser("compose-ref-vs-built", help="Stitch Master Reference vs Built Render for 4-Judge Critique")
+    p_rvb.add_argument("master_ref")
+    p_rvb.add_argument("built_render")
+    p_rvb.add_argument("out_path")
+
+    p_an = sub.add_parser("analyze-ref", help="Extract locked palette, swatch, value ratios & aspect from Master Reference")
+    p_an.add_argument("input_path")
+    p_an.add_argument("out_dir")
+    p_an.add_argument("--name", default="master_ref")
+    p_an.add_argument("--max-colors", type=int, default=24)
+    p_an.add_argument("--bg-color", default=None)
 
     p_pal = sub.add_parser("extract-palette", help="Extract a locked color palette JSON from a Master Reference PNG")
     p_pal.add_argument("input_path")
@@ -89,7 +106,9 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = parser.parse_args(list(argv) if argv is not None else None)
 
     if args.cmd == "inspect-strip":
-        res = inspect_strip(args.png_path, args.frame_w, args.frame_h, args.out_dir, args.scale, args.fps)
+        res = inspect_strip(
+            args.png_path, args.frame_w, args.frame_h, args.out_dir, args.scale, args.fps, detail_tier=args.detail_tier
+        )
         print(json.dumps(res, indent=2))
         return 0 if res["ok"] else 1
     if args.cmd == "validate-world":
@@ -99,6 +118,20 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.cmd == "compose-review":
         out = compose_review(args.image_path, args.out_path)
         print(json.dumps({"ok": True, "out_path": out}, indent=2))
+        return 0
+    if args.cmd == "compose-judge-sheet":
+        out = compose_judge_sheet(args.images, args.out_path)
+        print(json.dumps({"ok": True, "out_path": out}, indent=2))
+        return 0
+    if args.cmd == "compose-ref-vs-built":
+        out = compose_ref_vs_built(args.master_ref, args.built_render, args.out_path)
+        print(json.dumps({"ok": True, "out_path": out}, indent=2))
+        return 0
+    if args.cmd == "analyze-ref":
+        res = ReferenceConverter.analyze_reference(
+            args.input_path, args.out_dir, name=args.name, max_colors=args.max_colors, strip_bg_color=_parse_rgb(args.bg_color)
+        )
+        print(json.dumps(res, indent=2))
         return 0
     if args.cmd == "extract-palette":
         from PIL import Image

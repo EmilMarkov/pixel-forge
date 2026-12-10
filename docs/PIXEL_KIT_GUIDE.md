@@ -1,39 +1,73 @@
 # Python `pixel_kit` AI Toolkit Guide
 
-`tools/pixel_kit/` is a self-contained Python library (NumPy + Pillow only) built for AI agents to craft cohesive pixel art, frame-by-frame character sheets, autotiles, parallax environments, procedural WAV audio, and Pixel Forge World JSON files.
+`tools/pixel_kit/` is a self-contained Python library (NumPy + Pillow only) built for AI agents to craft **high-craft programmatic pixel art**, frame-by-frame character sheets, autotiles, parallax environments, procedural WAV audio, topologically verified Pixel Forge World JSON files, and 4-Judge visual QA sheets.
 
 Run scripts with `PYTHONPATH=tools` from the repository root.
 
 ---
 
-## 1. Hue-Shifted Palettes (`pixel_kit.palette`)
+## 1. Reference Analysis & Hue-Shifted Palettes (`pixel_kit.reference`, `pixel_kit.palette`)
 
+In the Pixel Forge Reference-Driven 4-Judge Workflow, Nano Banana 3 (`image-generator`) generates **4 candidate visual references** -> 4 Artist-Judge Teams pick the **Master Reference** -> `analyze-ref` locks its exact palette and value distribution for Programmatic Artists:
 ```python
-from pixel_kit import Palette, make_hue_shifted_ramp
+from pixel_kit import Palette, ReferenceConverter, make_hue_shifted_ramp
 
-pal = Palette.standard_universal()
-pal.add_generated_ramp("hero_cloak", "#3a7ca5", steps=5)
-pal.render_swatch_png("assets/palette_swatch.png")
+# Analyze the winning Master Reference (locked palette JSON + swatch PNG + value ratios)
+info = ReferenceConverter.analyze_reference(
+    "assets/refs/hero/master_reference.png",
+    "assets/refs/hero/analysis",
+    name="hero",
+    max_colors=24,
+)
+
+pal = Palette.load_json(info["palette_json"])
+cloak_ramp = make_hue_shifted_ramp("#5a2034", steps=5)  # shadows cool, highlights warm
 ```
 
 ---
 
-## 2. Layered Pixel Canvas & Craft Filters (`pixel_kit.canvas`)
+## 2. Volumetric 2.5D Pixel Sculpting (`pixel_kit.canvas`)
 
+Craft rich, shaded pixel-art characters, props, and tiles directly in Python (never flat untextured rectangles!):
 ```python
-from pixel_kit import PixelCanvas, apply_selout, cleanup_morphology, rotate_cleanedge, generate_normal_map, draw_smear_arc
+from pixel_kit import (
+    PixelCanvas,
+    shade_directional_form,
+    add_rim_light,
+    apply_internal_crease_shading,
+    add_surface_texture,
+    draw_smear_arc,
+    rotate_cleanedge,
+    cleanup_morphology,
+    apply_selout,
+    generate_normal_map,
+)
 
-c = PixelCanvas(32, 32)
-c.add_layer("body")
-c.capsule(16, 12, 16, 24, 4.0, "#4fa4b0")
-c.add_layer("fx")
-draw_smear_arc(c, (6, 22), (18, 6), (28, 18), max_width_px=5.0)
+c = PixelCanvas(48, 56)
+# Tapered shaded limbs & flowing capes
+c.shaded_capsule(20, 34, 17, 49, r0=3.4, r1=2.2, ramp_colors=boot_ramp, layer="leg")
+c.tapered_ribbon([(24, 18), (14, 30), (9, 44)], widths=[9.0, 12.0, 5.0], ramp_colors=cloak_ramp, layer="cloak")
+c.flame_plume(24, 16, w=7.0, h=11.0, phase=0.25, ramp_colors=flame_ramp, layer="head_flame")
 
-rgba = cleanup_morphology(c.composite())          # remove orphan 1px burrs & internal pinholes
-rgba = apply_selout(rgba, darken=0.36)            # 4-connected 1px selective outline
-normals = generate_normal_map(rgba, bevel_px=4.0) # 2.5D tangent-space normal map for PointLight2D
-rotated = rotate_cleanedge(rgba, 22.5)            # crisp edge-preserving rotation (zero blur!)
+# Directional 2.5D form shading + handcrafted material surface + key rim + contact crease
+armor = PixelCanvas(48, 56)
+armor.polygon([(19, 17), (29, 17), (27, 33), (20, 33)], steel_ramp[2])
+armor_rgba = shade_directional_form(armor.composite(), steel_ramp, light_dir=(-0.6, -0.8), dither=True)
+armor_rgba = add_surface_texture(armor_rgba, steel_ramp, style="metal_sheen", seed=7)
+armor_rgba = add_rim_light(armor_rgba, steel_ramp[-1], light_dir=(-0.7, -0.7))
+c._layers["cloak"] = apply_internal_crease_shading(c._layers["cloak"], armor_rgba, cloak_ramp[0], offset=(0, 1))
+c.blit(armor_rgba, 0, 0, layer="torso")
+
+# Crisp solid pixel-grid smear arc on active attack frames
+draw_smear_arc(c, (22, 16), (42, 20), (36, 40), max_width_px=6.0, layer="fx")
+
+# Cleanup orphan burrs & pinholes + 1px Sel-Out + 2.5D tangent-space normal map
+rgba = cleanup_morphology(c.composite())
+rgba = apply_selout(rgba, darken=0.36, cool_blue_shift=0.14)
+normals = generate_normal_map(rgba, bevel_px=4.0)
 ```
+
+Supported `add_surface_texture(..., style=...)` modes: `"stone_masonry"`, `"wood_grain"`, `"cloth_folds"`, `"moss_tufts"`, `"metal_sheen"`.
 
 ---
 
@@ -41,68 +75,24 @@ rotated = rotate_cleanedge(rgba, 22.5)            # crisp edge-preserving rotati
 
 ```python
 from pixel_kit import CharacterSheetBuilder, Palette
-from pixel_kit.character import draw_humanoid_frame_topdown
 
-pal = Palette.standard_universal()
-sheet = CharacterSheetBuilder("scout", frame_w=24, frame_h=32, projection="topdown_4dir")
-walk = sheet.clip("walk", fps=8.0, loop=True)
+sheet = CharacterSheetBuilder("hero", frame_w=48, frame_h=56, projection="side_view")
+run = sheet.clip("run", fps=12.0, loop=True)
+for i in range(8):  # 8 frames mandatory for high detail!
+    frame = build_hero_run_frame(i, total=8)
+    run.add_frame(frame, direction="right", sockets={"weapon": [28, 30, 0]}, events=["footstep"] if i in (0, 4) else [])
 
-for direction in ("down", "up", "right"):  # 'left' auto-mirrors from 'right'!
-    for i in range(4):
-        frame = draw_humanoid_frame_topdown(24, 32, direction=direction, phase=i / 4.0, is_walking=True, palette=pal)
-        walk.add_frame(frame, direction=direction, sockets={"hand": [12, 18, 0]}, events=["footstep"] if i in (0, 2) else [])
-
-walk.postprocess_all(selout=True, cleanup=True, palette=pal)
-sheet.export("assets/sprites/scout", res_prefix="res://assets/sprites/scout", generate_normals=True, export_sprite_frames_tres=True)
+run.postprocess_all(selout=True, cleanup=True)
+sheet.export("assets/sprites/hero", res_prefix="res://assets/sprites/hero", generate_normals=True, export_sprite_frames_tres=True)
 ```
 Exports:
-- `scout_walk_{down,up,right}.png` + optional `*_normal.png`
-- `scout_sheet.json` -> load directly via `PFLayeredAnimator2D.load_from_strip_json(...)`
-- `scout_frames.tres` -> drop straight onto `AnimatedSprite2D`!
+- `hero_run_right.png` + `hero_run_right_normal.png`
+- `hero_sheet.json` -> load directly via `PFLayeredAnimator2D.load_from_strip_json(...)`
+- `hero_frames.tres` -> drop straight onto `AnimatedSprite2D`!
 
 ---
 
-## 4. AI Sprite & Animation Strip Ingestion (Nano Banana 3 -> Godot 4)
-
-Use `extract-palette` + `ingest-ai-strip` to convert raw Nano Banana 3 (`image-generator`) horizontal strips on a flat chroma-key backdrop (`#FF00FF` or `#00FF00`) into crisp, uniformly scaled, foot-registered, palette-locked pixel-art strips with matching 2.5D normal maps:
-
-```python
-from pixel_kit import Palette, ReferenceConverter
-
-# 1. Extract & lock palette once from Master Character Reference
-pal = Palette.extract_from_image("assets/raw_ai/hero_master_ref.png", max_colors=22)
-pal.save_json("assets/sprites/hero/hero_palette.json")
-
-# 2. Ingest idle first to lock uniform scale across all animations
-idle_res = ReferenceConverter.ingest_ai_strip(
-    "assets/raw_ai/hero_idle_raw.png",
-    frame_count=4, frame_w=64, frame_h=48, target_char_h=38,
-    palette=pal, bg_color=(255, 0, 255),
-    out_strip_path="assets/sprites/hero/hero_idle.png",
-    out_normal_path="assets/sprites/hero/hero_idle_normal.png",
-    qa_dir="/tmp/qa/hero",
-)
-
-# 3. Ingest every other clip using `anchor_scale=idle_res["scale_used"]`
-run_res = ReferenceConverter.ingest_ai_strip(
-    "assets/raw_ai/hero_run_raw.png",
-    frame_count=4, frame_w=64, frame_h=48, target_char_h=38,
-    anchor_scale=idle_res["scale_used"],
-    palette=pal, bg_color=(255, 0, 255),
-    out_strip_path="assets/sprites/hero/hero_run.png",
-    qa_dir="/tmp/qa/hero",
-)
-```
-
-For single concept art / prop PNGs:
-```python
-sprite = ReferenceConverter.convert_image("concept_boss.png", target_height=64, palette=pal, strip_bg_color=(255, 0, 255), selout=True)
-sprite.save_png("assets/sprites/boss_idle.png")
-```
-
----
-
-## 5. Autotiles, Parallax & Procedural Audio
+## 4. Autotiles, Parallax & Procedural Audio
 
 ```python
 from pixel_kit import TilesetBuilder, EnvironmentComposer, AudioSynth
@@ -122,17 +112,31 @@ AudioSynth().generate_starter_sfx_pack("assets/audio/sfx")
 
 ---
 
-## 6. Interconnected Worlds & Automated QA (`pixel_kit.world`, `pixel_kit.qa`)
+## 5. Topological Worlds & 4-Judge QA (`pixel_kit.world`, `pixel_kit.qa`)
 
 ```python
-from pixel_kit import WorldBuilder, RoomBuilder, validate_world, inspect_strip, compose_review
+from pixel_kit import (
+    WorldBuilder, RoomBuilder,
+    validate_world, inspect_strip,
+    compose_judge_sheet, compose_ref_vs_built, compose_review,
+)
 
-wb = WorldBuilder("my_world", "My World", default_projection="top_down")
-wb.add_biome("courtyard", "Courtyard", color="#284a3d", accent="#6ee7b7")
-r = RoomBuilder("plaza", 24, 16, projection="top_down", biome="courtyard")
-r.fill_rect("ground", 1, 1, 22, 14, 1).add_border_walls("walls").add_spawn("default", 4, 8, "down")
-wb.add_room(r, world_pos=(0, 0), is_start=True)
+wb = WorldBuilder("my_world", "My World", default_projection="side_view")
+wb.add_biome("sanctum", "Stone Sanctum", color="#2c3e58", accent="#7cf0e4")
+r1 = RoomBuilder("r1", 30, 17, projection="side_view", biome="sanctum").add_border_walls("ground").add_spawn("default", 4, 15, "right")
+r2 = RoomBuilder("r2", 30, 17, projection="side_view", biome="sanctum").add_border_walls("ground")
+wb.add_room(r1, world_pos=(0, 0), is_start=True).add_room(r2)
+wb.connect_rooms("r1", "east", "r2", offset_a=13, offset_b=13, door_size=3)
 wpath = wb.export("worlds/my_world")
 
-assert validate_world(wpath)["ok"]
+rep = validate_world(wpath)
+assert rep["ok"] and not rep["warnings"]
+
+# Strict detail-tier frame count & quality audit (fails high detail if < 8 frames or duplicate frames!)
+qa = inspect_strip("assets/sprites/hero/hero_run_right.png", frame_w=48, detail_tier="high", out_dir="/tmp/qa")
+assert qa["ok"]
+
+# 4-Judge candidate scoring sheet & Reference-vs-Built critique sheet
+compose_judge_sheet(["cand_a.png", "cand_b.png", "cand_c.png", "cand_d.png"], "/tmp/judge_candidates.png")
+compose_ref_vs_built("master_reference.png", "/tmp/built_location.png", "/tmp/ref_vs_built.png")
 ```

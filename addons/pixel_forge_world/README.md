@@ -1,8 +1,8 @@
 # Pixel Forge World (`addons/pixel_forge_world/`)
 
-**Pixel Forge World** is an AI-first **2D World Viewer, Inspector, Validator & Scene Builder** for Godot 4, inspired by **MetSys (Metroidvania System)**, **Metroidvania Developer System**, **LDtk**, **Tiled**, and **Better Terrain**.
+**Pixel Forge World** is an AI-first **2D World Viewer, Inspector, Validator, Scene Builder & Deterministic Room Manager** for Godot 4, inspired by **MetSys (Metroidvania System)**, **Metroidvania Developer System**, **LDtk**, **Tiled**, and **Better Terrain**.
 
-Because AI authors worlds and rooms as clean JSON (via `tools/pixel_kit/world.py`), this addon prioritizes **instant visual clarity, live disk reload, automated structural auditing, and deterministic Godot 4 `.tscn` compilation** over heavy mouse-painting tools.
+Because AI authors worlds and rooms as clean JSON via `tools/pixel_kit/world.py` (`WorldBuilder.connect_rooms(...)`), this addon guarantees **instant visual clarity, live disk reload, strict topological auditing, deterministic `.tscn` compilation, and bug-free runtime room transitions**.
 
 ## Key Capabilities
 
@@ -15,10 +15,13 @@ Because AI authors worlds and rooms as clean JSON (via `tools/pixel_kit/world.py
 - **Autotile & Terrain Peering (`PFTerrainRuleSet`):**
   - Supports **16-tile Cardinal (4-bit)** and **47-tile Blob (8-bit)** masks (`BLOB_47_MASKS`).
   - Better-Terrain-style `peers_with` matrix so compatible terrain IDs connect seamlessly.
-- **Automated World Audit (`PFWorldValidator`):**
-  - Verifies missing files, overlapping world rects, broken exits/spawns, missing return doors, floating grounded entities in Side-View, orphan channels, world BFS reachability, and per-room internal walkability (4-way Top-Down BFS & Side-View jump-envelope BFS).
+- **Strict Automated World Audit (`PFWorldValidator`):**
+  - Fails (`ERROR`) on missing files, **overlapping world rects**, **solid tiles blocking doorways**, **spawns overlapping exit triggers (ping-pong traps)**, broken exits/spawns, orphan channels, and unreachable rooms.
+  - Warns on non-reciprocal exits, missing Side-View landing floors beneath horizontal doorways, floating grounded entities, and unreachable internal doors.
 - **One-Click Scene Compiler (`PFWorldBuilder`):**
-  - Compiles any `PFRoomData` into a playable Godot 4 `.tscn` with `TileMapLayer` stack, physics & one-way collision polygons, `YSortEntities` (`y_sort_enabled = true` for `top_down`), `Marker2D` spawns/entities, and `Area2D` exit triggers.
+  - Compiles any `PFRoomData` into a playable Godot 4 `.tscn` with `TileMapLayer` stack, physics & one-way collision polygons, `YSortEntities` (`y_sort_enabled = true` for `top_down`), `Marker2D` spawns/entities, and physics-ready `Area2D` exit triggers (`collision_mask = 0xFFFFFFFF`, group `pf_world_exit`).
+- **Deterministic Runtime Room Manager (`PFWorldRoomManager`):**
+  - Drop-in `Node2D` orchestrator that loads rooms, auto-wires all `Exit_*` `Area2D`s with re-entry cooldown (`reentry_cooldown_sec = 0.35`) & transition locking (zero ping-pong loops!), checks progression gates (`exit_blocked`), places the player on the exact target spawn with inward facing + `PFCombatComponent.notify_discontinuity()`, and clamps `Camera2D` bounds automatically!
 - **In-Game Minimap & Discovery Runtime (`PFWorldMapRuntime` + `PFMinimapWidget`):**
   - Tracks visited rooms, unlocked progression abilities, world flags, save/load state, and renders a crisp biome-colored pixel minimap HUD.
 
